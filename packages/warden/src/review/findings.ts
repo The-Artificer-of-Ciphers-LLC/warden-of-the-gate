@@ -8,6 +8,20 @@ import { REVIEW_LIMITS } from './rules.ts';
  *  capped (configurable) and ranked by severity while the ledger keeps the full list; every inline position is validated against the reviewed diff before anything is posted inline. */
 export const DEFAULT_MAX_POSTED_FINDINGS = REVIEW_LIMITS.posted.hard as number;   // the rule table's number (ADR 0028)
 
+/** The patch as the reviewer reads it: every context and added line carries its new-file number at the left, so a model cites a line by copying it instead of counting from the hunk header.
+ *  Removed lines get a blank number (they have none in the new file); hunk headers and "\\ No newline" markers are kept as they are. */
+export function numberPatch(patch: string | undefined): string {
+  if (!patch) return patch ?? '';
+  const lines = patch.split('\n'); let n = 0; const width = String(Math.max(1, ...hunkRanges(patch).map((r) => r.to))).length;
+  return lines.map((raw) => {
+    const h = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (h) { n = Number(h[1]); return raw; }
+    if (n === 0 || raw.startsWith('\\')) return raw;
+    if (raw.startsWith('-')) return `${' '.repeat(width)} |${raw}`;
+    return `${String(n++).padStart(width)} |${raw}`;
+  }).join('\n');
+}
+
 /** The new-file line numbers a unified diff shows (context and added lines), mapped to the line's text. Deleted lines have no new-file number. */
 export function diffLines(patch: string | undefined): Map<number, string> {
   const out = new Map<number, string>(); if (!patch) return out;

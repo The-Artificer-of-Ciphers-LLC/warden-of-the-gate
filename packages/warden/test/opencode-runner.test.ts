@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion } from '../src/runner/opencode.ts';
+import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody } from '../src/runner/opencode.ts';
 
 test('classifyBaseURL accepts only loopback literals and rejects lookalike hosts and userinfo tricks', () => {
   assert.equal(classifyBaseURL('http://127.0.0.1:11234/v1').local, true);
@@ -123,4 +123,8 @@ test('the generated OpenCode config registers only Warden\'s mlx-serve provider 
   assert.deepEqual(cfg.providers['mlx-serve'].settings, { baseURL: LOCAL });
   const denied = cfg.policies.filter((x: any) => x.action === 'provider.use' && x.effect === 'deny').map((x: any) => x.resource);
   assert.deepEqual(denied, ['opencode', ...BUILTIN_LOCAL_PROVIDERS]); assert.deepEqual([...BUILTIN_LOCAL_PROVIDERS], ['lmstudio', 'ollama']);
+  assert.equal(cfg.providers['mlx-serve'].models[MODEL].body, undefined, 'no sampling configured: nothing is added to the request');
+  const sampled = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, sampling: { temperature: 1, topP: 0.95, topK: 20, minP: 0 } }) as unknown as { config(): any }).config();
+  assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
+  assert.equal(samplingBody({}), undefined); assert.equal(samplingBody(undefined), undefined);
 });

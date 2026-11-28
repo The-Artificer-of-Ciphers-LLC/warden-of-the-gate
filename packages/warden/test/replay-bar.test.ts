@@ -41,6 +41,8 @@ test('agreement: blocking-finding agreement is (hits + verified real) over (find
   // p1: 1 hit + 1 false finding; p2: 1 missed defect => numerator 1, denominator 2 findings + 1 miss = 3
   assert.deepEqual(rep.metrics.blockingAgreement, { num: 1, den: 3 }); assert.equal(rep.metrics.blockingFindingsAssessed, 2);
   assert.deepEqual(rep.metrics.triageAgreement, { num: 1, den: 2 });
+  // per defect, beside the gate: 1 of 2 known defects found, 1 of 2 findings agreed, and the false finding sits on the defect's file in another hunk (a near miss)
+  assert.deepEqual(rep.metrics.defectRecall, { num: 1, den: 2 }); assert.deepEqual(rep.metrics.findingPrecision, { num: 1, den: 2 }); assert.equal(rep.metrics.nearMisses, 1); assert.equal(rep.results[0]!.nearMisses, 1);
 });
 
 test('critical cases: every case flagged critical must be detected, and the report names the misses', async () => {

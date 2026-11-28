@@ -192,6 +192,49 @@
               "maximum": 20
             }
           }
+        },
+        "sampling": {
+          "type": "object",
+          "description": "Sampling sent with every model request, keyed by a modelPool id. A model with no entry, and any key left out, sends nothing, so the server's own defaults apply. Use the values the model card recommends.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "temperature": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "topP": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1
+              },
+              "topK": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "minP": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "presencePenalty": {
+                "type": "number",
+                "minimum": -2,
+                "maximum": 2
+              },
+              "repetitionPenalty": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 2
+              }
+            }
+          }
         }
       }
     },

@@ -5,6 +5,9 @@ import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
 
 /** Real default materialization. JSON Schema `default` does NOT populate values (PRD section 10), so defaults live here,
  *  pinned to this package/schema behavior. Changing any value is a reviewed behavior change shown by `upgrade --dry-run`. */
+/** Per-model sampling settings, written to the OpenAI request body as temperature, top_p, top_k, min_p, presence_penalty and repetition_penalty. */
+export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; presencePenalty?: number; repetitionPenalty?: number }
+
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,
   defaultBranch: 'main',
@@ -28,6 +31,8 @@ export const DEFAULT_WARDEN = {
   runtime: {
     harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], provider: 'local', remoteFallback: false, isolation: 'seatbelt',
     budgets: { maxItems: 10, maxModelTurns: 40, maxToolCalls: 200, wallTimeSeconds: 1800, maxOperationRetries: 5, maxFactoryImplementationPrs: 1 },
+    /** Sampling sent with every request, keyed by a modelPool id (the model card's recommended values). A model with no entry, and any key left out, sends nothing, so the server's defaults apply. */
+    sampling: {} as Record<string, Sampling>,
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,
