@@ -1,6 +1,6 @@
 # Reviewer code lookup: a prefetched, compiler-backed context pack
 
-- **Status:** Draft; built offline and checked on the 32 P7 PR cases without a model (see Evidence). Model effect not yet measured.
+- **Status:** Draft; built offline and checked on the 32 P7 PR cases without a model (see Evidence). Model effect measured 2026-11-28: worse than no pack (2 of 14 known defects found with it, 6 of 14 without, same model and settings). Not used for review until a variant beats the patch alone.
 - **Date:** 2026-11-20
 - **Decided by:** @trek-e (approved the design in the project thread, 2026-11-20)
 
@@ -31,4 +31,4 @@ The P7 holdout after tuning found 0 of 8 expected defects across 14 PR reviews. 
 
 - Offline tests: `packages/warden/test/lookup.test.ts` (tiers, containment, citations, ranking, budget cut, stale items, unavailable lookup, replay wiring).
 - No-model check on all 32 gsd-core candidate PRs: `proof/p7/lookup-check.ts`, result `proof/p7/results/lookup-check-2026-11-20.json` (numbers and paths only). Every case's diff matched GitHub's change count; packs were 2,281 to 15,972 characters, built in 0.2 to 6 seconds, with a cut in 3 of 32 cases. The lookup rules were adjusted once after reading pack contents for all 32 cases (changelog noise, removed-symbol hits limited to code); no model results were seen.
-- Model effect: not measured. The dev half tunes, then the holdout runs once on the Mac.
+- Model effect, 2026-11-28 (one run each, Qwen3.8-Flash-Next 4.7bpw, `main` at `0fff3e3`): with the pack the reviewer found 2 of 14 known defects and 12 of the 14 defect PRs came back "no findings"; without it, 6 of 14. Details and per-case results: [research note](../research/REPLAY-AGREEMENT-CAUSES-2026-11-28.md#measured-the-context-pack-2026-11-28-evening).
