@@ -11,7 +11,7 @@ Two very different models scored almost the same on the 64-case replay: 42% and 
 
 What exists today:
 
-- The ADR 0013 pack: compiler-backed (TypeScript LanguageService), prefetched and inlined, 16,000 characters, TS/JS only. It covers the defect region in 4 of the 14 known replay defects, and has never been measured with a model.
+- The ADR 0013 pack: compiler-backed (TypeScript LanguageService), prefetched and inlined, 16,000 characters, TS/JS only. It covers the defect region in 4 of the 14 known replay defects. Measured with a model on 2026-11-28, it made the reviewer worse: 2 of 14 known defects found with it, 6 of 14 without (same model and settings).
 - The owner uses codegraph (assumed to be `colbymchenry/codegraph`, MIT; not yet confirmed) in his own coding setup.
 - gsd-atlas (`open-gsd/gsd-atlas`, alpha) is the owner's own project: "a codegraph + sdk reference library for the coding agents to check against." Its code graph is built; its SDK reference half is designed but not built; its registered evaluation reads "MVP not met".
 
@@ -28,7 +28,7 @@ The research points one way on delivery:
 3. **Prefetched first.** The lookup builds a small pack chosen by the diff or the issue, inside the existing ADR 0013 budget, and Warden inlines it. A model-driven lookup tool is a later, separate option, measured on its own against the pack.
 4. **Covers non-code files.** It follows references from Markdown, YAML and JSON into code and back: a command named in a workflow `.md`, a script named in `package.json`, a path named in a YAML step. 6 of the 14 replay defects are in such files, and no surveyed tool covers this, so it is built whichever option is chosen.
 5. **The bar.** An option is adopted only when, on the same model, harness and settings (ADR 0022):
-   - it beats the ADR 0013 pack on the dev split, measured per known defect (recall and precision separately);
+   - it beats both the patch alone and the ADR 0013 pack on the dev split, measured per known defect (recall and precision separately); on 2026-11-28 the patch alone was the better of the two;
    - it then matches or beats the pack on one untouched holdout run;
    - it misses no critical case that the pack catches;
    - it reports its added index and replay wall time, which the owner weighs against the gain (no published standard sets a limit, so none is proposed here).
@@ -59,7 +59,7 @@ Not taken forward: SCIP (exact, but we would write the whole query layer, and it
 
 ## Consequences
 
-- The first measurement is the ADR 0013 pack itself (`--lookup-clone`), which has never been run with a model. Every option is judged against that number, so it comes first.
+- The first measurement was the ADR 0013 pack itself (`--lookup-clone`), on 2026-11-28: worse than no pack (2 of 14 against 6 of 14 known defects). Every option must now beat the patch alone, not only the pack.
 - Per-defect scoring in replay is needed before any option can be judged. The current blocking agreement moves with the number of findings and double-counts wrong lines (research note, Cause 1).
 - The Markdown/YAML/JSON reference extractor is common work under every option. It can be built into the ADR 0013 pack first and measured there.
 - Triage gets the lookup only after ADR 0028 item 3 (read-only snapshot) is built, and its own replay is rerun.

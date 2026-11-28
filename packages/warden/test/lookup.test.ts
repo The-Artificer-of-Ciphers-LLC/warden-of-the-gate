@@ -10,6 +10,7 @@ import { lookupProvider } from '../src/lookup/provider.ts';
 import { buildContext, parsePatch, renderContext, tokens } from '../src/review/context.ts';
 import { FakeWorld } from '../src/github/fake.ts';
 import { runReview } from '../src/review/slice.ts';
+import { numberPatch } from '../src/review/findings.ts';
 import type { ReviewConfig, ReviewRecord } from '../src/review/slice.ts';
 import { runReplay } from '../src/replay/replay.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
@@ -139,6 +140,10 @@ test('review: an unavailable lookup costs no attempt, is labeled on the record a
     const thrower: ReviewConfig = { ...cfg, context: async () => { throw new Error('boom'); } };
     const { store: s2, n: n2 } = pr('d'.repeat(40)); const r2 = await runReview({ store: s2, item: n2, runner: run, kv: kv(), cfg: thrower, stopped: () => false });
     assert.equal(r2.kind, 'accepted'); assert.equal(r2.context?.reason, 'boom');
+    let asked = -1; const sizer: ReviewConfig = { ...cfg, maxPromptChars: 30_000, maxContextChars: 50_000, context: async (_p, budget) => { asked = budget; throw new Error('sized'); } };
+    const { store: s3, n: n3 } = pr('e'.repeat(40)); const pull3 = await s3.getPull(n3); await runReview({ store: s3, item: n3, runner: run, kv: kv(), cfg: sizer, stopped: () => false });
+    const numbered = pull3.files.reduce((a, f) => a + (f.patch ? numberPatch(f.patch).length : 0), 0); const raw = pull3.files.reduce((a, f) => a + (f.patch?.length ?? 0), 0);
+    assert.ok(numbered > raw); assert.equal(asked, 30_000 - numbered - 9_000, 'the context budget leaves room for the numbered patch the prompt carries, not the shorter raw text');
   } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }
 });
 

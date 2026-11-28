@@ -216,6 +216,30 @@ Use the same `--model-url` and other flags as your last Inkling run if you passe
 
 **Reading the result.** Look first at the 4 cases the pack covers (pr-482, pr-4021, pr-5363, pr-366). If they move, the pack works and the graph should extend its reach. If they do not, prefetched symbols are not what these defects need, and the graph work should start with docs and tests.
 
+## Measured: the context pack (2026-11-28, evening)
+
+Two runs on the same model and settings, one day after the note above: `Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw` through mlx-serve, OpenCode 2.4.1, `main` at `0fff3e3` (numbered patch lines, sampling from config), temperature 1.0, top_p 0.95, top_k 20, context limit 262,144. Only the context pack differs.
+
+| Run | Context pack | Known defects found | Findings agreed | Review cases accepted |
+| --- | --- | --- | --- | --- |
+| A: full set, 64 cases | on (`--lookup-clone`) | 2 of 14 | 4 of 10 | 28 of 32 |
+| B: the 32 review cases only | off | 6 of 14 | 9 of 16 | 27 of 32 |
+| 2bpw baseline (for reference, different model, no numbered lines) | off | 7 of 14 | 14 of 26 | 30 of 32 |
+
+Per case (from the two report files Tom sent):
+
+- Found without the pack, missed with it: pr-2031 (rejected with the pack: reply not JSON), pr-3656, pr-4228, pr-366.
+- Found in both runs: pr-85, pr-4230.
+- Found in neither: pr-482, pr-5685, pr-4021, pr-5363, pr-6074, pr-3091.
+- Rejected without the pack, missed with it: pr-585 (turn budget), pr-1499 (reply not JSON).
+- With the pack, 12 of the 14 defect PRs were accepted with "no findings". No finding in either run sat on a defect's file outside its hunk (near misses 0), so matching and the numbered lines are not the cause.
+
+**Reading.** With this pack, the reviewer goes quiet: it found a third as many defects. Of the 4 cases the pack was built to help (pr-482, pr-4021, pr-5363, pr-366), none moved, and pr-366 went from found to missed. Per "Reading the result" above, prefetched symbols are not what these defects need. One run of each is not a repeat, but a four-defect drop on the same cases is well outside the 2 to 5 point noise Cause 1 warns about. Why the pack silences the reviewer is not shown by the reports. Two hypotheses, untested: the pack comes last, nearest the answer, so it pulls attention from the patch; and it shows the changed code again as plain repository code (line numbers like the patch), which can read as "existing, so fine".
+
+**Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off: run review and replay without `--lookup-clone`. Any graph option must now beat run B, not run A.
+
+**Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. The reports do not show what the 40 turns were. These rejections alone keep the accepted rate below the 90% bar.
+
 ## What I need from you
 
 The two report files, so I can re-score both runs per defect without a new run:

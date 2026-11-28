@@ -10,7 +10,7 @@ import { iso } from '../util.ts';
 import { reviewResultSchema } from './schema.ts';
 import { buildReviewPrompt } from './prompt.ts';
 import { reviewChecks } from './rules.ts';
-import { annotate } from './findings.ts';
+import { annotate, numberPatch } from './findings.ts';
 import { isScanFinding, MUTATION_PREFIX, scanFindings } from './test-scan.ts';
 import type { MutationResult } from '../verify/mutation.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
@@ -90,7 +90,8 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   // Repository context is built before an attempt is spent: a lookup failure costs no attempt and the review still runs, labeled.
   let pack: ContextPack | null = null;
   if (o.cfg.context) {
-    const budget = Math.max(0, Math.min(o.cfg.maxContextChars ?? DEFAULT_CONTEXT_CHARS, (o.cfg.maxPromptChars ?? 60_000) - size - 9_000));
+    const shown = pull.files.reduce((a, f) => a + (f.patch ? numberPatch(f.patch).length : 0), 0);   // the prompt carries the NUMBERED patch, which is longer than the raw text the size limit above reads
+    const budget = Math.max(0, Math.min(o.cfg.maxContextChars ?? DEFAULT_CONTEXT_CHARS, (o.cfg.maxPromptChars ?? 60_000) - shown - 9_000));
     try { pack = budget > 0 ? await o.cfg.context(pull, budget) : unavailable('no room left in the prompt budget beside this patch'); }
     catch (e) { pack = unavailable(String((e as Error).message).slice(0, 200)); }
     note('context', `${pack.status} items ${pack.items} chars ${pack.chars} cut ${pack.cut}${pack.reason ? ` (${pack.reason})` : ''}`);
