@@ -22,7 +22,7 @@ export const REVIEW_RULES: R[] = [
     check: (o, c) => { const outside = o.findings.find((f) => !c.inScope.has(f.path)); return outside ? { reason: `out-of-scope:${outside.path}`, notice: `The schema was fine, but a finding cites ${outside.path}, which is not in this pull request. Warden's separate scope check rejected the whole result.` } : null; } },
   { id: 'method', text: 'Method: read every changed line once; for each, ask whether it can fail on a realistic input (off-by-one, wrong condition, unchecked null or error, swapped arguments, missing await, resource leak, wrong default, broken contract with a caller, tests that cannot fail). Report a defect only if you can name the line and the concrete input or state that breaks. Do not comment on style, naming, formatting or taste; a clean change should get "no findings".', check: 'judgment' },
   REVIEW_LIMITS.findings,
-  { id: 'line-in-new-file', text: '"line" is the line number in the NEW file taken from the patch hunk headers', check: 'judgment' },
+  { id: 'line-in-new-file', text: '"line" is the NEW-file line number printed at the left of each added or unchanged patch line (copy it; removed lines have none)', check: 'judgment' },
   REVIEW_LIMITS.rationale, REVIEW_LIMITS.correction,
   { id: 'verdict-matches-findings', text: '"verdict" is "no findings" exactly when "findings" is empty.',
     check: (o) => (o.verdict === 'no findings') !== (o.findings.length === 0) ? { reason: 'verdict-inconsistent', notice: 'The verdict contradicts the findings list. Rejected whole.' } : null },

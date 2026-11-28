@@ -46,7 +46,10 @@ export function loadWarden(root: string | ConfigSource): Loaded<WardenConfig> {
   const merged = deepMerge(DEFAULT_WARDEN as unknown, y.raw);
   // Explicit user values for keys that the schema validates must validate as the user wrote them too (a user `blocker: false` is an error, not silently defaulted).
   if (!validateWardenSchema(merged)) return { ok: false, errors: ajvMessages(validateWardenSchema).map((m) => `${WARDEN_FILE}: ${m}`), file, present: true, raw: y.raw };
-  return { ok: true, value: merged as WardenConfig, raw: y.raw, errors: [], file, present: true };
+  // A sampling entry for a model that is not in the pool would be silently unused: refuse it, so a typo in a model id is seen.
+  const w = merged as WardenConfig; const stray = Object.keys(w.runtime.sampling).filter((m) => !w.runtime.modelPool.includes(m));
+  if (stray.length) return { ok: false, errors: stray.map((m) => `${WARDEN_FILE}: /runtime/sampling has an entry for ${m}, which is not in runtime.modelPool`), file, present: true, raw: y.raw };
+  return { ok: true, value: w, raw: y.raw, errors: [], file, present: true };
 }
 export function loadOrders(root: string | ConfigSource): Loaded<Orders> {
   const src = sourceOf(root); const file = src.describe(ORDERS_FILE); const y = readYaml(src, ORDERS_FILE);

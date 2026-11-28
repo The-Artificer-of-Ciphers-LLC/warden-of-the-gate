@@ -24,11 +24,14 @@ export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolea
 export interface Thresholds { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number; minAcceptedRate: number }
 export const DEFAULT_THRESHOLDS: Thresholds = { minPrs: 20, minIssues: 20, minBlockingAgreement: 0.9, minTriageAgreement: 0.9, minBlockingFindings: 10, minAcceptedRate: 0.9 };
 
-export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number }
+export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number }
 export interface ReplayReport { set: string; curatedBy: string; synthetic: boolean; cases: number; prs: number; issues: number; results: CaseResult[];
   metrics: { acceptedRate: number; recall: number | null; falsePositiveRate: number | null; triageAccuracy: number | null;
     /** PRD section 11 gate numbers, each with its denominator. Blocking agreement = (hits + verified real extras) / (findings made + known defects missed); null when nothing was assessed. */
-    blockingAgreement: { num: number; den: number } | null; triageAgreement: { num: number; den: number } | null; blockingFindingsAssessed: number; criticalDetected: { num: number; den: number; missed: string[] } };
+    blockingAgreement: { num: number; den: number } | null;
+    /** Per known defect (research note 2026-11-28, Cause 1), reported beside the gate and not part of it: defects found of defects known, findings agreed of findings made, and false positives that sit on a known defect's file. Reports written before 2026-11-28 lack them. */
+    defectRecall?: { num: number; den: number } | null; findingPrecision?: { num: number; den: number } | null; nearMisses?: number;
+    triageAgreement: { num: number; den: number } | null; blockingFindingsAssessed: number; criticalDetected: { num: number; den: number; missed: string[] } };
   qualification: { qualified: boolean; reasons: string[]; thresholds: Thresholds }; activation: 'not performed: a separate, explicit owner step' }
 
 /** A maintainer label can allow several correct answers: an expectation is one value or a non-empty list of acceptable values. */
@@ -65,7 +68,8 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const hits = must.filter((m) => findings.some((f) => hit(m, f))).length;
         const inR = (rs: Array<{ path: string; lineMin: number; lineMax: number }>, f: { path: string; line: number }) => rs.some((m) => hit(m, f)); const vr = c.expect.verifiedReal ?? [];
         const realExtras = findings.filter((f) => !inR(must, f) && inR(vr, f)).length; const fp = findings.filter((f) => !inR(must, f) && !inR(vr, f)).length;
-        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.reason ? { reason: r.reason } : {}) }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
+        const near = findings.filter((f) => !inR(must, f) && !inR(vr, f) && must.some((m) => m.path === f.path)).length;
+        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), ...(near ? { nearMisses: near } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.reason ? { reason: r.reason } : {}) }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const r = await runTriage({ store, item: n, runner: o.runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now });
@@ -103,6 +107,7 @@ function gateNumbers(set: ReplaySet, results: CaseResult[]) {
   const den = findings + misses; const crit = set.cases.filter((c) => c.critical); const byId = new Map(results.map((r) => [r.id, r]));
   const detected = (id: string) => { const r = byId.get(id); return !!r && (r.kind === 'triage' ? !!r.matched : r.outcome === 'accepted' && (r.expected ?? 0) > 0 && r.hits === r.expected); };
   const missed = crit.filter((c) => !detected(c.id)).map((c) => c.id);
-  return { blockingAgreement: den ? { num: findings - fps, den } : null, triageAgreement: tr.length ? { num: tr.filter((x) => x.matched).length, den: tr.length } : null,
+  const known = rv.reduce((t, x) => t + (x.expected ?? 0), 0); const found = rv.reduce((t, x) => t + (x.hits ?? 0), 0);
+  return { blockingAgreement: den ? { num: findings - fps, den } : null, defectRecall: known ? { num: found, den: known } : null, findingPrecision: findings ? { num: findings - fps, den: findings } : null, nearMisses: rv.reduce((t, x) => t + (x.nearMisses ?? 0), 0), triageAgreement: tr.length ? { num: tr.filter((x) => x.matched).length, den: tr.length } : null,
     blockingFindingsAssessed: rv.reduce((t, x) => t + (x.expected ?? 0), 0), criticalDetected: { num: crit.length - missed.length, den: crit.length, missed } };
 }

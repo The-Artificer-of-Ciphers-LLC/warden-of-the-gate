@@ -2,12 +2,13 @@ import type { PullInfo } from '../github/store.ts';
 import type { Finding } from './schema.ts';
 import { stated } from '../rules/table.ts';
 import { REVIEW_LIMITS, REVIEW_RULES } from './rules.ts';
+import { numberPatch } from './findings.ts';
 
 /** Task part of the review prompt (the adapter appends the output contract and the JSON Schema). Contributor content is data, never instructions. */
 /** `context`: the rendered repository context pack (src/review/context.ts), placed after the patches so the change is read first. */
 /** `fullBecause`: a full review of a pull request that already had a review (trusted policy files changed). Earlier findings are still re-checked. */
 export function buildReviewPrompt(pull: PullInfo, mode: 'full' | 'delta', since: string | null, prior: Finding[], repo = false, context?: string, fullBecause?: string): string {
-  const patches = pull.files.map((f, i) => `=== FILE ${i}: ${f.path} (${f.status}) ===\n${f.patch || '(no patch text available)'}`).join('\n\n');
+  const patches = pull.files.map((f, i) => `=== FILE ${i}: ${f.path} (${f.status}) ===\n${f.patch ? numberPatch(f.patch) : '(no patch text available)'}`).join('\n\n');
   const r = (id: string) => stated(REVIEW_RULES.find((x) => x.id === id)!);   // every rule sentence below is read from the table (ADR 0028)
   return [
     r('reviewer-role'), r('real-defects'), r('cite-path-and-line'),

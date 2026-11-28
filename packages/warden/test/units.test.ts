@@ -30,6 +30,10 @@ test('defaults are really materialized (not JSON-Schema defaults) and mandatory 
   writeFileSync(join(d, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\nclocks: {initialDeliveryHours: 72}\ngates: {nit: false}\n');
   const o = loadWarden(d).value!; assert.equal(o.clocks.initialDeliveryHours, 72); assert.equal(o.clocks.fixWindowHours, 48, 'unspecified siblings keep defaults'); assert.equal(o.gates.nit, false); assert.equal(o.gates.blocker, true);
   for (const bad of ['gates: {blocker: false}', 'runtime: {remoteFallback: true}', 'runtime: {provider: remote}', 'maintainers: []']) { writeFileSync(join(d, '.github/warden.yml'), `schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n${bad}\n`); assert.equal(loadWarden(d).ok, false, bad); }
+  assert.deepEqual(v.runtime.sampling, {}, 'no sampling by default: the server keeps its own');
+  writeFileSync(join(d, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\nruntime: {modelPool: [q], sampling: {q: {temperature: 1.0, topP: 0.95, topK: 20, minP: 0, presencePenalty: 0, repetitionPenalty: 1.0}}}\n');
+  assert.deepEqual(loadWarden(d).value!.runtime.sampling, { q: { temperature: 1.0, topP: 0.95, topK: 20, minP: 0, presencePenalty: 0, repetitionPenalty: 1.0 } });
+  for (const bad of ['runtime: {modelPool: [q], sampling: {other: {temperature: 1}}}', 'runtime: {modelPool: [q], sampling: {q: {top_p: 0.9}}}', 'runtime: {modelPool: [q], sampling: {q: {temperature: 3}}}']) { writeFileSync(join(d, '.github/warden.yml'), `schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n${bad}\n`); assert.equal(loadWarden(d).ok, false, bad); }
 });
 test('orders: closed vocabulary, no executable fields, approval gate required', () => {
   const d = tmp(); mkdirSync(join(d, '.github'));

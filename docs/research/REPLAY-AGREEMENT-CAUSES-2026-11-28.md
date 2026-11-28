@@ -1,6 +1,6 @@
 # Why two different models score almost the same on replay, and what to change
 
-**Status:** Research, 2026-11-28. No code changes in this note. Read against `main` at `30229c8`.
+**Status:** Research, 2026-11-28. Read against `main` at `30229c8`; the file and line references below are to that commit. Fixes 2, 3 and 4 are built in the same pull request as this note (see "Built" under each cause); the gate itself is unchanged.
 **Question (Tom, 2026-11-28):** switching from Qwen3.8 Flash 2bpw to Inkling 2 Mini bf16 slowed replay from about 32 minutes to about 2 hours and did not improve it. What should change instead? His view: "Pretty sure model isn't the problem here. Prompting and guardrails is." And on context: "you can't look at a block and figure out what it's doing. we need a high speed graph lookup."
 
 | Run | Blocking agreement | Triage agreement | Source |
@@ -53,7 +53,9 @@ Not on the list: a bigger model. Both runs point away from it, and Tom ruled it 
 
 **Fix.** Keep the PRD §11 gate, but compute it from defects: recall = known defects caught / known defects, precision = findings on a known or verified defect / findings, each with its denominator. Report near misses (right file, line outside the hunk) on their own. Send findings the set does not know about to an LLM-judge pass (as Martian does) and then to `verifiedReal`, not straight to false positives. Repeat a run before reading a 2 to 5 point change as real.
 
-**Expected effect.** No model change, so no real improvement. It makes every later comparison readable. This is a code change, so it is a separate PR after this note; the two existing report files can be re-scored offline without a new run.
+**Expected effect.** No model change, so no real improvement. It makes every later comparison readable. The two existing report files can be re-scored offline without a new run.
+
+**Built (part).** Replay now reports, beside the gate, `defectRecall` (known defects found of known defects), `findingPrecision` (findings agreed of findings made) and `nearMisses` (false positives on a known defect's file but outside its lines and hunk), per case and in total, and prints them in one line under the verdict. The PRD §11 gate still uses blocking agreement as before: moving the gate to these numbers is a PRD change for the owner. The LLM-judge pass for unknown findings is not built.
 
 **PRD note.** The §11 bar (90% agreement) was set against today's formula. Changing the formula is an owner decision, not something to slip in.
 
@@ -87,6 +89,8 @@ Not on the list: a bigger model. Both runs point away from it, and Tom ruled it 
 
 **Fix.** Render patches in PR-Agent's numbered format. Keep `diffLines` and `sameHunk` as they are, so matching does not change.
 
+**Built.** `numberPatch` in `review/findings.ts` prints the new-file number at the left of every added and unchanged line (removed lines get none), and the review prompt uses it. The `line-in-new-file` rule now says to copy that number. Matching is unchanged.
+
 **Expected effect.** Fewer near misses. The size depends on how many Qwen and Inkling findings sat on the right file outside the hunk; the report files show it.
 
 ## Cause 4: the model runs without its sampling settings
@@ -97,12 +101,14 @@ Not on the list: a bigger model. Both runs point away from it, and Tom ruled it 
 - Every case is one sample; the score of a single run carries its full noise.
 
 **Sourced practice.**
-- Qwen3's model card: thinking mode Temperature 0.6, TopP 0.95, TopK 20, MinP 0; "DO NOT use greedy decoding" ([Qwen3-8B](https://huggingface.co/Qwen/Qwen3-8B)). For quantized models it strongly recommends presence_penalty 1.5 ([Qwen3-8B-AWQ](https://huggingface.co/Qwen/Qwen3-8B-AWQ)). The 2bpw Qwen run is quantized.
+- The base model's card, [Qwen/Qwen3.8-Flash-Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next), recommends for thinking mode `temperature=1.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`, `presence_penalty=0.0`, `repetition_penalty=1.0`, and for non-thinking mode `temperature=0.7`, `top_p=0.80`, `top_k=20`, `min_p=0.0`, `presence_penalty=1.5`, `repetition_penalty=1.0`. It adds that "support for sampling parameters varies according to inference frameworks." Its `generation_config.json` holds temperature 1.0, top_k 20 and top_p 0.95, so for thinking mode the explicit values equal the defaults a server reads from the model; sending them makes the run the same whichever server and quantization serves it. (An earlier draft of this note quoted the older Qwen3-8B card, whose values differ; the Qwen3.8 Flash Next card is the one that applies.)
 - PR-Agent runs at `temperature=0.2` ([configuration.toml](https://raw.githubusercontent.com/qodo-ai/pr-agent/main/pr_agent/settings/configuration.toml)).
 - For classification and judging, low temperature gives consistent verdicts and high temperature lowers consistency ([arXiv 2603.28304](https://arxiv.org/abs/2603.28304)).
 - OpenCode drops an agent's temperature for a self-declared model unless the model entry also sets `"temperature": true` ([anomalyco/opencode#42775](https://github.com/anomalyco/opencode/issues/42775)), and it has no `top_k` field at agent level. Model `options` are the route that works. I confirmed this in the code at commit `8b65fa2`, not at the current head.
 
-**Fix.** Per model, send the card's settings through the model entry's `options` (with `"temperature": true`), and for a quantized model a presence penalty. Make "think briefly" a per-model setting rather than a fixed instruction. Check with one request that mlx-serve receives them.
+**Fix.** Per model, send the card's settings with every request. Make "think briefly" a per-model setting rather than a fixed instruction. Check with one request that the server receives them.
+
+**Built.** `runtime.sampling` in `warden.yml`, keyed by a `modelPool` id, takes `temperature`, `topP`, `topK`, `minP`, `presencePenalty` and `repetitionPenalty`. Warden writes them into the OpenCode model entry's `body` ("Additional JSON request body fields", [OpenCode providers docs](https://opencode.ai/docs/providers)) in the OpenAI field names, so they reach the server with each request without depending on OpenCode's own temperature handling. A model with no entry sends nothing. An entry for a model not in `modelPool` is refused at load. Whether a given server honours `top_k`, `min_p` and `repetition_penalty` is the server's choice, as the card says; one request in the server log confirms it. "Think briefly" is not changed yet.
 
 **Expected effect.** Less run-to-run noise and shorter outputs. It may explain part of the Inkling runtime, which I cannot confirm without its report's per-case `wallMs`.
 
