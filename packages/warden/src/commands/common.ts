@@ -35,17 +35,16 @@ export const modelLimits = (f: Flags): { contextLimit?: number; outputLimit?: nu
   const c = n('context-limit'); const o = n('output-limit');
   return { ...(c !== undefined ? { contextLimit: c } : {}), ...(o !== undefined ? { outputLimit: o } : {}) };
 };
-/** The largest packet the model's own window can take, in characters: the configured window minus the output it must leave room for, at 3 characters a token
- *  (code tokenizes denser than English prose's usual 4). Without a configured window the OpenCode runner refuses to run anyway; 60,000 is then only a placeholder. */
-export const promptChars = (f: Flags): number => {
-  const { contextLimit: c, outputLimit: o = 32768 } = modelLimits(f);
-  return c && Number.isInteger(c) && c > o ? (c - o) * 3 : 60_000;
-};
+/** `--max-prompt-chars N`: an operator's cap on the prompt, in characters. Unset: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured").
+ *  The earlier cap was the window at an estimated 3 characters a token, which nothing measured; each session now records its prompt length and token counts instead. */
+export const promptChars = (f: Flags): number | undefined => { const v = str(f, 'max-prompt-chars'); return v === undefined ? undefined : Number(v); };
 
-/** A task's session budgets (PRD budgets [R]: per task, from measured runs): `runtime.budgets.perTask.<task>` where it is set, the shared values otherwise. */
-export const budgetsFor = (cfg: WardenConfig, task: 'review' | 'triage'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
-  const b = cfg.runtime.budgets; const t = (b as { perTask?: Partial<Record<string, { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> }).perTask?.[task] ?? {};
-  return { maxToolCalls: t.maxToolCalls ?? b.maxToolCalls, maxModelTurns: t.maxModelTurns ?? b.maxModelTurns, wallTimeMs: (t.wallTimeSeconds ?? b.wallTimeSeconds) * 1000 };
+/** Session budgets: `runtime.budgets.perTask.<task>` where it is set, then the shared value, and no cap (`Infinity`) where neither is set. PRD budgets [R]: per task, from measured
+ *  runs; owner ruling 2026-11-29: no limit that is not measured. */
+type BudgetKeys = { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number };
+export const budgetsFor = (cfg: WardenConfig, task?: 'review' | 'triage'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
+  const b = cfg.runtime.budgets as BudgetKeys & { perTask?: Partial<Record<string, BudgetKeys>> }; const t = (task && b.perTask?.[task]) || {};
+  return { maxToolCalls: t.maxToolCalls ?? b.maxToolCalls ?? Infinity, maxModelTurns: t.maxModelTurns ?? b.maxModelTurns ?? Infinity, wallTimeMs: (t.wallTimeSeconds ?? b.wallTimeSeconds ?? Infinity) * 1000 };
 };
 
 export const SUBMIT_LOGIN = 'warden-submit'; export const WRITER_LOGIN = 'warden-writer';

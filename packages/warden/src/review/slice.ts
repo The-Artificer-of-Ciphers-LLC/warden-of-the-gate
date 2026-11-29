@@ -31,7 +31,7 @@ export interface ReviewRecord { v: 1; item: number; attempts: { used: number }; 
 export interface ReviewKV { read(item: number): ReviewRecord | null; write(item: number, r: ReviewRecord): void }
 
 /** `maxPatchChars`: a diff larger than the local reviewer can read whole is refused BEFORE any attempt is spent ("split into smaller PRs"), never silently truncated. Absent: the room this
- *  review's own prompt leaves for the files within `maxPromptChars`, measured (audit 2026-11-29 item 8), compared with the patches as the reviewer reads them, numbered. */
+ *  review's own prompt leaves for the files within `maxPromptChars` (audit 2026-11-29 item 8), and no size cap at all when that is unset too (owner ruling 2026-11-29). */
 /** The tools a review session has on the read-only checkout under ./repo: read a file, list a directory, find files by name (glob) and search their text (grep). All read-only: PRD section 5 Review
  *  and STACK.md's read-only set (Read, Grep, Glob); audit 2026-11-29 item 5. Without a checkout the session has read on its packet only. */
 export const REVIEW_REPO_TOOLS = ['read', 'list', 'glob', 'grep'];
@@ -61,7 +61,7 @@ export async function fileViews(pull: PullInfo, read: ((path: string) => Promise
   while (total > budgetChars) {
     const i = views.reduce((b, v, j) => (v.view === 'whole' && (b < 0 || size(v) > size(views[b])) ? j : b), -1); if (i < 0) break;
     const f = pull.files[i]; const was = size(views[i]);
-    views[i] = { path: f.path, status: f.status, view: 'patch', text: f.patch ?? '', why: `the whole file (${was} characters) and the other changed files do not fit the prompt the model's window allows${checkout ? `; read it whole at ./repo/${f.path}` : ''}` };
+    views[i] = { path: f.path, status: f.status, view: 'patch', text: f.patch ?? '', why: `the whole file (${was} characters) and the other changed files do not fit the configured prompt limit${checkout ? `; read it whole at ./repo/${f.path}` : ''}` };
     total += size(views[i]) - was;
   }
   return views;
@@ -119,16 +119,18 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const priorModel = (m?.findings ?? []).filter((f) => !isScanFinding(f));   // scan findings are recomputed from the diff, never asked of the model
   const repoAt = o.contextAt ?? 'head'; const tools = o.context ? REVIEW_REPO_TOOLS : ['read'];
 
-  // Audit 2026-11-29 items 8 and 9: the room for the files is measured from this review's own prompt (task text, rules, labels, and the output contract and schema the runner appends),
-  // not estimated. The prompt carries each file NUMBERED, which is longer than its raw text.
-  const maxPrompt = o.cfg.maxPromptChars ?? 60_000;
+  // Owner ruling 2026-11-29: "i want every limit removed that isn't measured". With no `maxPromptChars` set, every changed file goes in whole and nothing is cut to fit an
+  // estimated window: the session records its prompt length and token counts, and a prompt the model's window cannot take fails the session, recorded. With a cap set,
+  // the room for the files is measured from this review's own prompt (audit 2026-11-29 items 8 and 9): task text, rules, labels, and the output contract the runner appends.
+  const maxPrompt = o.cfg.maxPromptChars;
   const contract = outputContract({ repoContext: !!o.context, tools: { allow: tools }, resultSchema: reviewResultSchema }).length + 1;
   const promptFor = (views?: FileView[], pack?: string) => buildReviewPrompt(pull, mode, m?.head ?? null, priorModel, o.context ? repoAt : false, pack, fullBecause, views);
   const NO_TEXT = '(no patch text available)';
   const bare = buildReviewPrompt({ ...pull, files: pull.files.map((f) => ({ ...f, patch: '' })) }, mode, m?.head ?? null, priorModel, o.context ? repoAt : false, undefined, fullBecause).length - pull.files.length * NO_TEXT.length;
-  const room = maxPrompt - contract - bare;
+  const room = maxPrompt === undefined ? Infinity : maxPrompt - contract - bare;
+  // PRD section 5 Review [R]: a diff over the CONFIGURED reviewable size goes back to be split. No size is configured by default (no measured number yet).
   const size = pull.files.reduce((a, f) => a + (f.patch ? numberPatch(f.patch).length : 0), 0); const limit = o.cfg.maxPatchChars ?? room;
-  if (size > limit) return blocked(`This pull request's patches come to ${size} characters as the reviewer reads them, over the ${limit} characters ${o.cfg.maxPatchChars === undefined ? "the model's window leaves for them" : 'the configured patch limit allows'}. It is not reviewed partially: ask the contributor to split it into smaller pull requests.`, 'diff-too-large');
+  if (size > limit) return blocked(`This pull request's patches come to ${size} characters as the reviewer reads them, over the ${limit} characters ${o.cfg.maxPatchChars === undefined ? 'the configured prompt limit leaves for them' : 'the configured patch limit allows'}. It is not reviewed partially: ask the contributor to split it into smaller pull requests.`, 'diff-too-large');
   if (rec.attempts.used >= max) return blocked(`Retry budget used up (${rec.attempts.used} of ${max}). The item waits for a maintainer; restarting does not reset it.`, 'attempts-exhausted');
 
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
@@ -140,17 +142,19 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const checkout = !!o.context && repoAt === 'head';
   const shownChars = (vs: FileView[]) => vs.reduce((a, v) => a + (v.text ? numberPatch(v.text).length : 0), 0);
   let views = await fileViews(pull, readHead, room, checkout);
-  for (let i = 0; i <= pull.files.length; i++) {   // the labels and headers of the chosen views are part of the prompt too: shrink the files by exactly what is over
-    const over = promptFor(views).length + contract - maxPrompt; if (over <= 0 || !views.some((v) => v.view === 'whole')) break;
-    views = await fileViews(pull, readHead, shownChars(views) - over, checkout);
+  if (maxPrompt !== undefined) {
+    for (let i = 0; i <= pull.files.length; i++) {   // the labels and headers of the chosen views are part of the prompt too: shrink the files by exactly what is over
+      const over = promptFor(views).length + contract - maxPrompt; if (over <= 0 || !views.some((v) => v.view === 'whole')) break;
+      views = await fileViews(pull, readHead, shownChars(views) - over, checkout);
+    }
+    const still = promptFor(views).length + contract - maxPrompt;
+    if (still > 0) return blocked(`With every changed file as its patch, this review's prompt is ${still} characters over the configured prompt limit. It is not reviewed partially: ask the contributor to split it into smaller pull requests.`, 'diff-too-large');
   }
-  const still = promptFor(views).length + contract - maxPrompt;
-  if (still > 0) return blocked(`With every changed file as its patch, this review's prompt is ${still} characters over what the model's window allows. It is not reviewed partially: ask the contributor to split it into smaller pull requests.`, 'diff-too-large');
   const fileCounts = { whole: views.filter((v) => v.view === 'whole').length, patch: views.filter((v) => v.view === 'patch').length };
   note('files', `${fileCounts.whole} whole, ${fileCounts.patch} patch only${views.filter((v) => v.why).map((v) => `; ${v.path}: ${v.why}`).join('').slice(0, 300)}`);
   let pack: ContextPack | null = null;
   if (o.cfg.context) {
-    const left = maxPrompt - contract - promptFor(views).length;
+    const left = maxPrompt === undefined ? Infinity : maxPrompt - contract - promptFor(views).length;
     const packBudget = Math.max(0, Math.min(o.cfg.maxContextChars ?? DEFAULT_CONTEXT_CHARS, left));
     try { pack = packBudget > 0 ? await o.cfg.context(pull, packBudget) : unavailable('no room left in the prompt budget beside this patch'); }
     catch (e) { pack = unavailable(String((e as Error).message).slice(0, 200)); }
@@ -203,7 +207,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   let mutNote = ''; const mut: Finding[] = [];
   if (o.cfg.mutationCheck) {
     const r = await o.cfg.mutationCheck(pull).catch((e): MutationResult => ({ status: 'failed-to-run', note: String((e as Error).message).slice(0, 160) }));
-    if (r.status === 'ok') { mutNote = r.note + (r.cleared.length ? `, ${r.cleared.length} cleared by a maintainer` : ''); for (const s of r.survivors.slice(0, 20)) mut.push({ id: `${MUTATION_PREFIX}${s.id}`, severity: 'major', path: s.path, line: s.line, rationale: `Mutation testing: a mutant (${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''}, ${s.status}) survives on this changed line, so the tests do not catch it. Mutant ${s.id}.`.slice(0, 280), correction: 'Add or strengthen a test that fails for this change; a maintainer clears an equivalent mutant with /warden clear-mutant <id> <reason>.' }); }
+    if (r.status === 'ok') { mutNote = r.note + (r.cleared.length ? `, ${r.cleared.length} cleared by a maintainer` : ''); for (const s of r.survivors) mut.push({ id: `${MUTATION_PREFIX}${s.id}`, severity: 'major', path: s.path, line: s.line, rationale: `Mutation testing: a mutant (${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''}, ${s.status}) survives on this changed line, so the tests do not catch it. Mutant ${s.id}.`.slice(0, 280), correction: 'Add or strengthen a test that fails for this change; a maintainer clears an equivalent mutant with /warden clear-mutant <id> <reason>.' }); }
     else mutNote = r.note;
     note('mutation', mutNote.slice(0, 200));
   }

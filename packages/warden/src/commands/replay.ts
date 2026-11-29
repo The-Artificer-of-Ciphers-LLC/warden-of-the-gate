@@ -46,9 +46,14 @@ export async function replay(c: Ctx): Promise<Result> {
 }
 
 /** The per-defect numbers in words, beside the gate (they do not change whether the set qualifies). */
-/** What per-task budgets are set from (PRD budgets [R]): each task's measured turns, tool calls and wall time per session, and how many sessions hit a budget. */
-function measuredLine(m: { offDiff?: number; dropped?: number; measured?: Partial<Record<string, { sessions: number; budgetHit: number; modelTurns: { median: number; p95: number; max: number }; toolCalls: { median: number; p95: number; max: number }; wallMs: { median: number; p95: number; max: number } }>> }): string {
-  const t = Object.entries(m.measured ?? {}).map(([k, v]) => v ? `\nmeasured ${k}: ${v.sessions} session(s), ${v.budgetHit} hit a budget; turns median ${v.modelTurns.median} p95 ${v.modelTurns.p95} max ${v.modelTurns.max}; tool calls median ${v.toolCalls.median} p95 ${v.toolCalls.p95} max ${v.toolCalls.max}; wall s median ${Math.round(v.wallMs.median / 1000)} p95 ${Math.round(v.wallMs.p95 / 1000)} max ${Math.round(v.wallMs.max / 1000)}` : '').join('');
+/** What per-task limits are set from (PRD budgets [R]; owner ruling 2026-11-29: no limit that is not measured): each task's measured turns, tool calls, wall time,
+ *  prompt size and largest input and output per turn, per session; for review, findings per accepted review and the longest finding text. */
+type Sp = { median: number; p95: number; max: number };
+const sp = (s: Sp, f: (n: number) => number = (n) => n) => `median ${f(s.median)} p95 ${f(s.p95)} max ${f(s.max)}`;
+function measuredLine(m: { offDiff?: number; dropped?: number; measured?: Partial<Record<string, { sessions: number; budgetHit: number; modelTurns: Sp; toolCalls: Sp; wallMs: Sp; promptChars?: Sp; inputTokens?: Sp; outputTokens?: Sp; findings?: Sp; longestText?: Sp }>> }): string {
+  const t = Object.entries(m.measured ?? {}).map(([k, v]) => v ? `\nmeasured ${k}: ${v.sessions} session(s), ${v.budgetHit} hit a budget; turns ${sp(v.modelTurns)}; tool calls ${sp(v.toolCalls)}; wall s ${sp(v.wallMs, (n) => Math.round(n / 1000))}`
+    + [v.promptChars && `prompt chars ${sp(v.promptChars)}`, v.inputTokens && `input tokens per turn ${sp(v.inputTokens)}`, v.outputTokens && `output tokens per turn ${sp(v.outputTokens)}`,
+      v.findings && `findings per accepted review ${sp(v.findings)}`, v.longestText && `longest finding text chars ${sp(v.longestText)}`].filter(Boolean).map((x) => `; ${x}`).join('') : '').join('');
   const f = [m.offDiff ? `${m.offDiff} off-diff finding(s)` : null, m.dropped ? `${m.dropped} finding(s) dropped for citing a file the reviewer was not shown` : null].filter(Boolean);
   return t + (f.length ? `\nbeside the gate: ${f.join('; ')}` : '');
 }

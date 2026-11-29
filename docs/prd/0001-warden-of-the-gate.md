@@ -402,6 +402,8 @@ Enforce finite item, model-turn, wall-time, context/resource and operation-retry
 
 **[R]** Set budgets per task from measured runs on the tested model and hardware, not one shared constant or an assumed context threshold. A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success.
 
+**Decided 2026-11-29 (@trek-e):** "i want it removed, i want every limit removed that isn't measured we can't measure if we limit it already". No session budget (model turns, tool calls, wall time), prompt-size limit or finding count or length limit has a default until a run measures it: an unset budget is no cap, and replay reports each task's measured turns, tool calls, wall time, prompt characters, largest input and output tokens per turn, findings per accepted review and longest finding text so the values can be set from those numbers. The finite pilot values this section requires before live activation are set from those measurements. Limits a rule above requires stay: the configurable posted-findings cap (§5 Review), the configured reviewable size when an operator sets one, the attempt count and the one repair round.
+
 **[R]** A local model service that is down, unloaded or out of resources is not an item failure. The scan stops, releases its leases and reports the outage; no item's retry or rework allowance is consumed.
 
 **[R]** Run at most one scan per instance at a time, enforced by a local lock. Keep the host awake during a scan where the OS allows it. Leases carry an expiry, so work held by a scan that crashed or a host that slept is reclaimed as interrupted, not counted as failed.

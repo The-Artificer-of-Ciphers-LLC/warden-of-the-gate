@@ -9,11 +9,10 @@ export interface Failure { reason: string; notice: string }
 type R = Rule<ReviewOutput, ReviewCtx, Failure>;
 
 export const REVIEW_LIMITS = {
-  /** Audit 2026-11-29 item 4: the prompt states the hard limit only. The earlier target of 5 had no source and could cost recall (research note 2026-11-28, Cause 5). */
-  findings: { id: 'finding-count', text: (n) => `List every finding, most severe first: at most ${n} findings.`, hard: 50, check: 'schema' } as R,
-  rationale: { id: 'rationale-length', text: (n) => `"rationale" is at most ${n} characters`, hard: 2000, target: 600, check: 'schema' } as R,
-  correction: { id: 'correction-length', text: (n) => `"correction" is at most ${n} characters`, hard: 2000, target: 600, check: 'schema' } as R,
-  /** What one review shows when it posts; the rest stay in the ledger. A display cap, not a model rule: no prompt sentence. */
+  /** Owner ruling 2026-11-29 ("i want every limit removed that isn't measured"): the model is given no count of findings and no length for "rationale" or "correction".
+   *  The earlier 50 findings, 2,000-character limits and 600-character targets had no source; replay records how many findings and how long each one is.
+   *  What one review POSTS stays capped: PRD section 5 Review [R] "Cap findings per review (configurable) and rank them by severity; the ledger keeps the full list".
+   *  The 10 is not measured or ruled on; it changes nothing the model sees or replay scores. A display cap, not a model rule: no prompt sentence. */
   posted: { id: 'posted-findings', text: null, hard: 10, check: 'schema' } as R,
 };
 
@@ -28,12 +27,11 @@ export const REVIEW_RULES: R[] = [
     drop: (f: Finding, c: ReviewCtx) => c.inScope.has(f.path) || c.known?.(f.path) ? null : `cites ${f.path}, a file the reviewer was not shown and is not in the repository at the head` },
   // Audit 2026-11-29 item 1: Tom's ruling 1 (nits are findings and block merge) replaces "do not comment on style, naming, formatting or taste".
   { id: 'method', text: 'Method: read every changed line; for each, ask whether it can fail on a realistic input (off-by-one, wrong condition, unchecked null or error, swapped arguments, missing await, resource leak, wrong default, broken contract with a caller, tests that cannot fail). Report a bug only if you can name the line and the concrete input or state that breaks it. Problems of style, naming, formatting or clarity are findings too, at severity "nit": name the line and what to change. A clean change gets "no findings".', check: 'judgment' },
-  REVIEW_LIMITS.findings,
+  { id: 'finding-order', text: 'List every finding, most severe first.', check: 'judgment' },
   { id: 'line-in-new-file', text: '"line" is the NEW-file line number printed at the left of each added or unchanged patch line (copy it; removed lines have none)', check: 'judgment' },
-  REVIEW_LIMITS.rationale, REVIEW_LIMITS.correction,
   { id: 'verdict-matches-findings', text: '"verdict" is "no findings" exactly when "findings" is empty.',
     check: (o) => (o.verdict === 'no findings') !== (o.findings.length === 0) ? { reason: 'verdict-inconsistent', notice: 'The verdict contradicts the findings list. Rejected whole.' } : null },
-  { id: 'unique-ids', text: 'Every finding needs a unique short "id".',
+  { id: 'unique-ids', text: 'Every finding needs a unique "id".',
     check: (o) => new Set(o.findings.map((f) => f.id)).size !== o.findings.length ? { reason: 'duplicate-ids', notice: 'Finding ids are not unique. Rejected whole.' } : null },
   // Stated by the delta paragraph of the prompt, which names the earlier findings: it has no standalone sentence.
   { id: 'revalidate-every-earlier-finding', text: null,

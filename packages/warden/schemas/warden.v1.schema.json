@@ -169,17 +169,17 @@
             "maxModelTurns": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 1000
+              "description": "Model turns per session. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured). Set it from a replay's measured turns."
             },
             "maxToolCalls": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 5000
+              "description": "Tool calls per session. Unset: no cap. Set it from a replay's measured tool calls."
             },
             "wallTimeSeconds": {
               "type": "integer",
-              "minimum": 10,
-              "maximum": 86400
+              "minimum": 1,
+              "description": "Wall time per session and per run. Unset: no cap. Set it from a replay's measured wall time."
             },
             "maxOperationRetries": {
               "type": "integer",
@@ -193,25 +193,25 @@
             },
             "perTask": {
               "type": "object",
-              "description": "PRD budgets [R]: per-task session budgets set from measured runs (replay reports measured turns, tool calls and wall time per task). A key left out uses the shared value above.",
+              "description": "PRD budgets [R]: per-task session budgets set from measured runs (replay reports measured turns, tool calls and wall time per task). A key left out uses the shared value above, and no cap when that is unset too.",
               "additionalProperties": false,
               "properties": {
                 "review": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "maxModelTurns": { "type": "integer", "minimum": 1, "maximum": 1000 },
-                    "maxToolCalls": { "type": "integer", "minimum": 1, "maximum": 5000 },
-                    "wallTimeSeconds": { "type": "integer", "minimum": 10, "maximum": 86400 }
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
                   }
                 },
                 "triage": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "maxModelTurns": { "type": "integer", "minimum": 1, "maximum": 1000 },
-                    "maxToolCalls": { "type": "integer", "minimum": 1, "maximum": 5000 },
-                    "wallTimeSeconds": { "type": "integer", "minimum": 10, "maximum": 86400 }
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
                   }
                 }
               }

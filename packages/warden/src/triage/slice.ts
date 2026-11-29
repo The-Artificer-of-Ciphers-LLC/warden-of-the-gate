@@ -13,7 +13,7 @@ import { INTENT_MARK, LEDGER_MARK, RECEIPT_MARK } from '../writer/protocol.ts';
 import { iso } from '../util.ts';
 import { incomplete, triageResultSchema } from './schema.ts';
 import { stated } from '../rules/table.ts';
-import { TRIAGE_LIMITS, TRIAGE_RULES } from './rules.ts';
+import { TRIAGE_RULES } from './rules.ts';
 import type { TriageOutput } from './schema.ts';
 
 /** P3 Triage (shadow): one local, read-only triage of ONE issue. Same discipline as the review slice: persisted attempts before the session,
@@ -34,13 +34,11 @@ export function revisionOf(it: IssueState, comments: Comment[]): string {
 export function buildTriagePrompt(it: IssueState, comments: Comment[]): string {
   const convo = comments.filter((c) => !machinery(c)).map((c) => `--- comment by ${c.author} at ${c.createdAt} ---\n${c.body}`).join('\n');
   const rule = (id: string) => stated(TRIAGE_RULES.find((r) => r.id === id)!);   // every rule sentence below is read from the table (ADR 0028)
-  const lim = Object.values(TRIAGE_LIMITS).map(stated).join('; ');
   return [
     rule('untrusted-input'),
     'Choose exactly one outcome, using these rules in order:',
     ...['not-actionable', 'needs-info', 'likely-bug', 'feature-proposal', 'escalate'].map((o) => rule(`outcome-${o}`)),
     rule('no-default-outcome'),
-    `Output limits (a reply that breaks them is thrown away): ${lim}. ${rule('be-brief')}`,
     `ISSUE #${it.number}: ${it.title}`, `author: ${it.author}`, `labels: ${it.labels.join(', ') || '(none)'}`, 'BODY:', it.body || '(empty)', convo ? `CONVERSATION:\n${convo}` : 'CONVERSATION: (none)',
   ].join('\n');
 }
