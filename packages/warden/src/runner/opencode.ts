@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
-import { repairPrompt } from './agent-runner.ts';
+import { outputContract, repairPrompt } from './agent-runner.ts';
 import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
@@ -212,7 +212,7 @@ export class OpenCodeRunner implements AgentRunner {
    *  the JSON Schema and enforces the context budget. Contributor content is data: the session has no tools to act on it. */
   private buildPrompt(req: SessionRequest): { text: string } | { error: string } {
     const task = readFileSync(path.join(req.packetDir, 'prompt.txt'), 'utf8');
-    const text = [task, (req.repoContext ? 'You may use the read and list tools on the repository snapshot for context, but you must finish with your answer. Think briefly, then reply' : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Think briefly, then reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
+    const text = [task, outputContract(req)].join('\n');
     return text.length > this.o.maxPromptChars ? { error: `packet is ${text.length} characters, over the ${this.o.maxPromptChars}-character context budget` } : { text };
   }
 

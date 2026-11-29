@@ -10,6 +10,9 @@ import { fileKV, runReview } from '../src/review/slice.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult, BudgetMonitor } from '../src/runner/agent-runner.ts';
 import type { ReviewOutput } from '../src/review/schema.ts';
+import { reviewResultSchema } from '../src/review/schema.ts';
+import { outputContract } from '../src/runner/agent-runner.ts';
+import { buildReviewPrompt } from '../src/review/prompt.ts';
 
 /** The prototype's seven walkthroughs, reproduced against the real components (store, runner seam, Ajv, persistence). The "model" is a scripted
  *  fake: this proves Warden's rules, not model quality. The live checkpoint (pinned OpenCode + local model on a disposable PR) is separate. */
@@ -62,12 +65,12 @@ test('2 model down or wrongly routed: refused, no run started, no attempt consum
 
 test('3 bad output until the budget is gone: rejected whole, attempts persist across restart, exhaustion waits for a maintainer', async (t) => {
   const r = rig(); t.after(r.cleanup);
-  const bad = [{ nonsense: true }, { verdict: 'changes needed', findings: [{ ...BLOCKER.findings[0], path: 'src/billing/charge.ts' }] }, { verdict: 'no findings', findings: [BLOCKER.findings[0]] }];
+  const bad = [{ nonsense: true }, { verdict: 'changes needed', findings: [{ ...BLOCKER.findings[0], path: '../src/billing/charge.ts' }] }, { verdict: 'no findings', findings: [BLOCKER.findings[0]] }];
   const runner = new FakeRunner(GOOD, (_q, _s, _m, n) => done(bad[n - 1]));
   const a = await r.scan(runner); assert.equal(a.kind, 'rejected'); assert.match(a.reason!, /structured output rejected/); assert.equal(a.attempts.used, 1);
   const kv2 = JSON.parse(JSON.stringify(r.kv.read(r.n)));                                   // simulate a process restart: state comes back from storage
   assert.equal(kv2.attempts.used, 1, 'the attempt is persisted');
-  const b = await r.scan(runner); assert.equal(b.kind, 'rejected'); assert.match(b.notice, /src\/billing\/charge\.ts.*not in this pull request/); assert.equal(b.attempts.used, 2);
+  const b = await r.scan(runner); assert.equal(b.kind, 'rejected'); assert.match(b.notice, /src\/billing\/charge\.ts.*not a repository path/); assert.equal(b.attempts.used, 2);
   const c = await r.scan(runner); assert.equal(c.kind, 'rejected'); assert.match(c.reason!, /verdict-inconsistent/); assert.match(c.notice, /last attempt/);
   const d = await r.scan(runner); assert.equal(d.kind, 'blocked'); assert.equal(d.reason, 'attempts-exhausted'); assert.equal(runner.calls, 3, 'no fourth session ever started');
   assert.equal(r.kv.read(r.n)!.marker, null);
@@ -138,6 +141,28 @@ test('a diff too large for the local reviewer is refused before any attempt is s
   const r = rig({ maxPatchChars: 100 }); t.after(r.cleanup); r.pull.pull!.files[0].patch = 'x'.repeat(500);
   const runner = new FakeRunner(GOOD, () => done(CLEAN)); const o = await r.scan(runner);
   assert.equal(o.kind, 'blocked'); assert.equal(o.reason, 'diff-too-large'); assert.match(o.notice, /split it into smaller pull requests/); assert.equal(o.attempts.used, 0); assert.equal(runner.calls, 0);
+  // With no configured patch limit, the limit is what this review's measured prompt leaves of the model's window (audit 2026-11-29 items 8 and 9).
+  const w = rig({ maxPromptChars: 20_000 }); t.after(w.cleanup); w.pull.pull!.files[0].patch = 'x'.repeat(30_000);
+  const o2 = await w.scan(runner); assert.equal(o2.reason, 'diff-too-large'); assert.match(o2.notice, /the model's window leaves for them/); assert.equal(runner.calls, 0);
+});
+
+test('the prompt is measured, not estimated: a whole file goes back to its patch exactly when the prompt and the output contract would pass the window', async (t) => {
+  const head = ['b', ...Array.from({ length: 400 }, (_, i) => `const filler${i} = ${i};`)].join('\n') + '\n';
+  const contract = outputContract({ repoContext: false, tools: { allow: ['read'] }, resultSchema: reviewResultSchema }).length + 1;
+  const sent: string[] = []; const runner = new FakeRunner(GOOD, (req) => { sent.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return done(CLEAN); });
+  const wide = rig({ maxPromptChars: 200_000, fileText: async (_p, path) => (path === 'src/auth/refresh.ts' ? head : null) }); t.after(wide.cleanup);
+  const a = await wide.scan(runner); assert.equal(a.files?.whole, 1); const full = sent[0].length;
+  const tight = rig({ maxPromptChars: full + contract - 1, fileText: async (_p, path) => (path === 'src/auth/refresh.ts' ? head : null) }); t.after(tight.cleanup);
+  const b = await tight.scan(runner); assert.equal(b.kind, 'accepted'); assert.equal(b.files?.whole, 0, 'one character over: the whole file goes back to its patch');
+  assert.ok(sent[1].length + contract <= full + contract - 1, 'what the runner is sent fits the window'); assert.match(sent[1], /patch only: the whole file \(\d+ characters\)/);
+  const fits = rig({ maxPromptChars: full + contract, fileText: async (_p, path) => (path === 'src/auth/refresh.ts' ? head : null) }); t.after(fits.cleanup);
+  assert.equal((await fits.scan(runner)).files?.whole, 1, 'exactly at the window: it stays whole');
+});
+
+test('the review rules follow the rulings: nits are findings, defects the change causes elsewhere count, and the model is told the hard finding limit only', () => {
+  const p = buildReviewPrompt({ number: 1, title: 't', author: 'c', base: 'b', head: 'h', ci: 'passing', state: 'open', files: FILES } as never, 'full', null, []);
+  assert.doesNotMatch(p, /Do not comment on style/); assert.match(p, /at severity "nit"/); assert.match(p, /in the changed lines or in code they affect/);
+  assert.match(p, /at most 50 findings/); assert.doesNotMatch(p, /at most 5 findings/);
 });
 
 test('a material policy change invalidates the accepted review with a recorded reason and re-reviews the same head as a delta; a base advance is only a pending compatibility note', async (t) => {
@@ -153,11 +178,11 @@ test('a material policy change invalidates the accepted review with a recorded r
   assert.equal(c.kind, 'reused'); assert.equal(c.baseAdvanced, true); assert.match(c.notice, /compatibility assessment is pending, not a full re-review/); assert.equal(runner.calls, 2);
 });
 
-test('repo context: a read-only snapshot is materialized under ./repo, the session gets read+list only, and a failed snapshot degrades to the plain packet', async (t) => {
+test('repo context: a read-only snapshot is materialized under ./repo, the session gets the read-only tools (read, list, glob, grep) only, and a failed snapshot degrades to the plain packet', async (t) => {
   const r = rig(); t.after(r.cleanup); const seen: SessionRequest[] = []; let snap = '';
   const runner = new FakeRunner(GOOD, (req) => { seen.push(req); snap = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return done(CLEAN); });
   const o = await r.scan(runner, { context: async (dest) => { const { mkdirSync, writeFileSync } = await import('node:fs'); mkdirSync(dest, { recursive: true }); writeFileSync(join(dest, 'a.txt'), 'x'); } });
-  assert.equal(o.kind, 'accepted'); assert.deepEqual(seen[0].tools.allow, ['read', 'list']); assert.equal(seen[0].repoContext, true); assert.match(snap, /under \.\/repo/);
+  assert.equal(o.kind, 'accepted'); assert.deepEqual(seen[0].tools.allow, ['read', 'list', 'glob', 'grep']); assert.equal(seen[0].repoContext, true); assert.match(snap, /under \.\/repo/);
   assert.equal(readFileSync(join(seen[0].packetDir, 'repo', 'a.txt'), 'utf8'), 'x');
   const r2 = rig(); t.after(r2.cleanup); const seen2: SessionRequest[] = [];
   const o2 = await r2.scan(new FakeRunner(GOOD, (req) => { seen2.push(req); return done(CLEAN); }), { context: () => { throw new Error('no such commit'); } });

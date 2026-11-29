@@ -14,6 +14,8 @@ import { numberPatch } from '../src/review/findings.ts';
 import type { ReviewConfig, ReviewRecord } from '../src/review/slice.ts';
 import { runReplay } from '../src/replay/replay.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
+import { outputContract } from '../src/runner/agent-runner.ts';
+import { reviewResultSchema } from '../src/review/schema.ts';
 
 /** Offline evidence for the reviewer's code lookup (docs/adr/0013-code-lookup.md): tiers, containment, citations, ranking and budget, and how the review slice and
  *  replay carry the pack. The fixture is a real git repository; no network and no model. */
@@ -113,7 +115,7 @@ function pr(head: string) {
 }
 const kv = () => { let r: ReviewRecord | null = null; return { read: () => r, write: (_i: number, x: ReviewRecord) => { r = JSON.parse(JSON.stringify(x)); } }; };
 
-test('review: the pack reaches the prompt and the packet; the scope check still rejects findings that cite context files', async () => {
+test('review: the pack reaches the prompt and the packet; a finding on a context file is kept off-diff, one on a file nobody showed is dropped alone', async () => {
   const fx = fixture(); const root = mkdtempSync(join(tmpdir(), 'warden-ctx-'));
   try {
     const { store, n } = pr(fx.head); const cfg: ReviewConfig = { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: root, context: lookupProvider(fx.repo, { root }) };
@@ -121,9 +123,10 @@ test('review: the pack reaches the prompt and the packet; the scope check still 
     const r = await runReview({ store, item: n, runner: ok, kv: kv(), cfg, stopped: () => false });
     assert.equal(r.kind, 'accepted'); assert.equal(r.context?.status, 'complete'); assert.ok((r.context?.items ?? 0) > 0); assert.equal(r.marker?.context?.commit, fx.head);
     assert.match(ok.prompts[0], /REPOSITORY CONTEXT/); assert.match(ok.prompts[0], /src\/parse\.ts/);
-    const bad = new Scripted({ verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/parse.ts', line: 1, rationale: 'x', correction: 'y' }] });
-    const { store: s2, n: n2 } = pr(fx.head); const r2 = await runReview({ store: s2, item: n2, runner: bad, kv: kv(), cfg, stopped: () => false });
-    assert.equal(r2.kind, 'rejected'); assert.match(r2.reason ?? '', /out-of-scope:src\/parse\.ts/);
+    const off = new Scripted({ verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/parse.ts', line: 1, rationale: 'x', correction: 'y' }, { id: 'f2', severity: 'minor', path: 'src/nowhere.ts', line: 1, rationale: 'x', correction: 'y' }] });
+    const { store: s2, n: n2 } = pr(fx.head); const r2 = await runReview({ store: s2, item: n2, runner: off, kv: kv(), cfg, stopped: () => false });
+    assert.equal(r2.kind, 'accepted'); assert.equal(r2.dropped, 1); assert.match(r2.card?.text ?? '', /1 finding\(s\) left out/);
+    assert.deepEqual(r2.marker?.findings.map((f) => [f.path, f.inline]), [['src/parse.ts', false]], 'kept, and shown in the review body, not inline');
   } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }
 });
 
@@ -143,7 +146,10 @@ test('review: an unavailable lookup costs no attempt, is labeled on the record a
     let asked = -1; const sizer: ReviewConfig = { ...cfg, maxPromptChars: 30_000, maxContextChars: 50_000, context: async (_p, budget) => { asked = budget; throw new Error('sized'); } };
     const { store: s3, n: n3 } = pr('e'.repeat(40)); const pull3 = await s3.getPull(n3); await runReview({ store: s3, item: n3, runner: run, kv: kv(), cfg: sizer, stopped: () => false });
     const numbered = pull3.files.reduce((a, f) => a + (f.patch ? numberPatch(f.patch).length : 0), 0); const raw = pull3.files.reduce((a, f) => a + (f.patch?.length ?? 0), 0);
-    assert.ok(numbered > raw); assert.equal(asked, 30_000 - numbered - 9_000, 'the context budget leaves room for the numbered patch the prompt carries, not the shorter raw text');
+    const sent = run.prompts[run.prompts.length - 1]; const withoutPack = sent.slice(0, sent.indexOf('\n\nREPOSITORY CONTEXT'));
+    const contract = outputContract({ repoContext: false, tools: { allow: ['read'] }, resultSchema: reviewResultSchema }).length + 1;
+    assert.ok(numbered > raw); assert.ok(withoutPack.includes(numberPatch(pull3.files[0].patch)), 'the prompt carries the numbered patch');
+    assert.equal(asked, 30_000 - contract - withoutPack.length, 'the context budget is what the measured prompt and the output contract leave of the window');
   } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }
 });
 

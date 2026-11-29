@@ -69,6 +69,14 @@ By replay, as ADR 0018 and PRD §11 require: a full run before and after on the 
 - Triage sessions take longer and use more tokens when they read code. That is measured per ADR 0018. The snapshot is the one the review already builds, so no new fetch path or credential is involved.
 - Missed defects are not addressed by any of this. No check can catch a finding that was never made; the first lever there is the repository context pack, which the baseline did not use.
 
+## Update 2026-11-29: audit of the review path's limits
+
+The owner approved audit changes 1 to 9 (thread "Find why two models score the same on replay"). In the review table:
+
+- `cite-path-and-line` no longer rejects the whole result for a path outside the pull request. A finding on another file the reviewer was shown (the head checkout under `./repo`, or the context pack) is kept, shown in the review body rather than inline, and counted as off-diff in replay, as section 2 above planned. A finding on a file the reviewer was not shown is dropped alone and recorded. An absolute path or one with `..` still rejects the whole result.
+- A rule can now carry a per-item `drop` check beside its whole-result check (`src/rules/table.ts`).
+- `finding-count` has no target: the prompt states the hard limit of 50. `method` reports style, naming, formatting and clarity problems as nits (owner ruling 1), and `real-defects` covers defects the change causes in code it affects.
+
 ## Owner decision
 
 Pending. Merging the PR is the owner's yes to proposals 1, 2 and 3 as written.

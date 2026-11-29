@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWardenSchema } from '../src/config/schemas.ts';
 import { DEFAULT_WARDEN } from '../src/config/defaults.ts';
+import { budgetsFor } from '../src/commands/common.ts';
 import { reviewPostIntent } from '../src/review/record.ts';
 import { reviewResultSchema } from '../src/review/schema.ts';
 import { ajv } from '../src/config/schemas.ts';
@@ -15,6 +16,14 @@ test('config: the review keys validate; unknown or out-of-range values are refus
   assert.equal(ok({ review: { maxPostedFindings: 0 } }), false); assert.equal(ok({ review: { maxPostedFindings: 51 } }), false);
   assert.equal(ok({ review: { uncertainFindings: 'guess' } }), false); assert.equal(ok({ review: { minConfidence: 1.5 } }), false); assert.equal(ok({ review: { surprise: true } }), false);
   assert.deepEqual(DEFAULT_WARDEN.review, { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides', minConfidence: 0.5 });
+});
+
+test('config: per-task session budgets validate and override the shared ones for that task only (PRD budgets [R])', () => {
+  assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 60, maxToolCalls: 400, wallTimeSeconds: 2400 }, triage: { maxModelTurns: 8 } } } } }), true);
+  assert.equal(ok({ runtime: { budgets: { perTask: { implement: { maxModelTurns: 8 } } } } }), false); assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 0 } } } } }), false);
+  const cfg = structuredClone(DEFAULT_WARDEN) as never as Parameters<typeof budgetsFor>[0]; (cfg.runtime.budgets as { perTask: object }).perTask = { review: { maxModelTurns: 60 } };
+  assert.deepEqual(budgetsFor(cfg, 'review'), { maxToolCalls: 200, maxModelTurns: 60, wallTimeMs: 1_800_000 }); assert.deepEqual(budgetsFor(cfg, 'triage'), { maxToolCalls: 200, maxModelTurns: 40, wallTimeMs: 1_800_000 });
+  assert.deepEqual(DEFAULT_WARDEN.runtime.budgets.perTask, {}, 'no per-task number is set until a replay measures it');
 });
 
 test('a finding may report a confidence between 0 and 1; anything else is refused by the result schema', () => {

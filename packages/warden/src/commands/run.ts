@@ -14,7 +14,8 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readControls } from '../writer/control.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { runTask, TASK_NAMES } from '../tasks/registry.ts';
-import { loadConfigs, modelLimits, openBackend, openStorage, promptChars, str } from './common.ts';
+import { budgetsFor, loadConfigs, modelLimits, openBackend, openStorage, promptChars, str } from './common.ts';
+import { SESSION_ATTEMPTS } from '../config/defaults.ts';
 import type { Ctx, Result } from './common.ts';
 import { buildPolicy } from '../config/snapshot.ts';
 import { planReconcile, planSweep, submitIntake, submitReconcile, submitSweep } from '../tasks/registry.ts';
@@ -169,10 +170,10 @@ export async function run(c: Ctx): Promise<Result> {
       // P3 Triage (shadow): ONE issue per invocation, local only. Nothing is posted, labelled or closed; the result is a draft proposal card.
       mkdirSync(st.path('triage'), { recursive: true, mode: 0o700 });
       const tkv: TriageKV = { read: (n) => st.readJson(st.path('triage', `${n}.json`)), write: (n, rec) => st.writeJson(st.path('triage', `${n}.json`), rec) };
-      const maxAttempts = 3;
+      const maxAttempts = SESSION_ATTEMPTS;
       if (!str(c.flags, 'item')) {
         // Bounded scan over tracked issues awaiting triage: finite items and wall time, serial, then exit. Shadow only; nothing is scheduled.
-        const ts = await import('../scan/triage-scan.ts'); const tcfg = { maxAttempts, budgets: { maxToolCalls: cfg.runtime.budgets.maxToolCalls, maxModelTurns: cfg.runtime.budgets.maxModelTurns, wallTimeMs: cfg.runtime.budgets.wallTimeSeconds * 1000 }, localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') };
+        const ts = await import('../scan/triage-scan.ts'); const tcfg = { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') };
         const tcaps = { maxItems: cfg.runtime.budgets.maxItems, starveAfterHours: 168, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, openFactoryImplementationPrs: 0 };
         if (c.flags['dry-run']) { const pick = await ts.eligibleIssues(store, { kvFor: () => tkv, cfg: tcfg, skip, maintainers: cfg.maintainers, urgentLabel: cfg.labels.urgent }); const sel = select(pick.cands, tcaps); return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', run: sel.run.map((x) => x.item), pending: sel.deferred, blocked: sel.blocked, skipped: pick.skipped, mutations: 0 }, text: `task triage (dry-run): would triage ${sel.run.length} issue(s) (${sel.deferred.length} deferred, ${sel.blocked.length} blocked, ${pick.skipped.length} skipped); no model call, no writes` }; }
         const sRunner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: cfg.runtime.modelPool[0], baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...modelLimits(c.flags), sampling: cfg.runtime.sampling[cfg.runtime.modelPool[0]], maxPromptChars: promptChars(c.flags) }) : new NotReadyRunner();
@@ -184,7 +185,7 @@ export async function run(c: Ctx): Promise<Result> {
       if (c.flags['dry-run']) { const p = await planTriage(store, item, tkv, maxAttempts); return { code: p.action === 'blocked' ? 4 : 0, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task triage (dry-run) #${item}: ${p.action}: ${p.why}; no model call, no repository mutation` }; }
       const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: cfg.runtime.modelPool[0], baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...modelLimits(c.flags), sampling: cfg.runtime.sampling[cfg.runtime.modelPool[0]], maxPromptChars: promptChars(c.flags) }) : new NotReadyRunner();
       const o = await runTriage({ store, item, runner, kv: tkv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest,
-        cfg: { maxAttempts, budgets: { maxToolCalls: cfg.runtime.budgets.maxToolCalls, maxModelTurns: cfg.runtime.budgets.maxModelTurns, wallTimeMs: cfg.runtime.budgets.wallTimeSeconds * 1000 }, localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') } });
+        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') } });
       return { code: o.kind === 'accepted' || o.kind === 'reused' ? 0 : o.kind === 'rejected' ? 1 : 4, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner) }, text: `task triage #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     /** Live mode only: an accepted review is handed to the writer as a `review-record` intent. Shadow mode submits nothing (and the writer would refuse an AI-origin intent anyway). */
@@ -194,7 +195,7 @@ export async function run(c: Ctx): Promise<Result> {
     };
     if (task === 'review') {
       // P3 first checkpoint: ONE read-only shadow review of ONE pull request. Local only: nothing is posted, merged or written to the contributor's branch.
-      const maxAttempts = 3;   // the prototype's budget of 3 is a guess to settle with live evidence
+      const maxAttempts = SESSION_ATTEMPTS;
       const kvFor = (n: number) => { const k = fileKV(st); return { read: () => k.read(n), write: (_i: number, rec: Parameters<typeof k.write>[1]) => k.write(n, rec) }; };
       // `--lookup-clone DIR`: a local clone the operator keeps fetched (Warden fetches nothing). Reviews then read every changed file whole from it and get the whole repository at the
       // pull request head under ./repo; `--context-pack` also adds the ADR 0013 pack. Without a clone the changed files come from GitHub's contents API and there is no checkout.
@@ -209,7 +210,7 @@ export async function run(c: Ctx): Promise<Result> {
         catch (e) { return { status: 'failed-to-run' as const, note: `the pull request head could not be checked out or run: ${String((e as Error).message).slice(0, 120)}` }; }
         finally { rmd(dir, { recursive: true, force: true }); }
       } : undefined;
-      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), maxAttempts, budgets: { maxToolCalls: cfg.runtime.budgets.maxToolCalls, maxModelTurns: cfg.runtime.budgets.maxModelTurns, wallTimeMs: cfg.runtime.budgets.wallTimeSeconds * 1000 }, localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
+      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
       const caps = { maxItems: cfg.runtime.budgets.maxItems, starveAfterHours: 168, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, openFactoryImplementationPrs: 0 };
       if (!str(c.flags, 'item')) {
         // Bounded scan: finite items and wall time, serial, then exit. Nothing is scheduled, polled or waited on.
@@ -231,7 +232,7 @@ export async function run(c: Ctx): Promise<Result> {
       // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only LM Studio model. Default stays the honest not-ready refusal.
       const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: cfg.runtime.modelPool[0], baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...modelLimits(c.flags), sampling: cfg.runtime.sampling[cfg.runtime.modelPool[0]], maxPromptChars: promptChars(c.flags) }) : new NotReadyRunner();
       const o = await runReview({ store, item, runner, kv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest, ...headRepo,
-        cfg: { maxAttempts, budgets: { maxToolCalls: cfg.runtime.budgets.maxToolCalls, maxModelTurns: cfg.runtime.budgets.maxModelTurns, wallTimeMs: cfg.runtime.budgets.wallTimeSeconds * 1000 }, localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...lookupCfg } });
+        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...lookupCfg } });
       const code = o.kind === 'accepted' || o.kind === 'reused' || o.kind === 'checks-only' ? 0 : o.kind === 'rejected' ? 1 : 4;
       const recorded = o.kind === 'accepted' && o.marker ? await recordAccepted(item, o.marker) : undefined;
       return { code, data: { task, outcome: o.kind, ...o, ...(recorded ? { recorded } : {}), runner: runner.name, ...harnessOf(runner) }, text: `task review #${item}: ${o.kind.toUpperCase()}: ${o.notice}${recorded ? ` Recorded for the writer (${'opid' in recorded ? recorded.opid : 'not submitted: ' + recorded.error}); run \`warden writer drain\` to apply.` : ''}` };

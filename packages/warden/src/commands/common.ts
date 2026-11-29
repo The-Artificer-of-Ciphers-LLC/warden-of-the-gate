@@ -42,6 +42,12 @@ export const promptChars = (f: Flags): number => {
   return c && Number.isInteger(c) && c > o ? (c - o) * 3 : 60_000;
 };
 
+/** A task's session budgets (PRD budgets [R]: per task, from measured runs): `runtime.budgets.perTask.<task>` where it is set, the shared values otherwise. */
+export const budgetsFor = (cfg: WardenConfig, task: 'review' | 'triage'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
+  const b = cfg.runtime.budgets; const t = (b as { perTask?: Partial<Record<string, { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> }).perTask?.[task] ?? {};
+  return { maxToolCalls: t.maxToolCalls ?? b.maxToolCalls, maxModelTurns: t.maxModelTurns ?? b.maxModelTurns, wallTimeMs: (t.wallTimeSeconds ?? b.wallTimeSeconds) * 1000 };
+};
+
 export const SUBMIT_LOGIN = 'warden-submit'; export const WRITER_LOGIN = 'warden-writer';
 export const repoDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'repo-dir') ?? '.');
 export const homeDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'home') ?? wardenHome(c.env));

@@ -40,6 +40,13 @@ export class BudgetMonitor {
   usage() { return { toolCalls: this.toolCalls, modelTurns: this.modelTurns, wallMs: this.clock() - this.started }; }
 }
 
+/** What every harness appends to a task's prompt: which tools the session has, then the output contract and the JSON Schema. Exported so a task can measure its prompt
+ *  exactly (audit 2026-11-29 item 9: the review's prompt overhead is measured, not estimated). */
+export function outputContract(req: Pick<SessionRequest, 'repoContext' | 'tools' | 'resultSchema'>): string {
+  const names = req.tools.allow; const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return [(req.repoContext ? `You may use the ${list} tools on the repository under ./repo, but you must finish with your answer. Think briefly, then reply` : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Think briefly, then reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
+}
+
 export type ValidatedResult = { accepted: true; output: unknown; result: SessionResult } | { accepted: false; reason: string; result?: SessionResult };
 /** Runner-side orchestration: preflight (refuses when stopped / unverified), fresh session, budget enforcement, then Ajv re-validation of
  *  the structured output regardless of harness. Validity is necessary, not sufficient: the core still validates scope/identity/effects. */

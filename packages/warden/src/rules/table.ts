@@ -9,6 +9,9 @@ export interface Rule<T = any, C = any, R = any> {
   text: string | ((limit: number) => string) | null;
   hard?: number; target?: number;
   check: ((out: T, ctx: C) => R | null) | 'schema' | 'judgment';
+  /** Optional per-item check: an item it names (a reason) is dropped and recorded, and the rest of the result stands. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  drop?: (item: any, ctx: C) => string | null;
 }
 export const limitOf = (r: Pick<Rule, 'hard' | 'target'>): number | undefined => r.target ?? r.hard;
 export const stated = (r: Rule): string => typeof r.text === 'function' ? r.text(limitOf(r) as number) : r.text ?? '';
