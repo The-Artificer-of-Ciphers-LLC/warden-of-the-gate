@@ -4,7 +4,7 @@
 **Researched:** 2026-11-24.
 **Confidence:** HIGH for what each server's own docs say (primary docs, changelogs and READMEs). MEDIUM where a feature is documented but untested against Warden (mlx-serve's exact `/v1/models` JSON, LM Studio's Anthropic coverage beyond the basics, how OpenCode 2.2.7 resolves the package string). LOW or unknown where flagged inline. Nothing was installed or run against a live server; every "works with Warden" claim needs a live probe on the owner's Mac.
 
-> **Status: research + recommendation. Owner rulings recorded for eight of the ten decisions (see below); the "local" label and the OpenAI conformance target are still open.** Per the standing rule, the PRD and ADRs are formal documents and are not changed here. This note lists exactly what would change (files and lines at `main` d93fb62) and the decisions the owner needs to make. Code is unchanged.
+> **Status: research + recommendation. Owner rulings recorded for nine of the ten decisions (see below); only the "local" label is still open.** Per the standing rule, the PRD and ADRs are formal documents and are not changed here. This note lists exactly what would change (files and lines at `main` d93fb62) and the decisions the owner needs to make. Code is unchanged.
 
 ## Owner direction (2026-11-24, verbatim)
 
@@ -27,6 +27,7 @@ So this note never treats Warden as local-only: its model pool spans local model
 - 2026-11-29, on Anthropic Messages in the MVP: "both, things move to[o] fast to stick with one." The MVP ships both paths, OpenAI Chat Completions and Anthropic Messages. Each endpoint still has to pass the spec-conformance preflight for the API style its entry names before Warden uses it.
 - 2026-11-29, on which `anthropic-version` to send: `2026-10-21`. Warden sends no `temperature`, `top_p` or `top_k`, which that version removes. Open check: the local servers documented here implement `2023-06-01`, so the Messages preflight must confirm each endpoint accepts the `2026-10-21` header.
 - 2026-11-29, on per-repository data classification: "ok" to the recommendation. Every repository must declare its classification; there is no default, and Warden refuses a run when the repository's classification is above the endpoint's ceiling.
+- 2026-11-29, on the OpenAI conformance target: "YOU MUST DO EVERYTHING HERE NO LATER YOU MUST DO CHAT AND OPEN CONFORMANCE". Both are targets in the MVP, with no later phase: Chat Completions, and Open Responses checked with its compliance tool. Open Responses requests send `store: false`, as noted above.
 
 ---
 
@@ -148,7 +149,7 @@ The changes below are proposals, keyed to `main` at d93fb62. Proof scripts under
 | `test/opencode-runner.test.ts` | Assumes port 1235 and `/api/v0` | Parameterise; replace vendor fixtures with spec-shaped `/v1/models`, chat-completion and Messages fixtures (from the OpenAI OpenAPI file and the Anthropic reference), plus non-conforming fixtures that must fail preflight |
 | PRD `docs/prd/0001-warden-of-the-gate.md:15, 40, 41, 55`; ADR 0004 lines 13–14, 25, 46–60; ADR 0006 line 32; ADR 0007 lines 13, 26–27; `docs/quickstart.md:14`; `packages/warden/README.md:11`; `GLOSSARY.md:22, 28, 44`; `CHANGELOG.md:20`; `docs/research/STACK.md:22, 27, 32`; `docs/research/OPEN-HARNESS.md` | "LM Studio/local", "local-only", Bionic optional, the unshipped `lms ps` check | A new ADR, "Provider-neutral model endpoints", that partly supersedes 0004 and 0007; replace "local-only" with "approved endpoints only" plus tiers; mark Bionic and LM Studio as former MVP choices; fix ADR 0006 to match the shipped preflight |
 
-These decisions belong to the owner. Eight are ruled (see Owner rulings); the "local" label and the OpenAI conformance target are still open.
+These decisions belong to the owner. Nine are ruled (see Owner rulings); only the "local" label is still open.
 
 | Decision | Recommendation |
 |---|---|
@@ -156,7 +157,7 @@ These decisions belong to the owner. Eight are ruled (see Owner rulings); the "l
 | Does "local" require enforced server egress? | Yes for the word "local"; otherwise label the run `local-unverified` |
 | May mlx-serve `@peer` or `@provider` models be used? | **Ruled 2026-11-29** (see Owner rulings): refused by default; allowed per entry, classified at the target's real tier |
 | Anthropic Messages in the MVP? | **Ruled 2026-11-29** (see Owner rulings): both OpenAI Chat Completions and Anthropic Messages in the MVP, each endpoint passing the spec-conformance preflight for its API style first |
-| OpenAI side: Chat Completions or Open Responses as the conformance target? | Chat Completions for the MVP; move to Open Responses once OpenCode and the pilot servers pass its compliance tool |
+| OpenAI side: Chat Completions or Open Responses as the conformance target? | **Ruled 2026-11-29** (see Owner rulings): both in the MVP, no later phase; Open Responses checked with its compliance tool |
 | Which `anthropic-version` to send? | **Ruled 2026-11-29** (see Owner rulings): `2026-10-21`, with no sampling parameters; preflight confirms each Messages endpoint accepts it |
 | API style and identity of the remote Nemotron/Gemma service | **Ruled 2026-11-25** (see Owner rulings): OpenAI Chat Completions; HTTPS to the exact registered hostname with normal certificate verification and an API key from an environment variable; no SPKI pin or mTLS |
 | Upgrade OpenCode past 2.2.7? | **Ruled 2026-11-27** (ADR 0004 amendment): Warden accepts any 2.x from 2.2.7 up, so 2.3.1 and later run. The preflight proofs are still to be re-run on the version in use |
