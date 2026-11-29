@@ -238,7 +238,30 @@ Per case (from the two report files Tom sent):
 
 **Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off: run review and replay without `--lookup-clone`. Any graph option must now beat run B, not run A.
 
-**Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. The reports do not show what the 40 turns were. These rejections alone keep the accepted rate below the 90% bar.
+**Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. These rejections alone keep the accepted rate below the 90% bar. See [the turn-budget rejections](#the-turn-budget-rejections-2026-11-29) below.
+
+## Why six defects stay silent (2026-11-29)
+
+Run B, with the patch alone, found nothing on six defect PRs. I read each one in [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core) at the PR's head, next to the defect its later fix names (the references are in [proof/p7/candidates/prs.json](../../proof/p7/candidates/prs.json)).
+
+| Case | The defect | Can the patch show it? | What the reviewer would need |
+|---|---|---|---|
+| pr-4021 | The bold-label pattern in `src/state-document.cts` has no `^` anchor, so a bold label in the middle of prose is rewritten (fixed in #4453) | Yes. The plain-label pattern a few lines below is anchored (`^` with the `m` flag) and the bold one is not, both in the same hunk | Nothing more. It is a prompting and rules target |
+| pr-5685 | The `WRAPPERS` table in `hooks/gsd-secret-read-guard.js` leaves out value-taking options of sudo(8) and doas(1), so the guard fails open (fixed in #5874) | The table is in the patch, but seeing the gap needs the man pages from memory | Knowledge of those man pages. Code from the repository does not supply it |
+| pr-6074 | Adding `labeled`/`unlabeled` to the Tests trigger makes every label change cancel the run in progress (fixed in #6093) | No. The cause is `concurrency: cancel-in-progress: true` near the top of the same file, outside the changed hunk | The rest of the changed file |
+| pr-3091 | The ratchet compares with `typeof x === 'number'`, but parsed frontmatter values are strings, so the ratchet never fires (fixed in #5669) | No. That the values are strings is decided by the frontmatter parser, in another file | The parser the changed code reads from, by lookup (ADR 0029) |
+| pr-5363 | The ROADMAP display name keeps the `(INSERTED)` marker that `phase insert` writes into the heading (fixed in #6023, issue #5824) | No. The marker is written by another command | Where else the ROADMAP heading is written, by lookup (ADR 0029) |
+| pr-482 | Removing the outer `afterEach` retry let Windows `EBUSY` turn the next branch red (restored in #493) | No. The PR's comment says `cleanup()` retries internally, and `tests/helpers.cjs` at the PR head confirms it (`fs.rmSync` with `maxRetries: 20`, `retryDelay: 250`). The failure showed only later, on Windows runners | Nothing a code review can supply. The code reads as correct |
+
+**Reading.** One of the six (pr-4021) is a target for the prompt and rule table. One (pr-5685) rests on what the model remembers about two man pages. Three (pr-6074, pr-3091, pr-5363) need code outside the diff, and of those only pr-6074 needs nothing more than the rest of the changed file. One (pr-482) cannot be found by reading code, which is the "subtly wrong expectation" [ADR 0027](../adr/0027-replay-cases-are-validated.md) leaves to the curator.
+
+**Consequence.** On this set, review from the patch alone cannot reach the §11 bar. Four of the 14 defects cannot be seen in the diff, so at most 10 of 14 (71%) can be matched from it, and the gate's blocking agreement counts each miss in its denominator. That fits Tom's view that the model is not the problem, and it makes context the next lever after the rule table. It also means the next context test should be narrow. The ADR 0013 pack, which added lookup results after the patches, did worse than nothing (run A). The narrowest variant that would make one of these four visible is the rest of the changed file, for pr-6074. Any such variant is held to [ADR 0029](../adr/0029-graph-lookup-for-triage-review-implement.md)'s bar: it must beat run B on the dev split.
+
+## The turn-budget rejections (2026-11-29)
+
+The rejected sessions ran 43 to 74 seconds for more than 40 assistant turns, so about one to two seconds a turn. That is too short for a review answer each turn, but the report recorded only "model-turn budget 40 exceeded", so it cannot say what the turns held. A session with no tools has no tool to call; whether the model tried one anyway is not visible.
+
+The runner now adds what filled the turns to the rejection reason: how many turns there were, how many ended in text, how many held only reasoning or nothing, and the other parts by type, tool name and status (`turnShape` in `packages/warden/src/runner/opencode.ts`). Before, `runValidated` replaced the runner's reason with the bare budget line; now it keeps the runner's reason when it names the same budget. The next replay shows the cause in the report, with no debug run.
 
 ## What I need from you
 

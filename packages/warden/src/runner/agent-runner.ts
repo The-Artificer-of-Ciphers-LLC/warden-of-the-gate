@@ -51,7 +51,8 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? null : ajvMessages(validate).join('; ')) }, ac.signal, mon);
-  if (mon.exceeded) return { accepted: false, reason: mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: mon.usage() } };
+  // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.
+  if (mon.exceeded) return { accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: mon.usage() } };
   if (res.outcome !== 'completed') return { accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res };
   if (!validate(res.structuredOutput)) return { accepted: false, reason: 'structured output rejected: ' + ajvMessages(validate).join('; '), result: res };
   return { accepted: true, output: res.structuredOutput, result: res };

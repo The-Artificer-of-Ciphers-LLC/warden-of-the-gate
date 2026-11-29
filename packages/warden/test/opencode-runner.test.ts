@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody } from '../src/runner/opencode.ts';
+import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
 
 test('classifyBaseURL accepts only loopback literals and rejects lookalike hosts and userinfo tricks', () => {
   assert.equal(classifyBaseURL('http://127.0.0.1:11234/v1').local, true);
@@ -14,6 +14,12 @@ test('extractJson handles fenced and bare JSON and reports garbage instead of gu
   assert.ok(extractJson('no json here').error);
 });
 
+test('turnShape says what filled a session\'s turns, so a model-turn budget hit in a session with no tools has a visible cause', () => {
+  const tool = (name: string, status: string) => ({ type: 'tool', name, state: { status } });
+  const asst = [{ content: [{ type: 'reasoning', text: 'x' }, tool('read', 'error')] }, { content: [tool('read', 'error')] }, { content: [{ type: 'reasoning', text: 'y' }] }, { content: [{ type: 'text', text: '{"a":1}' }] }];
+  assert.equal(turnShape(asst), '4 assistant turn(s): 1 with text, 1 with only reasoning or nothing; other parts: tool read error x2');
+  assert.equal(turnShape([]), '0 assistant turn(s): 0 with text, 0 with only reasoning or nothing; no other parts');
+});
 test('preflight fails closed when the harness is missing or the endpoint is not loopback; it never reports ok', async () => {
   const missing = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm' }).preflight();
   assert.equal(missing.ok, false); assert.ok(missing.failures.some((f) => /not runnable/.test(f)));
