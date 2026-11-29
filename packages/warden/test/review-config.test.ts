@@ -22,7 +22,10 @@ test('config: per-task session budgets validate and override the shared ones for
   assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 60, maxToolCalls: 400, wallTimeSeconds: 2400 }, triage: { maxModelTurns: 8 } } } } }), true);
   assert.equal(ok({ runtime: { budgets: { perTask: { implement: { maxModelTurns: 8 } } } } }), false); assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 0 } } } } }), false);
   const cfg = structuredClone(DEFAULT_WARDEN) as never as Parameters<typeof budgetsFor>[0]; (cfg.runtime.budgets as { perTask: object }).perTask = { review: { maxModelTurns: 60 } };
-  assert.deepEqual(budgetsFor(cfg, 'review'), { maxToolCalls: 200, maxModelTurns: 60, wallTimeMs: 1_800_000 }); assert.deepEqual(budgetsFor(cfg, 'triage'), { maxToolCalls: 200, maxModelTurns: 40, wallTimeMs: 1_800_000 });
+  assert.deepEqual(budgetsFor(cfg, 'review'), { maxToolCalls: Infinity, maxModelTurns: 60, wallTimeMs: Infinity }); assert.deepEqual(budgetsFor(cfg, 'triage'), { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity });
+  // Owner ruling 2026-11-29: no session budget is set until a run measures it, so an unset budget is no cap; no schema maximum caps one either.
+  assert.deepEqual(budgetsFor(structuredClone(DEFAULT_WARDEN) as never), { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity });
+  assert.equal(ok({ runtime: { budgets: { maxModelTurns: 5000, maxToolCalls: 100_000, wallTimeSeconds: 86_400 } } }), true);
   assert.deepEqual(DEFAULT_WARDEN.runtime.budgets.perTask, {}, 'no per-task number is set until a replay measures it');
 });
 

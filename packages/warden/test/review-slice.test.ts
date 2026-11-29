@@ -141,9 +141,12 @@ test('a diff too large for the local reviewer is refused before any attempt is s
   const r = rig({ maxPatchChars: 100 }); t.after(r.cleanup); r.pull.pull!.files[0].patch = 'x'.repeat(500);
   const runner = new FakeRunner(GOOD, () => done(CLEAN)); const o = await r.scan(runner);
   assert.equal(o.kind, 'blocked'); assert.equal(o.reason, 'diff-too-large'); assert.match(o.notice, /split it into smaller pull requests/); assert.equal(o.attempts.used, 0); assert.equal(runner.calls, 0);
-  // With no configured patch limit, the limit is what this review's measured prompt leaves of the model's window (audit 2026-11-29 items 8 and 9).
+  // A configured prompt limit (--max-prompt-chars) refuses a patch the measured prompt cannot hold (audit 2026-11-29 items 8 and 9).
   const w = rig({ maxPromptChars: 20_000 }); t.after(w.cleanup); w.pull.pull!.files[0].patch = 'x'.repeat(30_000);
-  const o2 = await w.scan(runner); assert.equal(o2.reason, 'diff-too-large'); assert.match(o2.notice, /the model's window leaves for them/); assert.equal(runner.calls, 0);
+  const o2 = await w.scan(runner); assert.equal(o2.reason, 'diff-too-large'); assert.match(o2.notice, /the configured prompt limit leaves for them/); assert.equal(runner.calls, 0);
+  // Owner ruling 2026-11-29: with neither limit configured nothing is refused for size; the review runs and the replay measures the prompt.
+  const free = rig(); t.after(free.cleanup); free.pull.pull!.files[0].patch = 'x'.repeat(300_000);
+  const o3 = await free.scan(new FakeRunner(GOOD, () => done(CLEAN))); assert.equal(o3.kind, 'accepted');
 });
 
 test('the prompt is measured, not estimated: a whole file goes back to its patch exactly when the prompt and the output contract would pass the window', async (t) => {
@@ -159,10 +162,10 @@ test('the prompt is measured, not estimated: a whole file goes back to its patch
   assert.equal((await fits.scan(runner)).files?.whole, 1, 'exactly at the window: it stays whole');
 });
 
-test('the review rules follow the rulings: nits are findings, defects the change causes elsewhere count, and the model is told the hard finding limit only', () => {
+test('the review rules follow the rulings: nits are findings, defects the change causes elsewhere count, and the model is told no finding limit', () => {
   const p = buildReviewPrompt({ number: 1, title: 't', author: 'c', base: 'b', head: 'h', ci: 'passing', state: 'open', files: FILES } as never, 'full', null, []);
   assert.doesNotMatch(p, /Do not comment on style/); assert.match(p, /at severity "nit"/); assert.match(p, /in the changed lines or in code they affect/);
-  assert.match(p, /at most 50 findings/); assert.doesNotMatch(p, /at most 5 findings/);
+  assert.doesNotMatch(p, /at most \d+ findings/); assert.match(p, /List every finding, most severe first/);
 });
 
 test('a material policy change invalidates the accepted review with a recorded reason and re-reviews the same head as a delta; a base advance is only a pending compatibility note', async (t) => {

@@ -39,7 +39,7 @@ test('the whole changed file: every head line once, the change marked as in the 
   const pull = { files: [{ path: 'src/a.ts', status: 'modified', patch: PATCH }, { path: 'gone.ts', status: 'removed', patch: '@@ -1 +0,0 @@\n-x' }, { path: 'bin', status: 'modified' }] } as never;
   const v = await fileViews(pull, async () => head.join('\n'), 100_000, true);
   assert.deepEqual(v.map((x) => x.view), ['whole', 'patch', 'patch']); assert.match(v[1].why!, /removed/); assert.match(v[2].why!, /no patch text/);
-  const tight = await fileViews(pull, async () => head.join('\n'), 200, true); assert.equal(tight[0].view, 'patch'); assert.match(tight[0].why!, /do not fit the prompt.*read it whole at \.\/repo\/src\/a\.ts/);
+  const tight = await fileViews(pull, async () => head.join('\n'), 200, true); assert.equal(tight[0].view, 'patch'); assert.match(tight[0].why!, /do not fit the configured prompt limit.*read it whole at \.\/repo\/src\/a\.ts/);
   const off = await fileViews(pull, async () => 'something else', 100_000, false); assert.match(off[0].why!, /does not match the patch/);
   const prompt = buildReviewPrompt({ number: 1, title: 't', base: 'b', head: 'h', files: (pull as { files: never[] }).files } as never, 'full', null, [], 'head', undefined, undefined, v);
   assert.match(prompt, /CHANGED FILES \(each one whole/); assert.match(prompt, /=== FILE 0: src\/a\.ts \(modified; whole file at the head\) ===\n@@ -1,48 \+1,50 @@\n 1 \| l1/);

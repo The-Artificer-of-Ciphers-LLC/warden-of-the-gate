@@ -95,6 +95,12 @@ test('a replay case gets the live number of attempts, and every session is measu
   assert.equal(first.outcome, 'accepted', 'the retry is accepted, as the next live run would be'); assert.equal(first.attempts, 2); assert.equal(first.sessions?.length, 2);
   assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.turns))], [30]); assert.deepEqual([...new Set(seen.filter((x) => x.task === 'triage').map((x) => x.turns))], [7]);
   const m = rep.metrics.measured!; assert.equal(m.review!.sessions, seen.filter((x) => x.task === 'review').length); assert.deepEqual(m.review!.modelTurns, { median: 2, p95: 2, max: 2 }); assert.deepEqual(m.triage!.toolCalls, { median: 3, p95: 3, max: 3 }); assert.equal(m.review!.budgetHit, 0);
+  // Owner ruling 2026-11-29: the prompt's length and the largest input and output per turn are measured where the harness reports them; findings and finding text are measured on accepted reviews.
+  const sized: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; },
+    async run(r: SessionRequest, _s: AbortSignal, mon: { observe(d: object): string | null }) { mon.observe({ modelTurns: 1 }); return { ...done(smart(r)), usage: { toolCalls: 0, modelTurns: 1, wallMs: 1, promptChars: 1234, maxInputTokens: 900, maxOutputTokens: 300 } }; } };
+  const ms = (await runReplay(set(), o(sized))).metrics.measured!;
+  assert.deepEqual(ms.review!.promptChars, { median: 1234, p95: 1234, max: 1234 }); assert.deepEqual(ms.triage!.inputTokens, { median: 900, p95: 900, max: 900 }); assert.deepEqual(ms.review!.outputTokens, { median: 300, p95: 300, max: 300 });
+  assert.ok(ms.review!.findings && ms.review!.longestText, 'findings per accepted review and the longest finding text are measured'); assert.equal(m.review!.promptChars, undefined, 'a harness that reports no prompt length gives no number');
   const capped = await runReplay(set(), { ...o(new Model(() => ({ nonsense: true }))), maxAttempts: 1 });
   assert.ok(capped.results.every((x) => x.attempts === 1), 'maxAttempts caps it');
 });

@@ -33,8 +33,11 @@ export const DEFAULT_WARDEN = {
   review: { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {
     harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], provider: 'local', remoteFallback: false, isolation: 'seatbelt',
-    budgets: { maxItems: 10, maxModelTurns: 40, maxToolCalls: 200, wallTimeSeconds: 1800, maxOperationRetries: 5, maxFactoryImplementationPrs: 1,
-      /** PRD budgets [R]: per task, from measured runs. Empty until a replay on the tested model and hardware measures them; until then a task uses the shared values above. */
+    budgets: { maxItems: 10, maxOperationRetries: 5, maxFactoryImplementationPrs: 1,
+      /** Session budgets (model turns, tool calls, wall time, and the run's wall time): none by default. Owner ruling 2026-11-29: "i want every limit removed that isn't measured
+       *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
+      maxModelTurns: undefined as number | undefined, maxToolCalls: undefined as number | undefined, wallTimeSeconds: undefined as number | undefined,
+      /** PRD budgets [R]: per task, from measured runs. Empty until a replay on the tested model and hardware measures them. */
       perTask: {} as Partial<Record<'review' | 'triage', { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> },
     /** Sampling sent with every request, keyed by a modelPool id (the model card's recommended values). A model with no entry, and any key left out, sends nothing, so the server's defaults apply. */
     sampling: {} as Record<string, Sampling>,

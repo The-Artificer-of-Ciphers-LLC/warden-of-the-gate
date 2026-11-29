@@ -77,6 +77,10 @@ The owner approved audit changes 1 to 9 (thread "Find why two models score the s
 - A rule can now carry a per-item `drop` check beside its whole-result check (`src/rules/table.ts`).
 - `finding-count` has no target: the prompt states the hard limit of 50. `method` reports style, naming, formatting and clarity problems as nits (owner ruling 1), and `real-defects` covers defects the change causes in code it affects.
 
+## Update 2026-11-29: limits removed until measured
+
+Owner ruling (@trek-e): "i want it removed, i want every limit removed that isn't measured we can't measure if we limit it already". The tables keep their rules but no length or count limit: the review and triage schemas carry no `maxItems` or `maxLength`, and the prompts state no number. `finding-count` and `finding-text` are gone; a new rule `finding-order` asks for every finding, most severe first, so the posted-findings cap shows the most severe. The only limit left in `REVIEW_LIMITS` is `posted` (the configurable cap PRD §5 Review requires; its default of 10 is unmeasured and stays the owner's to set, and it does not change what replay scores). `TRIAGE_LIMITS` is gone. Replay now reports findings per accepted review and the longest finding text, so any limit put back comes from those numbers.
+
 ## Owner decision
 
 Pending. Merging the PR is the owner's yes to proposals 1, 2 and 3 as written.

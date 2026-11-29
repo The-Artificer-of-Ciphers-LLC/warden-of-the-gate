@@ -32,9 +32,13 @@ export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: st
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
   dropped?: number; offDiff?: number }
 /** One model session as it ran: turns, tool calls and wall time, and the budget it hit if any (its numbers then sit at that budget and understate the need). */
-export interface SessionUse { modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string }
+export interface SessionUse { modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string;
+  /** The prompt's length in characters and the largest input and output (with reasoning) token counts of any one turn, where the harness shows them; and why the session ended without an accepted answer. */
+  promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number; reason?: string }
 /** Per task, over every session the replay ran: what a budget set from measured runs is read from (PRD budgets [R]). */
-export interface Measured { sessions: number; budgetHit: number; modelTurns: Spread; toolCalls: Spread; wallMs: Spread }
+export interface Measured { sessions: number; budgetHit: number; modelTurns: Spread; toolCalls: Spread; wallMs: Spread;
+  /** Over the sessions that report them (owner ruling 2026-11-29: measure before any limit is set). */ promptChars?: Spread; inputTokens?: Spread; outputTokens?: Spread;
+  /** Review only, over accepted reviews: findings per review and the longest "rationale" or "correction" in characters. */ findings?: Spread; longestText?: Spread }
 export interface Spread { median: number; p95: number; max: number }
 export interface ReplayReport { set: string; curatedBy: string; synthetic: boolean; cases: number; prs: number; issues: number; results: CaseResult[];
   metrics: { acceptedRate: number; recall: number | null; falsePositiveRate: number | null; triageAccuracy: number | null;
@@ -70,7 +74,8 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   try {
     let uses: SessionUse[] = [];
     const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, preflight: () => o.runner.preflight(),
-      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: r.usage.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}) }); return r; } };
+      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
+        ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason.slice(0, 400) } : {}) }); return r; } };
     const max = o.maxAttempts ?? SESSION_ATTEMPTS;
     for (const c of set.cases) {
       const t0 = Date.now(); uses = [];
@@ -107,7 +112,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   const metrics = { acceptedRate: results.length ? ran.filter((x) => x.outcome === 'accepted').length / results.length : 0, recall: sum(rv, 'expected') ? sum(rv, 'hits') / sum(rv, 'expected') : null,
     falsePositiveRate: sum(rv, 'findings') ? sum(rv, 'falsePositives') / sum(rv, 'findings') : null, triageAccuracy: tr.length ? tr.filter((x) => x.matched).length / tr.length : null,
     ...gateNumbers(set, results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
-    measured: Object.fromEntries((['review', 'triage'] as const).map((k) => [k, measure(results.filter((x) => x.kind === k).flatMap((x) => x.sessions ?? []))]).filter(([, v]) => v)) as Partial<Record<'review' | 'triage', Measured>> };
+    measured: Object.fromEntries((['review', 'triage'] as const).map((k) => [k, measure(results.filter((x) => x.kind === k).flatMap((x) => x.sessions ?? []), k === 'review' ? results.filter((x) => x.kind === 'review' && x.outcome === 'accepted') : [])]).filter(([, v]) => v)) as Partial<Record<'review' | 'triage', Measured>> };
   const prs = set.cases.filter((c) => c.kind === 'review').length; const issues = set.cases.filter((c) => c.kind === 'triage').length; const reasons: string[] = [];
   if (set.synthetic) reasons.push('the set is synthetic: a synthetic set can never qualify a model');
   if (!set.curatedBy?.trim()) reasons.push('the set has no named maintainer curator');
@@ -124,7 +129,15 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** Nearest-rank median, 95th percentile and maximum. */
 function spread(xs: number[]): Spread { const a = [...xs].sort((p, q) => p - q); const at = (q: number) => a[Math.max(0, Math.ceil(q * a.length) - 1)]; return { median: at(0.5), p95: at(0.95), max: a[a.length - 1] }; }
-function measure(u: SessionUse[]): Measured | null { return u.length ? { sessions: u.length, budgetHit: u.filter((x) => x.budgetHit).length, modelTurns: spread(u.map((x) => x.modelTurns)), toolCalls: spread(u.map((x) => x.toolCalls)), wallMs: spread(u.map((x) => x.wallMs)) } : null; }
+function measure(u: SessionUse[], accepted: CaseResult[] = []): Measured | null {
+  if (!u.length) return null;
+  const opt = (xs: Array<number | undefined>) => { const v = xs.filter((x): x is number => typeof x === 'number'); return v.length ? spread(v) : undefined; };
+  const longest = accepted.map((r) => Math.max(0, ...(r.items ?? []).flatMap((f) => [String(f.rationale ?? '').length, String(f.correction ?? '').length])));
+  const extra = { promptChars: opt(u.map((x) => x.promptChars)), inputTokens: opt(u.map((x) => x.maxInputTokens)), outputTokens: opt(u.map((x) => x.maxOutputTokens)),
+    findings: opt(accepted.map((r) => r.findings)), longestText: accepted.length ? spread(longest) : undefined };
+  return { sessions: u.length, budgetHit: u.filter((x) => x.budgetHit).length, modelTurns: spread(u.map((x) => x.modelTurns)), toolCalls: spread(u.map((x) => x.toolCalls)), wallMs: spread(u.map((x) => x.wallMs)),
+    ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v)) };
+}
 
 /** The PRD section 11 gate numbers. Blocking agreement counts every finding the reviewer made (agreed when it matches a known defect or has verified evidence) plus every known defect it missed; a defect
  *  in a review that was not accepted is a miss. Triage agreement counts every triage case that ran. A critical case counts as detected only when all its expected findings (review) or its label (triage) were met. */

@@ -4,7 +4,9 @@ import { ajv, ajvMessages } from '../config/schemas.ts';
 /** The single thin seam between warden-core and a harness (ADR 0006). No plugin framework, no second adapter in P1. Harness differences
  *  (launching headless sessions, obtaining structured output, pinning tools) live inside an adapter; the core never changes per harness. */
 export interface ToolSurface { allow: string[] }                  // named allows over a deny-all start (P0: unlisted names grant nothing; positive-controlled)
+/** A budget left unset is `Infinity`: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured"). A number here comes from a measured run or an operator's setting. */
 export interface Budgets { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }
+export const NO_BUDGETS: Budgets = { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity };
 /** `workspace`: a directory the session may work in (writable only when asked). Without it the packet directory is the read-only workspace. */
 export interface SessionRequest { task: string; item: number; packetDir: string; tools: ToolSurface; resultSchema: object; budgets: Budgets; expectedModel: string; workspace?: { dir: string; writable: boolean; /** Workspace-relative paths the OS refuses to let the session change (ADR 0014 frozen tests). */ denyWrite?: string[] }; /** The packet holds a read-only snapshot of the repository under ./repo: the session may read and list it, nothing else. */ repoContext?: boolean; /** Set by runValidated: the schema check as a function, so a harness can put the validator's own message back to the model in its one repair round instead of failing a reply that parsed but did not fit the schema. Returns the problem, or null when the value fits. */ check?: (value: unknown) => string | null }
 export interface PreflightReport { ok: boolean; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
@@ -12,7 +14,9 @@ export interface PreflightReport { ok: boolean; harnessVersion?: string; resolve
  *  carries a version keeps it only when nothing was observed; an observed version always replaces it. */
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;
 export type SessionOutcome = 'completed' | 'interrupted' | 'budget-exceeded' | 'failed';
-export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: { toolCalls: number; modelTurns: number; wallMs: number }; reason?: string }
+/** `usage`: what the session used. A harness that can see them adds the prompt's length in characters and the largest input and output token counts of any one turn, so the window and the output limit can be set from measured runs. */
+export interface SessionUsage { toolCalls: number; modelTurns: number; wallMs: number; promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number }
+export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: SessionUsage; reason?: string }
 export interface AgentRunner {
   /** `pinnedVersion`: the harness version, or range of versions, the adapter accepts (OpenCode: `>=2.2.7 <3.0.0`, ADR 0004). */
   readonly name: string; readonly pinnedVersion: string;
@@ -37,14 +41,14 @@ export class BudgetMonitor {
     if (why && !this.exceeded) { this.exceeded = why; this.abort.abort(new Error(why)); }
     return this.exceeded;
   }
-  usage() { return { toolCalls: this.toolCalls, modelTurns: this.modelTurns, wallMs: this.clock() - this.started }; }
+  usage(): SessionUsage { return { toolCalls: this.toolCalls, modelTurns: this.modelTurns, wallMs: this.clock() - this.started }; }
 }
 
 /** What every harness appends to a task's prompt: which tools the session has, then the output contract and the JSON Schema. Exported so a task can measure its prompt
  *  exactly (audit 2026-11-29 item 9: the review's prompt overhead is measured, not estimated). */
 export function outputContract(req: Pick<SessionRequest, 'repoContext' | 'tools' | 'resultSchema'>): string {
   const names = req.tools.allow; const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-  return [(req.repoContext ? `You may use the ${list} tools on the repository under ./repo, but you must finish with your answer. Think briefly, then reply` : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Think briefly, then reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
+  return [(req.repoContext ? `You may use the ${list} tools on the repository under ./repo, but you must finish with your answer: reply` : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
 }
 
 export type ValidatedResult = { accepted: true; output: unknown; result: SessionResult } | { accepted: false; reason: string; result?: SessionResult };
@@ -59,7 +63,7 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? null : ajvMessages(validate).join('; ')) }, ac.signal, mon);
   // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.
-  if (mon.exceeded) return { accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: mon.usage() } };
+  if (mon.exceeded) return { accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: { ...res.usage, ...mon.usage() } } };
   if (res.outcome !== 'completed') return { accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res };
   if (!validate(res.structuredOutput)) return { accepted: false, reason: 'structured output rejected: ' + ajvMessages(validate).join('; '), result: res };
   return { accepted: true, output: res.structuredOutput, result: res };

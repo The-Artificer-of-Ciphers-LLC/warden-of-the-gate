@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { auditTable, limitOf, stated } from '../src/rules/table.ts';
+import { auditTable, stated } from '../src/rules/table.ts';
 import type { Rule } from '../src/rules/table.ts';
-import { TRIAGE_LIMITS, TRIAGE_RULES } from '../src/triage/rules.ts';
+import { TRIAGE_RULES } from '../src/triage/rules.ts';
 import { REVIEW_LIMITS, REVIEW_RULES, citedPath, reviewChecks, reviewDrops } from '../src/review/rules.ts';
 import { triageResultSchema, incomplete } from '../src/triage/schema.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
@@ -16,9 +16,9 @@ import type { IssueState, PullInfo } from '../src/github/store.ts';
 const issue = { number: 7, title: 't', author: 'a', labels: [], body: 'b', state: 'open', isPr: false } as unknown as IssueState;
 const pull = { number: 3, title: 't', author: 'a', base: 'b', head: 'h', ci: 'passing', state: 'open', files: [{ path: 'a.ts', status: 'modified', patch: '@@ -1 +1 @@\n+x' }] } as unknown as PullInfo;
 const f = (id: string, path = 'a.ts'): Finding => ({ id, severity: 'minor', path, line: 1, rationale: 'r', correction: 'c' });
-// Every number the prompt gives next to a unit must be a limit the table holds: a hand-typed number is a second copy.
-const statedLimits = (prompt: string) => [...prompt.matchAll(/(\d+) (?:characters|findings|questions|evidence items)/g)].map((m) => Number(m[1]));
-const tableLimits = (rules: Rule[]) => new Set(rules.map(limitOf).filter((n): n is number => n !== undefined));
+// Owner ruling 2026-11-29 ("i want every limit removed that isn't measured"): no prompt states a count or a length, and no schema caps one.
+const statedLimits = (prompt: string) => [...prompt.matchAll(/(\d+)(?:-\d+)? (?:characters|findings|questions|evidence items|sentences)/g)].map((m) => m[0]);
+const capKeys = (v: unknown, at = ''): string[] => v && typeof v === 'object' ? Object.entries(v as Record<string, unknown>).flatMap(([k, x]) => ['maxItems', 'maxLength'].includes(k) ? [`${at}.${k}`] : capKeys(x, `${at}.${k}`)) : [];
 
 test('every rule in both tables has a check, the schema, or the judgment mark, and the tables are well formed', (t) => {
   assert.deepEqual(auditTable(TRIAGE_RULES), []); assert.deepEqual(auditTable(REVIEW_RULES), []);
@@ -35,32 +35,21 @@ test('the audit names a rule with no check, a target above its hard limit, a dup
   for (const re of [/a: no check/, /b: target 9 is above hard 5/, /duplicate id b/, /c: text states a limit but the rule has none/, /d: marked schema but has no hard limit/]) assert.match(got, re);
 });
 
-test('the schemas take their limits from the tables, so the two cannot drift', () => {
-  const p = triageResultSchema.properties; const q = p.proposal.properties;
-  assert.equal(p.summary.maxLength, TRIAGE_LIMITS.summary.hard); assert.equal(p.questions.maxItems, TRIAGE_LIMITS.questions.hard); assert.equal(p.evidence.maxItems, TRIAGE_LIMITS.evidence.hard);
-  assert.equal(p.escalation.maxLength, TRIAGE_LIMITS.field.hard); assert.equal(q.scope.maxLength, TRIAGE_LIMITS.field.hard); assert.equal(p.evidence.items.properties.detail.maxLength, TRIAGE_LIMITS.field.hard);
-  const r = reviewResultSchema.properties.findings; assert.equal(r.maxItems, REVIEW_LIMITS.findings.hard);
-  assert.equal(r.items.properties.rationale.maxLength, REVIEW_LIMITS.rationale.hard); assert.equal(r.items.properties.correction.maxLength, REVIEW_LIMITS.correction.hard);
+test('no count or length cap in either result schema; the posted-findings cap stays (PRD section 5 Review [R])', () => {
+  assert.deepEqual(capKeys(triageResultSchema), []); assert.deepEqual(capKeys(reviewResultSchema), []);
   assert.equal(DEFAULT_MAX_POSTED_FINDINGS, REVIEW_LIMITS.posted.hard);
 });
 
-test('where the prompt aims below the hard limit, both numbers are written down (the 2026-11-28 disagreements, now deliberate)', () => {
-  assert.deepEqual([TRIAGE_LIMITS.summary.target, TRIAGE_LIMITS.summary.hard], [400, 600]); assert.deepEqual([TRIAGE_LIMITS.field.target, TRIAGE_LIMITS.field.hard], [400, 1500]);
-  assert.deepEqual([REVIEW_LIMITS.rationale.target, REVIEW_LIMITS.rationale.hard], [600, 2000]); assert.deepEqual([REVIEW_LIMITS.correction.target, REVIEW_LIMITS.correction.hard], [600, 2000]);
-  assert.deepEqual([REVIEW_LIMITS.findings.target, REVIEW_LIMITS.findings.hard], [undefined, 50], 'the finding count states the hard limit only (audit 2026-11-29 item 4)');
-});
-
-test('the triage prompt states every rule of its table and no limit that is not in it', () => {
+test('the triage prompt states every rule of its table and no limit', () => {
   const prompt = buildTriagePrompt(issue, []);
   for (const r of TRIAGE_RULES) assert.ok(prompt.includes(stated(r)), `prompt lacks rule ${r.id}`);
-  const nums = statedLimits(prompt); assert.ok(nums.length >= 4, 'the limits are stated'); for (const n of nums) assert.ok(tableLimits(TRIAGE_RULES).has(n), `prompt states ${n}, which no table entry holds`);
-  assert.doesNotMatch(prompt, /\b600 characters|\b1500 characters/, 'the hard limits are the schema\'s, the prompt states the target');
+  assert.deepEqual(statedLimits(prompt), []); assert.doesNotMatch(prompt, /be brief|at most/i);
 });
 
-test('the review prompt states every rule of its table and no limit that is not in it', () => {
+test('the review prompt states every rule of its table and no limit', () => {
   const prompt = buildReviewPrompt(pull, 'full', null, []);
   for (const r of REVIEW_RULES) if (r.text !== null) assert.ok(prompt.includes(stated(r)), `prompt lacks rule ${r.id}`);
-  const nums = statedLimits(prompt); assert.ok(nums.length >= 3, 'the limits are stated'); for (const n of nums) assert.ok(tableLimits(REVIEW_RULES).has(n), `prompt states ${n}, which no table entry holds`);
+  assert.deepEqual(statedLimits(prompt), []); assert.doesNotMatch(prompt, /at most|thrown away/i);
 });
 
 test('the triage completeness rules reject what incomplete() always rejected, with the same reasons', () => {
