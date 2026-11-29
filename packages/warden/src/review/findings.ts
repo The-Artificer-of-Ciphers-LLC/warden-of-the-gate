@@ -22,6 +22,42 @@ export function numberPatch(patch: string | undefined): string {
   }).join('\n');
 }
 
+/** The changed file as the reviewer reads it (owner ruling 2026-11-28: "the reviewer should always have the whole changed file"): the file at the pull request head as one
+ *  unified diff, every line present, the change marked as in the patch (`+` added, `-` removed, a space for unchanged). `context` limits the unchanged lines kept around each
+ *  change when the whole file does not fit the prompt; Infinity keeps the whole file. Returns null when the head text does not match the patch (the patch then stays as it is). */
+export function expandPatch(patch: string | undefined, headText: string, context = Infinity): string | null {
+  if (!patch) return null;
+  const head = headText.split('\n'); if (head.length && head[head.length - 1] === '') head.pop();
+  const lines = patch.split('\n'); if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  const added = new Set<number>(); const before = new Map<number, string[]>(); let n = 0; let hunks = 0;
+  for (const raw of lines) {
+    const h = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (h) { n = Math.max(1, Number(h[1])); hunks++; continue; }
+    if (!hunks || raw.startsWith('\\')) continue;
+    if (raw.startsWith('-')) { const b = before.get(n) ?? []; b.push(raw.slice(1)); before.set(n, b); continue; }
+    if (head[n - 1] !== raw.slice(1)) return null;   // the head text is not the file this patch was made against
+    if (raw.startsWith('+')) added.add(n);
+    n++;
+  }
+  if (!hunks) return null;
+  const rows: Array<{ k: ' ' | '+' | '-'; t: string }> = [];
+  for (let i = 1; i <= head.length + 1; i++) {
+    for (const t of before.get(i) ?? []) rows.push({ k: '-', t });
+    if (i <= head.length) rows.push({ k: added.has(i) ? '+' : ' ', t: head[i - 1] });
+  }
+  const keep = rows.map(() => context === Infinity);
+  if (context !== Infinity) rows.forEach((r, j) => { if (r.k !== ' ') for (let x = Math.max(0, j - context); x <= Math.min(rows.length - 1, j + context); x++) keep[x] = true; });
+  const out: string[] = []; let o = 1; let nn = 1;
+  for (let j = 0; j < rows.length;) {
+    if (!keep[j]) { if (rows[j].k !== '+') o++; if (rows[j].k !== '-') nn++; j++; continue; }
+    const os = o; const ns = nn; const body: string[] = [];
+    for (; j < rows.length && keep[j]; j++) { const r = rows[j]; body.push(r.k + r.t); if (r.k !== '+') o++; if (r.k !== '-') nn++; }
+    const ol = body.filter((b) => b[0] !== '+').length; const nl = body.filter((b) => b[0] !== '-').length;
+    out.push(`@@ -${ol ? os : os - 1},${ol} +${nl ? ns : ns - 1},${nl} @@`, ...body);
+  }
+  return out.length ? out.join('\n') : null;
+}
+
 /** The new-file line numbers a unified diff shows (context and added lines), mapped to the line's text. Deleted lines have no new-file number. */
 export function diffLines(patch: string | undefined): Map<number, string> {
   const out = new Map<number, string>(); if (!patch) return out;

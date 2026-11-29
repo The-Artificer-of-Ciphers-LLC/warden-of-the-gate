@@ -5,7 +5,7 @@ import type { AgentRunner } from '../runner/agent-runner.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { Ledger } from '../state/model.ts';
 import { runReview } from '../review/slice.ts';
-import type { ReviewConfig, ReviewKV, ReviewOutcome } from '../review/slice.ts';
+import type { ReviewConfig, ReviewKV, ReviewOpts, ReviewOutcome } from '../review/slice.ts';
 import { select } from './select.ts';
 import type { Candidate, SelectCaps } from './select.ts';
 import { iso } from '../util.ts';
@@ -17,6 +17,7 @@ export interface ScanOpts {
   maintainers?: readonly string[]; urgentLabel?: string;
   store: Store; runner: AgentRunner; kvFor: (item: number) => ReviewKV; cfg: ReviewConfig; caps: SelectCaps; wallTimeMs: number;
   stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; only?: number[];
+  /** The read-only repository checkout each review gets (ReviewOpts.context). */ context?: ReviewOpts['context']; contextAt?: ReviewOpts['contextAt'];
 }
 export interface ScanReport { startedAt: string; finishedAt: string; effectiveMode: 'shadow'; completed: Array<{ item: number; outcome: ReviewOutcome['kind']; notice: string }>; pending: Array<{ item: number; why: string }>; blocked: Array<{ item: number; why: string }>; skipped: Array<{ item: number; why: string }>; stoppedEarly?: string }
 
@@ -45,7 +46,7 @@ export async function scanReviews(o: ScanOpts): Promise<ScanReport> {
     if (await o.stopped()) { rep.stoppedEarly = 'stop in force'; rep.pending.push(...[c, ...queue].map((x) => ({ item: x.item, why: 'stopped before it started' }))); break; }
     if (o.signal?.aborted) { rep.stoppedEarly = 'cancelled'; rep.pending.push(...[c, ...queue].map((x) => ({ item: x.item, why: 'cancelled before it started' }))); break; }
     if (now() - t0 >= o.wallTimeMs) { rep.stoppedEarly = 'wall-time budget reached'; rep.pending.push(...[c, ...queue].map((x) => ({ item: x.item, why: 'wall-time budget reached; waits for another invocation' }))); break; }
-    const r = await runReview({ store: o.store, item: c.item, runner: o.runner, kv: o.kvFor(c.item), cfg: o.cfg, stopped: o.stopped, signal: o.signal, clock: o.clock, policyDigest: o.policyDigest });
+    const r = await runReview({ store: o.store, item: c.item, runner: o.runner, kv: o.kvFor(c.item), cfg: o.cfg, stopped: o.stopped, signal: o.signal, clock: o.clock, policyDigest: o.policyDigest, ...(o.context ? { context: o.context, contextAt: o.contextAt } : {}) });
     rep.completed.push({ item: c.item, outcome: r.kind, notice: r.notice });
     if (r.kind === 'interrupted') { rep.stoppedEarly = 'interrupted'; rep.pending.push(...queue.map((x) => ({ item: x.item, why: 'scan interrupted' }))); break; }
   }

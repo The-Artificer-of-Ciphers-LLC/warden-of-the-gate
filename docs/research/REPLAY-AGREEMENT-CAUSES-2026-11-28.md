@@ -236,9 +236,57 @@ Per case (from the two report files Tom sent):
 
 **Reading.** With this pack, the reviewer goes quiet: it found a third as many defects. Of the 4 cases the pack was built to help (pr-482, pr-4021, pr-5363, pr-366), none moved, and pr-366 went from found to missed. Per "Reading the result" above, prefetched symbols are not what these defects need. One run of each is not a repeat, but a four-defect drop on the same cases is well outside the 2 to 5 point noise Cause 1 warns about. Why the pack silences the reviewer is not shown by the reports. Two hypotheses, untested: the pack comes last, nearest the answer, so it pulls attention from the patch; and it shows the changed code again as plain repository code (line numbers like the patch), which can read as "existing, so fine".
 
-**Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off: run review and replay without `--lookup-clone`. Any graph option must now beat run B, not run A.
+**Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off. Since 2026-11-29 it runs only with `--context-pack`; `--lookup-clone` alone now gives the whole changed files and the head checkout (see [The reviewer gets the whole picture](#the-reviewer-gets-the-whole-picture-2026-11-29)). Any graph option must now beat run B, not run A.
 
-**Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. The reports do not show what the 40 turns were. These rejections alone keep the accepted rate below the 90% bar.
+**Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. These rejections alone keep the accepted rate below the 90% bar. See [the turn-budget rejections](#the-turn-budget-rejections-2026-11-29) below.
+
+## Why six defects stay silent (2026-11-29)
+
+Run B, with the patch alone, found nothing on six defect PRs. I read each one in [open-gsd/gsd-core](https://github.com/open-gsd/gsd-core) at the PR's head, next to the defect its later fix names (the references are in [proof/p7/candidates/prs.json](../../proof/p7/candidates/prs.json)).
+
+| Case | The defect | Can the patch show it? | What the reviewer would need |
+|---|---|---|---|
+| pr-4021 | The bold-label pattern in `src/state-document.cts` has no `^` anchor, so a bold label in the middle of prose is rewritten (fixed in #4453) | Yes. The plain-label pattern a few lines below is anchored (`^` with the `m` flag) and the bold one is not, both in the same hunk | Nothing more. It is a prompting and rules target |
+| pr-5685 | The `WRAPPERS` table in `hooks/gsd-secret-read-guard.js` leaves out value-taking options of sudo(8) and doas(1), so the guard fails open (fixed in #5874) | The table is in the patch, but seeing the gap needs the man pages from memory | Knowledge of those man pages. Code from the repository does not supply it |
+| pr-6074 | Adding `labeled`/`unlabeled` to the Tests trigger makes every label change cancel the run in progress (fixed in #6093) | No. The cause is `concurrency: cancel-in-progress: true` near the top of the same file, outside the changed hunk | The rest of the changed file |
+| pr-3091 | The ratchet compares with `typeof x === 'number'`, but parsed frontmatter values are strings, so the ratchet never fires (fixed in #5669) | No. That the values are strings is decided by the frontmatter parser, in another file | The parser the changed code reads from, by lookup (ADR 0029) |
+| pr-5363 | The ROADMAP display name keeps the `(INSERTED)` marker that `phase insert` writes into the heading (fixed in #6023, issue #5824) | No. The marker is written by another command | Where else the ROADMAP heading is written, by lookup (ADR 0029) |
+| pr-482 | Removing the outer `afterEach` retry let Windows `EBUSY` turn the next branch red (restored in #493) | No. The PR's comment says `cleanup()` retries internally, and `tests/helpers.cjs` at the PR head confirms it (`fs.rmSync` with `maxRetries: 20`, `retryDelay: 250`). The failure showed only later, on Windows runners | Nothing a code review can supply. The code reads as correct |
+
+**Reading.** One of the six (pr-4021) is a target for the prompt and rule table. One (pr-5685) rests on what the model remembers about two man pages. Three (pr-6074, pr-3091, pr-5363) need code outside the diff, and of those only pr-6074 needs nothing more than the rest of the changed file. One (pr-482) cannot be found by reading code, which is the "subtly wrong expectation" [ADR 0027](../adr/0027-replay-cases-are-validated.md) leaves to the curator.
+
+**Consequence.** On this set, review from the patch alone cannot reach the §11 bar. Four of the 14 defects cannot be seen in the diff, so at most 10 of 14 (71%) can be matched from it, and the gate's blocking agreement counts each miss in its denominator. That fits Tom's view that the model is not the problem, and it makes context the next lever after the rule table. It also means the next context test should be narrow. The ADR 0013 pack, which added lookup results after the patches, did worse than nothing (run A). The narrowest variant that would make one of these four visible is the rest of the changed file, for pr-6074. Any such variant is held to [ADR 0029](../adr/0029-graph-lookup-for-triage-review-implement.md)'s bar: it must beat run B on the dev split.
+
+## The turn-budget rejections (2026-11-29)
+
+The rejected sessions ran 43 to 74 seconds for more than 40 assistant turns, so about one to two seconds a turn. That is too short for a review answer each turn, but the report recorded only "model-turn budget 40 exceeded", so it cannot say what the turns held. A session with no tools has no tool to call; whether the model tried one anyway is not visible.
+
+The runner now adds what filled the turns to the rejection reason: how many turns there were, how many ended in text, how many held only reasoning or nothing, and the other parts by type, tool name and status (`turnShape` in `packages/warden/src/runner/opencode.ts`). Before, `runValidated` replaced the runner's reason with the bare budget line; now it keeps the runner's reason when it names the same budget. The next replay shows the cause in the report, with no debug run.
+
+## The reviewer gets the whole picture (2026-11-29)
+
+Tom, 2026-11-28: "the reviewer should always have the whole changed file". Nothing in PRD §5 Review limits the reviewer to the patch: it says to review against base context, gather symbol, reference and impact evidence, and assess the surrounding behavior. The patch-only packet came from the first review slice (2026-11-18), and the 60,000-character prompt cap was a number set in code, not a ruling. Both are replaced:
+
+- **Every changed file whole.** Each changed file is in the prompt as it is at the head, every line numbered as before, the change marked `+` and `-` (`expandPatch` in `review/findings.ts`). A file goes in as its patch only when its head text cannot be read, does not match the patch, is removed, or the whole files together do not fit the model's window; the label says which, and with a checkout the file is still whole under `./repo`.
+- **The repository at the head.** With `--lookup-clone`, `./repo` is the whole repository at the pull request head (the change applied), read-only tools only (read and list; glob and grep added the same day, see below). The older `--context-repo` snapshot stays at the base. The prompt no longer tells the model to read "sparingly".
+- **The prompt is sized from the model's window:** (context limit minus output limit) at 3 characters a token, in place of the fixed 60,000.
+- **Checked on the six silent PRs:** all 14 changed files expand to the whole head file with every patch line at its new-file number (`git diff -U3` against `git show`). The 6074 workflow file (1,097 lines) carries the `concurrency` setting the patch left out.
+
+## Every limit in the review path, checked (2026-11-29)
+
+An audit of every limit on what the reviewer sees or may say, against the PRD, Tom's rulings and the sources in this folder, found nine with no ruling or source behind them. Tom approved changing them ("yes", 2026-11-28). What changed:
+
+1. **Nits are findings.** The `method` rule no longer says "do not comment on style, naming, formatting or taste"; those are findings at severity `nit` (ruling 1: nits block merge).
+2. **Defects the change causes elsewhere count.** `real-defects` covers the changed lines and the code they affect (PRD §5 Review: "assess affected surrounding behavior").
+3. **One off-diff finding no longer throws the review away.** A finding on another file the reviewer was shown is kept, shown in the review body, and counted off-diff in replay (ADR 0028). A finding on a file the reviewer was never shown is dropped alone and counted. This was Cause 5's whole-result rejection.
+4. **No finding target.** The prompt states the hard limit of 50, not 5 (Cause 5: a low target may cost recall).
+5. **Search.** With the head checkout the reviewer has glob and grep as well as read and list, all read-only (STACK.md's read-only set; Tom's /review-open-prs searches tests and docs for changed names).
+6. **Budgets per task, from measured runs.** `runtime.budgets.perTask.review` and `.triage` override the shared budgets; none is set yet. Replay now records each session's turns, tool calls and wall time and reports median, 95th percentile and maximum per task, with how many sessions hit a budget (PRD budgets [R]: "from measured runs ... not one shared constant").
+7. **Replay gets the live attempts.** A rejected replay case is retried up to the live number (3), as the next live run would be; each case records the sessions it used. The 3 is still the prototype's number, now settable from those counts.
+8. **The patch limit comes from the window.** With no `maxPatchChars` configured, a pull request is sent back to be split when its numbered patches do not fit what this review's prompt leaves of the model's window.
+9. **The prompt overhead is measured.** The 9,000-character estimate is gone: the room for files is the window minus this review's own prompt without the files and the output contract the runner appends (`outputContract` in `runner/agent-runner.ts`), and a whole file goes back to its patch exactly when the full prompt would pass the window.
+
+Not changed: the posted-findings cap of 10 and the 600-character rationale and correction targets (Tom's call), and the PR description and linked issue, which the replay set does not carry yet.
 
 ## What I need from you
 

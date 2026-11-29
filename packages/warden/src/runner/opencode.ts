@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
-import { repairPrompt } from './agent-runner.ts';
+import { outputContract, repairPrompt } from './agent-runner.ts';
 import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
@@ -67,6 +67,25 @@ export function extractJson(text: string): { value?: unknown; error?: string } {
   const t = text.trim(); const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   try { return { value: JSON.parse(candidate) }; } catch (e) { return { error: (e as Error).message }; }
+}
+
+/** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
+ *  so the report carries how many turns there were, how many ended in text, and which non-text parts (tool calls by name and status) filled the rest. */
+export function turnShape(asst: any[]): string {
+  const parts = new Map<string, number>(); let withText = 0; let empty = 0;
+  for (const m of asst) {
+    const cs = (m.content ?? []) as any[];
+    if (cs.some((c) => c.type === 'text' && String(c.text ?? '').trim())) withText++;
+    if (!cs.some((c) => c.type !== 'reasoning')) empty++;
+    for (const c of cs) {
+      if (c.type === 'text' || c.type === 'reasoning') continue;
+      const name = c.type === 'tool' ? String(c.name ?? c.tool ?? '?') : '';
+      const status = c.type === 'tool' ? String(c.state?.status ?? c.status ?? '?') : '';
+      const k = [c.type, name, status].filter(Boolean).join(' '); parts.set(k, (parts.get(k) ?? 0) + 1);
+    }
+  }
+  const top = [...parts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} x${n}`).join(', ');
+  return `${asst.length} assistant turn(s): ${withText} with text, ${empty} with only reasoning or nothing${top ? `; other parts: ${top}` : '; no other parts'}`;
 }
 
 const WARDEN_DEBUG_CAP = process.env.WARDEN_RUNNER_DEBUG === 'full' ? 400_000 : 40_000;
@@ -193,7 +212,7 @@ export class OpenCodeRunner implements AgentRunner {
    *  the JSON Schema and enforces the context budget. Contributor content is data: the session has no tools to act on it. */
   private buildPrompt(req: SessionRequest): { text: string } | { error: string } {
     const task = readFileSync(path.join(req.packetDir, 'prompt.txt'), 'utf8');
-    const text = [task, (req.repoContext ? 'You may use the read and list tools on the repository snapshot for context, but you must finish with your answer. Think briefly, then reply' : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Think briefly, then reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
+    const text = [task, outputContract(req)].join('\n');
     return text.length > this.o.maxPromptChars ? { error: `packet is ${text.length} characters, over the ${this.o.maxPromptChars}-character context budget` } : { text };
   }
 
@@ -228,7 +247,7 @@ export class OpenCodeRunner implements AgentRunner {
           // Window guard: with compaction off nothing trims the conversation, so once the last turn's prompt passes a share of the loaded window the session is told, once, to stop reading and answer.
           const lastIn = Math.max(0, ...asst.map((m) => Number(m.tokens?.input ?? 0)));
           if (!nudged && this.o.windowGuard > 0 && lastIn > this.o.windowGuard * this.o.contextLimit) { nudged = true; selfInterrupt = true; if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-guard ${JSON.stringify({ lastIn, threshold: this.o.windowGuard * this.o.contextLimit, contextLimit: this.o.contextLimit, wallMs: Date.now() - t0 })}\n`); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); }
-          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: 'budget-exceeded', reason: monitor.exceeded, usage: usage() }; }
+          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: 'budget-exceeded', reason: `${monitor.exceeded} (${turnShape(asst)})`.slice(0, 300), usage: usage() }; }
           idle = msgs.find((m) => !seen.has(key(m)) && m.type === 'idle' && (m.time?.created ?? 0) >= created);
           if (!idle) await new Promise((res) => setTimeout(res, 400));
         }

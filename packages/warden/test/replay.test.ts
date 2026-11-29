@@ -81,3 +81,20 @@ test('each replay case gets its own packet directory: one case never sees files 
   await runReplay({ ...s, cases: prs }, o(spy));
   assert.equal(new Set(seen).size, prs.length); assert.ok(prs.length >= 2);
 });
+
+test('a replay case gets the live number of attempts, and every session is measured per task for setting budgets (audit 2026-11-29 items 6 and 7)', async () => {
+  const seen: Array<{ task: string; turns: number }> = []; let n = 0;
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; },
+    async run(r: SessionRequest, _s: AbortSignal, mon: { observe(d: object): string | null }) {
+      seen.push({ task: r.task, turns: r.budgets.maxModelTurns }); mon.observe({ modelTurns: 2, toolCalls: 3 });
+      if (r.task === 'review' && ++n === 1) return done({ nonsense: true });   // the first attempt slips; live would retry it
+      return done(smart(r));
+    } };
+  const rep = await runReplay(set(), { ...o(runner), budgets: { maxToolCalls: 50, maxModelTurns: 9, wallTimeMs: 60_000 }, taskBudgets: { review: { maxToolCalls: 50, maxModelTurns: 30, wallTimeMs: 60_000 }, triage: { maxToolCalls: 50, maxModelTurns: 7, wallTimeMs: 60_000 } } });
+  const first = rep.results.find((x) => x.kind === 'review')!;
+  assert.equal(first.outcome, 'accepted', 'the retry is accepted, as the next live run would be'); assert.equal(first.attempts, 2); assert.equal(first.sessions?.length, 2);
+  assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.turns))], [30]); assert.deepEqual([...new Set(seen.filter((x) => x.task === 'triage').map((x) => x.turns))], [7]);
+  const m = rep.metrics.measured!; assert.equal(m.review!.sessions, seen.filter((x) => x.task === 'review').length); assert.deepEqual(m.review!.modelTurns, { median: 2, p95: 2, max: 2 }); assert.deepEqual(m.triage!.toolCalls, { median: 3, p95: 3, max: 3 }); assert.equal(m.review!.budgetHit, 0);
+  const capped = await runReplay(set(), { ...o(new Model(() => ({ nonsense: true }))), maxAttempts: 1 });
+  assert.ok(capped.results.every((x) => x.attempts === 1), 'maxAttempts caps it');
+});

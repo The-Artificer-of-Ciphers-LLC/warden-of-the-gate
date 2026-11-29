@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { auditTable, limitOf, stated } from '../src/rules/table.ts';
 import type { Rule } from '../src/rules/table.ts';
 import { TRIAGE_LIMITS, TRIAGE_RULES } from '../src/triage/rules.ts';
-import { REVIEW_LIMITS, REVIEW_RULES, reviewChecks } from '../src/review/rules.ts';
+import { REVIEW_LIMITS, REVIEW_RULES, citedPath, reviewChecks, reviewDrops } from '../src/review/rules.ts';
 import { triageResultSchema, incomplete } from '../src/triage/schema.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
 import { reviewResultSchema } from '../src/review/schema.ts';
@@ -47,7 +47,7 @@ test('the schemas take their limits from the tables, so the two cannot drift', (
 test('where the prompt aims below the hard limit, both numbers are written down (the 2026-11-28 disagreements, now deliberate)', () => {
   assert.deepEqual([TRIAGE_LIMITS.summary.target, TRIAGE_LIMITS.summary.hard], [400, 600]); assert.deepEqual([TRIAGE_LIMITS.field.target, TRIAGE_LIMITS.field.hard], [400, 1500]);
   assert.deepEqual([REVIEW_LIMITS.rationale.target, REVIEW_LIMITS.rationale.hard], [600, 2000]); assert.deepEqual([REVIEW_LIMITS.correction.target, REVIEW_LIMITS.correction.hard], [600, 2000]);
-  assert.deepEqual([REVIEW_LIMITS.findings.target, REVIEW_LIMITS.findings.hard], [5, 50]);
+  assert.deepEqual([REVIEW_LIMITS.findings.target, REVIEW_LIMITS.findings.hard], [undefined, 50], 'the finding count states the hard limit only (audit 2026-11-29 item 4)');
 });
 
 test('the triage prompt states every rule of its table and no limit that is not in it', () => {
@@ -74,10 +74,14 @@ test('the triage completeness rules reject what incomplete() always rejected, wi
   assert.equal(incomplete({ kind: 'other', outcome: 'feature-proposal', summary: 's' }), 'a feature proposal requires kind feature or enhancement');
 });
 
-test('the review checks reject whole, with the reason codes the record and the replay already use', () => {
-  const ctx = { inScope: new Set(['a.ts']), prior: [] as Finding[] };
+test('the review checks reject whole, with the reason codes the record and the replay already use; a finding on a file the reviewer was not shown is dropped alone', () => {
+  const ctx = { inScope: new Set(['a.ts']), known: (p: string) => p === 'lib/caller.ts', prior: [] as Finding[] };
   assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x')] }, ctx), null);
-  assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x', 'z.ts')] }, ctx)?.reason, 'out-of-scope:z.ts');
+  assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x', 'z.ts')] }, ctx), null, 'a file outside the pull request no longer rejects the whole review');
+  for (const bad of ['../etc/passwd', '/etc/passwd', 'a/../../b.ts']) assert.match(reviewChecks({ verdict: 'changes needed', findings: [f('x', bad)] }, ctx)?.reason ?? '', /^unsafe-path:/);
+  const d = reviewDrops({ verdict: 'changes needed', findings: [f('x'), f('y', 'lib/caller.ts'), f('z', 'nope.ts')] }, ctx);
+  assert.deepEqual(d.kept.map((x) => x.id), ['x', 'y']); assert.deepEqual(d.dropped.map((x) => x.id), ['z']); assert.match(d.dropped[0].why, /nope\.ts/);
+  assert.equal(citedPath('./repo/lib/caller.ts', ctx), 'lib/caller.ts'); assert.equal(citedPath('repo/a.ts', ctx), 'a.ts'); assert.equal(citedPath('repo/x.ts', ctx), 'repo/x.ts');
   assert.equal(reviewChecks({ verdict: 'no findings', findings: [f('x')] }, ctx)?.reason, 'verdict-inconsistent');
   assert.equal(reviewChecks({ verdict: 'changes needed', findings: [] }, ctx)?.reason, 'verdict-inconsistent');
   assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x'), f('x')] }, ctx)?.reason, 'duplicate-ids');

@@ -126,6 +126,10 @@ test('runner: tool-call budget (not just steps), wall clock, stop, Ajv rejection
   const ok = await runValidated(mk(async () => ({ verdict: 'ok' })), req, { stopped: () => false }); assert.equal(ok.accepted, true);
   const many = await runValidated(mk(async (m) => { m.observe({ modelTurns: 1, toolCalls: 50 }); return { verdict: 'ok' }; }), req, { stopped: () => false });
   assert.equal(many.accepted, false); assert.match((many as any).reason, /tool-call budget 5 exceeded/, 'one turn batching many tool calls is still bounded');
+  // A runner's own budget reason that says what filled the turns is kept; one naming another budget is not
+  const said = (why: string): AgentRunner => ({ name: 't', pinnedVersion: '1', preflight: async () => ({ ok: true, failures: [] }), run: async (_r, _s, m) => { m.observe({ modelTurns: 9 }); return { outcome: 'budget-exceeded', reason: why, usage: m.usage() }; } });
+  assert.equal((await runValidated(said('model-turn budget 3 exceeded (9 assistant turn(s): 0 with text)'), req, { stopped: () => false }) as any).reason, 'model-turn budget 3 exceeded (9 assistant turn(s): 0 with text)');
+  assert.equal((await runValidated(said('something else'), req, { stopped: () => false }) as any).reason, 'model-turn budget 3 exceeded');
   let t = 0; const clk = () => t; const slow = await runValidated(mk(async (m) => { t += 5000; m.observe({}); return { verdict: 'ok' }; }), req, { stopped: () => false, clock: clk }); assert.match((slow as any).reason, /wall-time/);
   assert.match((await runValidated(mk(async () => ({ verdict: 'ok' })), req, { stopped: () => true }) as any).reason, /stopped/);
   assert.match((await runValidated(mk(async () => ({ verdict: 'ok', effect: 'merge' })), req, { stopped: () => false }) as any).reason, /rejected/, 'smuggled field rejected');

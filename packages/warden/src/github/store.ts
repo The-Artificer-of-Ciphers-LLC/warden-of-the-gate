@@ -49,6 +49,8 @@ export interface Store {
   mergePull(n: number, expectedHead: string): Promise<void>;
   /** Tip commit of a branch (read-only). The factory starts from the TRUSTED default-branch tip, never from a contributor branch. */
   getBranchHead(branch: string): Promise<string>;
+  /** A file's text at a commit (read-only), or null when it is not there, is binary or too large for the API. Optional: the reviewer then gets that file's patch, labeled why. */
+  getFileText?(path: string, ref: string): Promise<string | null>;
   /** Commits of a pull request (read-only): used to credit contributors whose work a takeover ports. */
   listPullCommits(n: number): Promise<PullCommit[]>;
 }
