@@ -4,7 +4,7 @@
 **Researched:** 2026-11-24.
 **Confidence:** HIGH for what each server's own docs say (primary docs, changelogs and READMEs). MEDIUM where a feature is documented but untested against Warden (mlx-serve's exact `/v1/models` JSON, LM Studio's Anthropic coverage beyond the basics, how OpenCode 2.2.7 resolves the package string). LOW or unknown where flagged inline. Nothing was installed or run against a live server; every "works with Warden" claim needs a live probe on the owner's Mac.
 
-> **Status: research + recommendation. Three owner rulings recorded (endpoints, follow the published specs, and how Warden connects to the remote Nemotron/Gemma service; see below); everything else is undecided.** Per the standing rule, the PRD and ADRs are formal documents and are not changed here. This note lists exactly what would change (files and lines at `main` d93fb62) and the decisions the owner needs to make. Code is unchanged.
+> **Status: research + recommendation. Owner rulings recorded for eight of the ten decisions (see below); the "local" label and the OpenAI conformance target are still open.** Per the standing rule, the PRD and ADRs are formal documents and are not changed here. This note lists exactly what would change (files and lines at `main` d93fb62) and the decisions the owner needs to make. Code is unchanged.
 
 ## Owner direction (2026-11-24, verbatim)
 
@@ -22,6 +22,11 @@ So this note never treats Warden as local-only: its model pool spans local model
 - 2026-11-25, on the remote Nemotron/Gemma service: it is an OpenAI endpoint connection, authenticated with an API key the owner sets in the environment, and the owner has no access to its certificate ("ok"). Its registry entry therefore uses the OpenAI Chat Completions style, HTTPS to the exact registered hostname with normal certificate verification, and the API key read from an environment variable named in the entry. No SPKI pin or mTLS for this service, since neither can be set up or kept current without access to its certificate. Hosts other than the exact registered one are still refused. The service's hostname, model id and key variable are local, per-environment configuration and are not recorded in this repository.
 - 2026-11-27, on which tiers may give an auto-merge verdict: "Yes, that works" to the recommendation in the table below. Any registered endpoint tier that the owner approves for the auto-merge gate may produce an auto-merge verdict, and every review and auto-merge verdict records its tier, endpoint and exact model id in its provenance. Consent and budget for remote and frontier tiers remain a separate, open decision. Recorded in PRD §9 and §12.
 - 2026-11-28, on consent and budget for remote and frontier tiers: "Yes, open the PR" to the standing-grant proposal. Each remote or frontier endpoint needs a standing grant in `.github/warden.yml` that names the endpoint, the exact model id, the highest repository classification it may receive, a monthly cap and a per-task cap. A task that reaches a cap ends as `budget-exhausted` with no fallback to another tier, any change to the endpoint, model or classification voids the grant, and frontier tiers stay off until granted. Recorded in PRD §9 and §12.
+- 2026-11-29, on the model servers: "local mlx-serve isn't the only server, it's the one we're using for development. I've said before I have access to other inference models and will use them in the future." mlx-serve is the development and MVP server, not the only one Warden will connect to; the provider-neutral endpoint design stands, and rules written for mlx-serve here apply to any local server registered later.
+- 2026-11-29, on mlx-serve `@peer` and `@provider` models: "Yes" to the recommendation. They are refused by default, allowed only per registry entry, and classified at the tier of the machine or service that actually serves them.
+- 2026-11-29, on Anthropic Messages in the MVP: "both, things move to[o] fast to stick with one." The MVP ships both paths, OpenAI Chat Completions and Anthropic Messages. Each endpoint still has to pass the spec-conformance preflight for the API style its entry names before Warden uses it.
+- 2026-11-29, on which `anthropic-version` to send: `2026-10-21`. Warden sends no `temperature`, `top_p` or `top_k`, which that version removes. Open check: the local servers documented here implement `2023-06-01`, so the Messages preflight must confirm each endpoint accepts the `2026-10-21` header.
+- 2026-11-29, on per-repository data classification: "ok" to the recommendation. Every repository must declare its classification; there is no default, and Warden refuses a run when the repository's classification is above the endpoint's ceiling.
 
 ---
 
@@ -143,20 +148,20 @@ The changes below are proposals, keyed to `main` at d93fb62. Proof scripts under
 | `test/opencode-runner.test.ts` | Assumes port 1235 and `/api/v0` | Parameterise; replace vendor fixtures with spec-shaped `/v1/models`, chat-completion and Messages fixtures (from the OpenAI OpenAPI file and the Anthropic reference), plus non-conforming fixtures that must fail preflight |
 | PRD `docs/prd/0001-warden-of-the-gate.md:15, 40, 41, 55`; ADR 0004 lines 13–14, 25, 46–60; ADR 0006 line 32; ADR 0007 lines 13, 26–27; `docs/quickstart.md:14`; `packages/warden/README.md:11`; `GLOSSARY.md:22, 28, 44`; `CHANGELOG.md:20`; `docs/research/STACK.md:22, 27, 32`; `docs/research/OPEN-HARNESS.md` | "LM Studio/local", "local-only", Bionic optional, the unshipped `lms ps` check | A new ADR, "Provider-neutral model endpoints", that partly supersedes 0004 and 0007; replace "local-only" with "approved endpoints only" plus tiers; mark Bionic and LM Studio as former MVP choices; fix ADR 0006 to match the shipped preflight |
 
-These decisions belong to the owner (the endpoints design, the remote service's identity and the auto-merge verdict tiers are ruled; see Owner rulings).
+These decisions belong to the owner. Eight are ruled (see Owner rulings); the "local" label and the OpenAI conformance target are still open.
 
 | Decision | Recommendation |
 |---|---|
 | Which tiers may produce an auto-merge verdict, and must the verdict name its tier and model? | **Ruled 2026-11-27** (see Owner rulings): any registered tier the owner approves for that gate, always recorded in the verdict's provenance (tier, endpoint, exact model id) |
 | Does "local" require enforced server egress? | Yes for the word "local"; otherwise label the run `local-unverified` |
-| May mlx-serve `@peer` or `@provider` models be used? | Refuse by default; allow per entry, classified at the target's real tier |
-| Anthropic Messages in the MVP? | MVP on OpenAI Chat Completions via OpenCode (the documented mlx-serve path); add Messages for frontier or Claude endpoints once they pass the spec-conformance preflight |
+| May mlx-serve `@peer` or `@provider` models be used? | **Ruled 2026-11-29** (see Owner rulings): refused by default; allowed per entry, classified at the target's real tier |
+| Anthropic Messages in the MVP? | **Ruled 2026-11-29** (see Owner rulings): both OpenAI Chat Completions and Anthropic Messages in the MVP, each endpoint passing the spec-conformance preflight for its API style first |
 | OpenAI side: Chat Completions or Open Responses as the conformance target? | Chat Completions for the MVP; move to Open Responses once OpenCode and the pilot servers pass its compliance tool |
-| Which `anthropic-version` to send? | `2023-06-01`, with no sampling parameters, so requests are also valid under `2026-10-21` |
+| Which `anthropic-version` to send? | **Ruled 2026-11-29** (see Owner rulings): `2026-10-21`, with no sampling parameters; preflight confirms each Messages endpoint accepts it |
 | API style and identity of the remote Nemotron/Gemma service | **Ruled 2026-11-25** (see Owner rulings): OpenAI Chat Completions; HTTPS to the exact registered hostname with normal certificate verification and an API key from an environment variable; no SPKI pin or mTLS |
 | Upgrade OpenCode past 2.2.7? | **Ruled 2026-11-27** (ADR 0004 amendment): Warden accepts any 2.x from 2.2.7 up, so 2.3.1 and later run. The preflight proofs are still to be re-run on the version in use |
 | Consent and budget for remote and frontier tiers | **Ruled 2026-11-28** (see Owner rulings): a standing grant per endpoint naming the endpoint, exact model id, highest repository classification, monthly cap and per-task cap; a cap ends the task with no fallback; any change voids the grant; frontier off until granted |
-| Per-repository data classification | Required field; Warden refuses when it exceeds the endpoint's ceiling |
+| Per-repository data classification | **Ruled 2026-11-29** (see Owner rulings): required field with no default; Warden refuses when it exceeds the endpoint's ceiling |
 
 ## Conclusion
 
