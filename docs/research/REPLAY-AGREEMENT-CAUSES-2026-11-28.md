@@ -236,7 +236,7 @@ Per case (from the two report files Tom sent):
 
 **Reading.** With this pack, the reviewer goes quiet: it found a third as many defects. Of the 4 cases the pack was built to help (pr-482, pr-4021, pr-5363, pr-366), none moved, and pr-366 went from found to missed. Per "Reading the result" above, prefetched symbols are not what these defects need. One run of each is not a repeat, but a four-defect drop on the same cases is well outside the 2 to 5 point noise Cause 1 warns about. Why the pack silences the reviewer is not shown by the reports. Two hypotheses, untested: the pack comes last, nearest the answer, so it pulls attention from the patch; and it shows the changed code again as plain repository code (line numbers like the patch), which can read as "existing, so fine".
 
-**Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off: run review and replay without `--lookup-clone`. Any graph option must now beat run B, not run A.
+**Consequence.** The ADR 0013 pack as built does not clear the ADR 0029 bar, so it stays off. Since 2026-11-29 it runs only with `--context-pack`; `--lookup-clone` alone now gives the whole changed files and the head checkout (see [The reviewer gets the whole picture](#the-reviewer-gets-the-whole-picture-2026-11-29)). Any graph option must now beat run B, not run A.
 
 **Also seen.** 4 of 32 review cases in run B, and 2 in run A, were rejected for "model-turn budget 40 exceeded" in a session with no tools, each a different case. These rejections alone keep the accepted rate below the 90% bar. See [the turn-budget rejections](#the-turn-budget-rejections-2026-11-29) below.
 
@@ -262,6 +262,15 @@ Run B, with the patch alone, found nothing on six defect PRs. I read each one in
 The rejected sessions ran 43 to 74 seconds for more than 40 assistant turns, so about one to two seconds a turn. That is too short for a review answer each turn, but the report recorded only "model-turn budget 40 exceeded", so it cannot say what the turns held. A session with no tools has no tool to call; whether the model tried one anyway is not visible.
 
 The runner now adds what filled the turns to the rejection reason: how many turns there were, how many ended in text, how many held only reasoning or nothing, and the other parts by type, tool name and status (`turnShape` in `packages/warden/src/runner/opencode.ts`). Before, `runValidated` replaced the runner's reason with the bare budget line; now it keeps the runner's reason when it names the same budget. The next replay shows the cause in the report, with no debug run.
+
+## The reviewer gets the whole picture (2026-11-29)
+
+Tom, 2026-11-28: "the reviewer should always have the whole changed file". Nothing in PRD §5 Review limits the reviewer to the patch: it says to review against base context, gather symbol, reference and impact evidence, and assess the surrounding behavior. The patch-only packet came from the first review slice (2026-11-18), and the 60,000-character prompt cap was a number set in code, not a ruling. Both are replaced:
+
+- **Every changed file whole.** Each changed file is in the prompt as it is at the head, every line numbered as before, the change marked `+` and `-` (`expandPatch` in `review/findings.ts`). A file goes in as its patch only when its head text cannot be read, does not match the patch, is removed, or the whole files together do not fit the model's window; the label says which, and with a checkout the file is still whole under `./repo`.
+- **The repository at the head.** With `--lookup-clone`, `./repo` is the whole repository at the pull request head (the change applied), read and list tools only. The older `--context-repo` snapshot stays at the base. The prompt no longer tells the model to read "sparingly".
+- **The prompt is sized from the model's window:** (context limit minus output limit) at 3 characters a token, in place of the fixed 60,000.
+- **Checked on the six silent PRs:** all 14 changed files expand to the whole head file with every patch line at its new-file number (`git diff -U3` against `git show`). The 6074 workflow file (1,097 lines) carries the `concurrency` setting the patch left out.
 
 ## What I need from you
 

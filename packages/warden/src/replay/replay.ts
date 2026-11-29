@@ -9,7 +9,8 @@ import type { ReviewRecord } from '../review/slice.ts';
 import { runTriage } from '../triage/slice.ts';
 import type { TriageRecord } from '../triage/slice.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
-import { lookupProvider } from '../lookup/provider.ts';
+import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
+import { checkoutInto } from '../lookup/checkout.ts';
 import type { ContextSummary } from '../review/context.ts';
 
 /** P7 replay and qualification framework. A maintainer-curated set of historical PRs and issues, each with a known-good expectation, is replayed against the
@@ -24,7 +25,7 @@ export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolea
 export interface Thresholds { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number; minAcceptedRate: number }
 export const DEFAULT_THRESHOLDS: Thresholds = { minPrs: 20, minIssues: 20, minBlockingAgreement: 0.9, minTriageAgreement: 0.9, minBlockingFindings: 10, minAcceptedRate: 0.9 };
 
-export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number }
+export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; /** Changed files the reviewer got whole at the head, and as a patch only. */ files?: { whole: number; patch: number }; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number }
 export interface ReplayReport { set: string; curatedBy: string; synthetic: boolean; cases: number; prs: number; issues: number; results: CaseResult[];
   metrics: { acceptedRate: number; recall: number | null; falsePositiveRate: number | null; triageAccuracy: number | null;
     /** PRD section 11 gate numbers, each with its denominator. Blocking agreement = (hits + verified real extras) / (findings made + known defects missed); null when nothing was assessed. */
@@ -46,9 +47,10 @@ export function validateSet(s: unknown): string | null {
   return null;
 }
 
-/** `lookupClone`: a local clone of the source repository holding every case's head commit. With it, each review gets the repository context pack built from
- *  that head; without it, reviews run on the patch alone, as before. */
-export interface ReplayOpts { lookupClone?: string; maxContextChars?: number; maxPromptChars?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
+/** `lookupClone`: a local clone of the source repository holding every case's head commit. With it, each review gets every changed file whole at that head and the whole
+ *  repository at that head under ./repo (owner ruling 2026-11-28); without it, the reviewer gets the patches only, labeled so. `contextPack`: also add the ADR 0013 context pack
+ *  (off by default since PR 187: it lowered agreement). */
+export interface ReplayOpts { lookupClone?: string; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
 export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayReport> {
   const bad = validateSet(set); if (bad) throw new Error(bad);
   const th = { ...DEFAULT_THRESHOLDS, ...o.thresholds }; const dir = mkdtempSync(join(tmpdir(), 'warden-replay-')); const results: CaseResult[] = [];
@@ -60,8 +62,9 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
       const cfg = { maxAttempts: 1, budgets: o.budgets, localModels: o.localModels, expectedModel: o.localModels[0], packetRoot: join(dir, c.id) };   // one packet root PER CASE: every simulated case is item 1 at the same fake head, so a shared root would let a case read the previous case's repo snapshot and patches
       if (c.kind === 'review') {
         const n = world.addIssue({ isPr: true, title: c.title, author: 'contributor' }); world.issues.get(n)!.pull = { head: c.head ?? 'a'.repeat(40), base: c.base ?? 'b'.repeat(40), ci: 'passing', files: c.files.map((f) => ({ ...f })) };
-        const rcfg = o.lookupClone ? { ...cfg, context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars, maxPromptChars: o.maxPromptChars } : cfg;
-        let rec: ReviewRecord | null = null; const r = await runReview({ store, item: n, runner: o.runner, cfg: rcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...(o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d) } : {}) });
+        const rcfg = o.lookupClone ? { ...cfg, fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfg, maxPromptChars: o.maxPromptChars };
+        const clone = o.lookupClone; const repoFor = clone ? { context: (d: string, pull: { head: string }) => { checkoutInto(clone, pull.head, d); }, contextAt: 'head' as const } : o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d), contextAt: 'base' as const } : {};
+        let rec: ReviewRecord | null = null; const r = await runReview({ store, item: n, runner: o.runner, cfg: rcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
         /* the deterministic test-diff scan measures the diff, not the model */ const findings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f)); const must = 'mustFind' in c.expect ? c.expect.mustFind : [];
         // A finding matches a known defect by SAME FILE and SAME CHANGED HUNK (owner ruling 2026-11-27), or by the curated lines themselves.
         const hit = (m: { path: string; lineMin: number; lineMax: number }, f: { path: string; line: number }) => f.path === m.path && ((f.line >= m.lineMin && f.line <= m.lineMax) || sameHunk(c.files.find((x) => x.path === m.path)?.patch, m.lineMin, f.line));
@@ -69,7 +72,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const inR = (rs: Array<{ path: string; lineMin: number; lineMax: number }>, f: { path: string; line: number }) => rs.some((m) => hit(m, f)); const vr = c.expect.verifiedReal ?? [];
         const realExtras = findings.filter((f) => !inR(must, f) && inR(vr, f)).length; const fp = findings.filter((f) => !inR(must, f) && !inR(vr, f)).length;
         const near = findings.filter((f) => !inR(must, f) && !inR(vr, f) && must.some((m) => m.path === f.path)).length;
-        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), ...(near ? { nearMisses: near } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.reason ? { reason: r.reason } : {}) }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
+        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), ...(near ? { nearMisses: near } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(r.reason ? { reason: r.reason } : {}) }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const r = await runTriage({ store, item: n, runner: o.runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now });

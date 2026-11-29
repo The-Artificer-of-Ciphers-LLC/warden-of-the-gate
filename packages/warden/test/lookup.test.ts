@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { snapshotFromClone } from '../src/lookup/checkout.ts';
@@ -152,9 +152,18 @@ test('replay: with a lookup clone each review case reports its context; without 
   try {
     const set = { name: 'fx', curatedBy: 'trek-e', cases: [{ id: 'pr-1', kind: 'review' as const, title: 't', head: fx.head, files: [{ path: 'src/ratchet.ts', status: 'modified', patch: "@@ -4,2 +4,2 @@\n   const v = readCount(raw);\n+  return typeof v === 'number' ? Math.max(v, cur) : cur;\n" }], expect: { mustFind: [{ path: 'src/ratchet.ts', lineMin: 5, lineMax: 5 }] } }] };
     const runner = new Scripted({ verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/ratchet.ts', line: 5, rationale: 'r', correction: 'c' }] });
-    const withCtx = await runReplay(set, { runner, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, lookupClone: fx.repo });
+    let seen: { repo: string[]; prompt: string } | null = null;   // the session's packet, looked at while the review runs
+    const peek = new Scripted({ verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/ratchet.ts', line: 5, rationale: 'r', correction: 'c' }] });
+    const run0 = peek.run.bind(peek); peek.run = async (req) => { const rd = join(req.packetDir, 'repo'); seen = { repo: existsSync(rd) ? readdirSync(rd).sort() : [], prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') }; return run0(req); };
+    const whole = await runReplay(set, { runner: peek, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, lookupClone: fx.repo });
+    assert.equal(whole.results[0].hits, 1); assert.deepEqual(whole.results[0].files, { whole: 1, patch: 0 }); assert.equal(whole.results[0].context, undefined, 'the context pack is off unless asked for');
+    assert.match(seen!.prompt, /src\/ratchet\.ts \(modified; whole file at the head\)/); assert.match(seen!.prompt, /^1 \| import \{ readCount \} from '\.\/parse';$/m, 'the unchanged first line of the file is there, numbered');
+    assert.match(seen!.prompt, /AT THE PULL REQUEST HEAD/); assert.ok(seen!.repo.includes('src') && seen!.repo.includes('lib'), 'the whole repository at the head is checked out');
+    assert.ok(!seen!.repo.includes('leak.cjs'), 'a committed symlink is not carried into the checkout');
+    const withCtx = await runReplay(set, { runner, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, lookupClone: fx.repo, contextPack: true });
     assert.equal(withCtx.results[0].hits, 1); assert.equal(withCtx.results[0].context?.status, 'complete'); assert.ok(typeof withCtx.results[0].wallMs === 'number');
     const without = await runReplay(set, { runner, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 } });
     assert.equal(without.results[0].context, undefined); assert.doesNotMatch(runner.prompts[runner.prompts.length - 1], /REPOSITORY CONTEXT/);
+    assert.deepEqual(without.results[0].files, { whole: 0, patch: 1 }); assert.match(runner.prompts[runner.prompts.length - 1], /patch only: no source for the file at the head was configured/);
   } finally { fx.cleanup(); }
 });

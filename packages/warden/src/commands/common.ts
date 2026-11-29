@@ -35,6 +35,12 @@ export const modelLimits = (f: Flags): { contextLimit?: number; outputLimit?: nu
   const c = n('context-limit'); const o = n('output-limit');
   return { ...(c !== undefined ? { contextLimit: c } : {}), ...(o !== undefined ? { outputLimit: o } : {}) };
 };
+/** The largest packet the model's own window can take, in characters: the configured window minus the output it must leave room for, at 3 characters a token
+ *  (code tokenizes denser than English prose's usual 4). Without a configured window the OpenCode runner refuses to run anyway; 60,000 is then only a placeholder. */
+export const promptChars = (f: Flags): number => {
+  const { contextLimit: c, outputLimit: o = 32768 } = modelLimits(f);
+  return c && Number.isInteger(c) && c > o ? (c - o) * 3 : 60_000;
+};
 
 export const SUBMIT_LOGIN = 'warden-submit'; export const WRITER_LOGIN = 'warden-writer';
 export const repoDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'repo-dir') ?? '.');

@@ -68,6 +68,12 @@ export class HttpStore implements Store {
   async deleteLabel(name: string) { await this.req('DELETE', `/labels/${encodeURIComponent(name)}`, undefined, { okStatuses: [404] }); }
   async createIssue(title: string, body: string) { return (await this.req('POST', '/issues', { title, body })).json.number; }
   async listPullCommits(n: number): Promise<PullCommit[]> { return (await this.paged(`/pulls/${n}/commits`)).map((c: any) => ({ sha: c.sha, authorLogin: c.author?.login ?? c.commit?.author?.name ?? 'unknown', authorName: c.commit?.author?.name ?? 'unknown', authorEmail: c.commit?.author?.email ?? '', subject: String(c.commit?.message ?? '').split('\n')[0] })); }
+  /** GitHub's contents API: base64 text for files up to 1 MB; anything else (a directory, a larger file, a missing path, no Contents read permission) is null. */
+  async getFileText(path: string, ref: string): Promise<string | null> {
+    const r = await this.req('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}`, undefined, { okStatuses: [403, 404], query: `ref=${encodeURIComponent(ref)}` });
+    const j = r.json; if (r.status !== 200 || !j || Array.isArray(j) || j.encoding !== 'base64' || typeof j.content !== 'string') return null;
+    const buf = Buffer.from(j.content, 'base64'); return buf.includes(0) ? null : buf.toString('utf8');
+  }
   async getBranchHead(branch: string) { return String((await this.req('GET', `/branches/${encodeURIComponent(branch)}`)).json.commit.sha); }
   async mergePull(n: number, expectedHead: string) { await this.req('PUT', `/pulls/${n}/merge`, { sha: expectedHead, merge_method: 'merge' }); }
   async closeIssue(n: number) { await this.req('PATCH', `/issues/${n}`, { state: 'closed' }); }

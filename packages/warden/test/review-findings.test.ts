@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { annotate, capFindings, diffLines, fingerprint, isInlineable, numberPatch, ruleOf } from '../src/review/findings.ts';
+import { annotate, capFindings, diffLines, expandPatch, fingerprint, isInlineable, numberPatch, ruleOf } from '../src/review/findings.ts';
+import { fileViews } from '../src/review/slice.ts';
 import { buildReviewPrompt } from '../src/review/prompt.ts';
 import type { Finding } from '../src/review/schema.ts';
 
@@ -22,6 +23,27 @@ test('numberPatch prints each added and unchanged line\'s new-file number, the s
   assert.equal(numberPatch(''), ''); assert.equal(numberPatch('\\ No newline at end of file'), '\\ No newline at end of file');
   const prompt = buildReviewPrompt({ number: 1, title: 't', base: 'b', head: 'h', files: FILES } as never, 'full', null, []);
   assert.ok(prompt.includes('43 |+  y();'), 'the reviewer reads the numbered patch'); assert.match(prompt, /printed at the left/);
+});
+
+test('the whole changed file: every head line once, the change marked as in the patch, the same new-file numbers; a head that does not match the patch gives null', async () => {
+  const head = Array.from({ length: 50 }, (_, i) => `l${i + 1}`); head[9] = '  const a = 1;'; head[10] = '  const b = 3;'; head[11] = '  const c = 4;'; head[12] = '  return a;'; head[13] = '}';
+  head[41] = '  x();'; head[42] = '  y();'; head[43] = '  z();';
+  const whole = expandPatch(PATCH, head.join('\n') + '\n')!;
+  assert.deepEqual(diffLines(whole).get(43), '  y();'); assert.equal(diffLines(whole).size, 50, 'every line of the head file has its number');
+  for (const [n, t] of diffLines(PATCH)) assert.equal(diffLines(whole).get(n), t, `line ${n} keeps its number`);
+  const rows = whole.split('\n'); assert.equal(rows[0], '@@ -1,48 +1,50 @@'); assert.ok(rows.includes('-  const b = 2;') && rows.includes('+  const b = 3;') && rows.includes('+  y();') && rows.includes(' l1'));
+  assert.equal(rows.indexOf('-  const b = 2;') + 1, rows.indexOf('+  const b = 3;'), 'a removed line sits where it was, before its replacement');
+  assert.equal(expandPatch(PATCH, head.join('\n').replace('  y();', '  w();')), null); assert.equal(expandPatch(undefined, 'x'), null);
+  const small = expandPatch(PATCH, head.join('\n'), 1)!; assert.match(small, /^@@ -10,3 \+10,4 @@\n   const a = 1;/); assert.ok(!small.includes(' l1\n'));
+  // fileViews: whole when it can be read and matches; the patch, labeled why, when not; over the prompt room the largest whole file goes as its patch, never cut
+  const pull = { files: [{ path: 'src/a.ts', status: 'modified', patch: PATCH }, { path: 'gone.ts', status: 'removed', patch: '@@ -1 +0,0 @@\n-x' }, { path: 'bin', status: 'modified' }] } as never;
+  const v = await fileViews(pull, async () => head.join('\n'), 100_000, true);
+  assert.deepEqual(v.map((x) => x.view), ['whole', 'patch', 'patch']); assert.match(v[1].why!, /removed/); assert.match(v[2].why!, /no patch text/);
+  const tight = await fileViews(pull, async () => head.join('\n'), 200, true); assert.equal(tight[0].view, 'patch'); assert.match(tight[0].why!, /do not fit the prompt.*read it whole at \.\/repo\/src\/a\.ts/);
+  const off = await fileViews(pull, async () => 'something else', 100_000, false); assert.match(off[0].why!, /does not match the patch/);
+  const prompt = buildReviewPrompt({ number: 1, title: 't', base: 'b', head: 'h', files: (pull as { files: never[] }).files } as never, 'full', null, [], 'head', undefined, undefined, v);
+  assert.match(prompt, /CHANGED FILES \(each one whole/); assert.match(prompt, /=== FILE 0: src\/a\.ts \(modified; whole file at the head\) ===\n@@ -1,48 \+1,50 @@\n 1 \| l1/);
+  assert.match(prompt, /=== FILE 1: gone\.ts \(removed; patch only: the file is removed at the head\) ===/); assert.match(prompt, /AT THE PULL REQUEST HEAD/); assert.doesNotMatch(prompt, /sparingly/);
 });
 
 test('inline position: only a line the diff shows can be commented on inline', () => {
