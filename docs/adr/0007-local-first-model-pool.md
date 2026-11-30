@@ -1,4 +1,4 @@
-# Local-first model pool: local is the default floor, remote is opt-in, never a silent fallback
+# Approved model endpoints: mlx-serve and an explicit LiteLLM gateway option, never silent fallback
 
 - **Status:** Draft
 - **Date:** 2026-11-16
@@ -10,16 +10,23 @@ The original constraint was "no API-key calls" (a subscription agent). The open-
 
 ## Decision
 
-- MVP inference is local-only, initially Mac with LM Studio or an explicitly configured local compatible service. Remote per-task opt-in with budgets is deferred, not an MVP fallback.
-- Preflight the actual resolved provider/model, not only defaults. Reject unapproved remote routing, preserve pending work and report local unavailability. OpenAI-compatible API syntax does not imply use of OpenAI's hosted service.
+- The model pool uses the approved provider-neutral endpoint design in [MODEL-CONNECTIONS](../research/MODEL-CONNECTIONS.md). mlx-serve remains the development/test service; a LiteLLM gateway is an explicitly selected alternative using the documented OpenAI Chat Completions interface, not a silent fallback.
+- Each entry names its API style, API root, credential reference, exact model, confirmed limits/capabilities, repository classification ceiling and cost category. Under the owner's 2026-11-29 ruling, "local" means no per-token cost, not on-Mac execution or privacy. Record physical/network routing separately; gateway pricing and backend location are not inferred.
+- Per-token endpoints require the approved standing grant, monthly and per-task caps. Unknown cost does not become an unlimited free grant. A model must pass endpoint capability checks and the ADR 0022 qualification before its verdicts can enable auto-merge.
+- Preflight the actual resolved endpoint/provider/model, not only defaults. Reject unapproved routing or substitution, preserve pending work and report service failure. OpenAI-compatible API syntax does not imply use of OpenAI's hosted service. Never fail over between mlx-serve and the gateway implicitly.
 - An orchestrator/worker split (a strong model used lightly to plan, route and verify; local models do the token-heavy work) is v1.x, gated by benchmark replay of Warden's own past tasks.
 
-Amendment 2026-11-28: the MVP model server is mlx-serve (owner: "we are only using mlx-serve"; "drop lmstudio we aren't using it"). Warden registers it in OpenCode as the provider `mlx-serve` and denies OpenCode's built-in `lmstudio` and `ollama` providers (ADR 0004 amendment of the same date). The connection stays the plain OpenAI-compatible endpoint. The LM Studio notes below are the 2026-11-18 proof record.
+## Implementation status and LiteLLM gateway option (2026-11-30)
+
+The current runner registers the provider `mlx-serve` and denies OpenCode's built-in `lmstudio` and `ollama` providers. It still rejects non-loopback routes, does not authenticate its model-list preflight, and isolates its OpenCode configuration/environment from VS Code. Selecting a gateway model in Copilot Chat therefore does not connect Warden to it. Do not remove those checks or relabel a forwarding proxy as local to claim support.
+
+The [LiteLLM gateway connection research](../research/LITELLM-INFERENCE-PROVIDER.md) specifies the planned alternative: an operator-configured API root such as `https://inference.example.com/v1`, bearer-key reference, exact gateway model and confirmed limits. Runtime support requires the approved endpoint registry, authenticated transport, secret isolation and proven constrained egress. This document records the plan, not completed implementation or a live gateway proof. The LM Studio notes below remain historical feasibility evidence, not the current provider choice.
 
 ## Consequences
 
-- v1 runs entirely on local models; the remote tier is a documented extension point, not built.
-- Local resource management (VRAM/context) becomes a scheduling dimension: the runner preflights that a batch fits the model.
+- One harness can use either approved connection without tying workflow logic to a hosting product.
+- Local resource management (VRAM/context) remains a scheduling dimension for mlx-serve; the gateway additionally requires confirmed capacity, rate/quota behavior and cost policy. Model context limits are required for both, not guessed from a setup example.
+- Gateway capability and quality are unverified until tested. Existing MLX and historical LM Studio results do not transfer to a different endpoint/model.
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 

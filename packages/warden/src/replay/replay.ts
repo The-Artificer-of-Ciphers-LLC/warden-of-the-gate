@@ -20,7 +20,7 @@ import type { ContextSummary } from '../review/context.ts';
 export interface PullFileCase { path: string; status: string; patch: string }
 /** `head`/`base`: the pull request's commits. `base` serves the optional read-only repository snapshot (`contextFor`); `head` serves the context pack (`lookupClone`). */
 export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: Array<{ path: string; lineMin: number; lineMax: number }> }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: Array<{ path: string; lineMin: number; lineMax: number }> } }
-export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; expect: { kind: string | string[]; outcome: string | string[] } }
+export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[] } }
 export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolean; cases: Array<ReviewCase | TriageCase> }
 /** PRD section 11 (owner ruling 2026-11-27): 90% maintainer agreement separately on blocking findings and on triage outcomes, each with its denominator; at least 10 blocking findings assessed; every curated critical case detected. */
 export interface Thresholds { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number; minAcceptedRate: number }
@@ -32,7 +32,7 @@ export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: st
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
   dropped?: number; offDiff?: number }
 /** One model session as it ran: turns, tool calls and wall time, and the budget it hit if any (its numbers then sit at that budget and understate the need). */
-export interface SessionUse { modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string;
+export interface SessionUse { modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string; repoContext?: boolean;
   /** The prompt's length in characters and the largest input and output (with reasoning) token counts of any one turn, where the harness shows them; and why the session ended without an accepted answer. */
   promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number; reason?: string }
 /** Per task, over every session the replay ran: what a budget set from measured runs is read from (PRD budgets [R]). */
@@ -67,14 +67,21 @@ export function validateSet(s: unknown): string | null {
  *  repository at that head under ./repo (owner ruling 2026-11-28); without it, the reviewer gets the patches only, labeled so. `contextPack`: also add the ADR 0013 context pack
  *  (off by default since PR 187: it lowered agreement). */
 /** `budgets`: the shared session budgets; `taskBudgets`: a task's own, where set (PRD budgets [R]). `maxAttempts`: attempts per case, the live number by default. */
-export interface ReplayOpts { lookupClone?: string; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
+export interface ReplayOpts { lookupClone?: string; requireRepoContext?: boolean; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
 export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayReport> {
   const bad = validateSet(set); if (bad) throw new Error(bad);
+  if (o.requireRepoContext) {
+    if (!o.lookupClone) throw new Error('requiring repository context needs a local lookup clone');
+    for (const c of set.cases) {
+      const rev = c.kind === 'review' ? c.head : c.base;
+      if (!rev || !/^[0-9a-f]{40}$/.test(rev)) throw new Error(`case ${c.id} has no valid repository revision`);
+    }
+  }
   const th = { ...DEFAULT_THRESHOLDS, ...o.thresholds }; const dir = mkdtempSync(join(tmpdir(), 'warden-replay-')); const results: CaseResult[] = [];
   try {
     let uses: SessionUse[] = [];
     const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, preflight: () => o.runner.preflight(),
-      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
+      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, repoContext: !!req.repoContext, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
         ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason.slice(0, 400) } : {}) }); return r; } };
     const max = o.maxAttempts ?? SESSION_ATTEMPTS;
     for (const c of set.cases) {
@@ -85,7 +92,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
       if (c.kind === 'review') {
         const n = world.addIssue({ isPr: true, title: c.title, author: 'contributor' }); world.issues.get(n)!.pull = { head: c.head ?? 'a'.repeat(40), base: c.base ?? 'b'.repeat(40), ci: 'passing', files: c.files.map((f) => ({ ...f })) };
         const rcfg = o.lookupClone ? { ...cfg, fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfg, maxPromptChars: o.maxPromptChars };
-        const clone = o.lookupClone; const repoFor = clone ? { context: (d: string, pull: { head: string }) => { checkoutInto(clone, pull.head, d); }, contextAt: 'head' as const } : o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d), contextAt: 'base' as const } : {};
+        const clone = o.lookupClone; const repoFor = clone ? { context: (d: string, pull: { head: string }) => { checkoutInto(clone, pull.head, d); }, contextAt: 'head' as const, requireContext: o.requireRepoContext } : o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d), contextAt: 'base' as const } : {};
         // Same attempts as live: a rejected attempt is retried, up to the live number, as the next live run would.
         let rec: ReviewRecord | null = null; const once = () => runReview({ store, item: n, runner, cfg: rcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
@@ -100,7 +107,8 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), ...(near ? { nearMisses: near } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
-        const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now });
+        const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
+        const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
         const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && oneOf(c.expect.kind, out.kind) && oneOf(c.expect.outcome, out.outcome), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) } } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
       }

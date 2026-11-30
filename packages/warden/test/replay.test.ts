@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runReplay, validateSet } from '../src/replay/replay.ts';
+import { replay } from '../src/commands/replay.ts';
 import type { ReplaySet } from '../src/replay/replay.ts';
 import type { AgentRunner, PreflightReport, SessionResult, SessionRequest } from '../src/runner/agent-runner.ts';
 
@@ -21,6 +22,23 @@ const smart = (r: SessionRequest) => r.task === 'review'
 import { readFileSync as rf } from 'node:fs';
 import { join } from 'node:path';
 const readPrompt = (r: SessionRequest) => rf(join(r.packetDir, 'prompt.txt'), 'utf8');
+
+test('replay rejects unknown backends and incomplete or non-loopback broker selections', async () => {
+  const c = { cwd: process.cwd(), env: {}, now: Date.now };
+  assert.match((await replay({ ...c, flags: { 'inference-backend': 'other' } })).text, /must be mlx-serve or broker/);
+  assert.match((await replay({ ...c, flags: { 'inference-backend': 'broker' } })).text, /broker requires/);
+  const flags = { 'inference-backend': 'broker', runner: 'opencode', 'model-url': 'https://remote.example/v1', 'model-id': 'm' };
+  assert.match((await replay({ ...c, flags, env: { WARDEN_REPLAY_UPSTREAM: 'https://remote.example/v1' } })).text, /loopback/);
+  flags['model-url'] = 'http://127.0.0.1:1234/v1';
+  assert.match((await replay({ ...c, flags, env: { WARDEN_REPLAY_UPSTREAM: 'https://user:secret@remote.example/v1' } })).text, /without userinfo/);
+});
+
+test('required repository context rejects missing clone or case revisions before running a model', async () => {
+  const m = new Model(smart);
+  await assert.rejects(runReplay(set(), { ...o(m), requireRepoContext: true }), /needs a local lookup clone/);
+  await assert.rejects(runReplay(set(), { ...o(m), lookupClone: '/unused', requireRepoContext: true }), /no valid repository revision/);
+  assert.equal(m.calls, 0);
+});
 
 test('replay measures recall, false positives, accepted rate and triage accuracy per case against a simulated repository', async () => {
   const rep = await runReplay(set(), o(new Model(smart)));

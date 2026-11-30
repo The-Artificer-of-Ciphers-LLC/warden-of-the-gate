@@ -1,4 +1,4 @@
-# All AI work runs locally on a local-first model pool, through open harnesses
+# AI runs through open harnesses on explicitly approved inference endpoints
 
 - **Status:** Draft
 - **Date:** 2026-11-16 (revised from 2026-11-11; amended 2026-11-27, OpenCode version range)
@@ -10,8 +10,8 @@ The first design ran all AI work in one vendor's agent on the maintainer's machi
 
 ## Decision
 
-- No design element makes an unbudgeted model call. MVP inference is local-only; a remote high-end tier is a later explicit per-task opt-in with budgets, never a silent fallback (ADR 0007).
-- All AI work runs through open harnesses. The MVP first validates OpenCode on a maintainer-operated Mac using LM Studio or another explicitly configured local OpenAI-compatible inference service. Pi is a later adapter; Bionic is an optional interactive surface. No vendor-locked agent is a Warden platform.
+- No design element makes an unbudgeted per-token model call. Use approved endpoint entries and the cost/grant policy in [ADR 0007](0007-local-first-model-pool.md); no silent cross-endpoint or model fallback.
+- All AI work runs through open harnesses. The MVP uses OpenCode on a maintainer-operated Mac, retains mlx-serve for development/testing and offers a LiteLLM OpenAI-compatible gateway as an explicit connection option. The approved [provider-neutral API design](../research/MODEL-CONNECTIONS.md) governs other endpoint styles. Pi is a later adapter; Bionic is an optional interactive surface. No vendor-locked agent is a Warden platform.
 - MVP AI runs are manually triggered, once-through scans, not recurring local polling. Event-driven GitHub webhooks follow MVP validation. Scheduled and real-time operation remain later configuration directions rather than MVP daemon requirements.
 - GitHub Actions only does non-AI work: intake labels, claims, stale timers, nudges, ledger dates, metrics.
 - Each batch handles items one at a time in fresh sessions, with an item cap and turn limits.
@@ -19,10 +19,10 @@ The first design ran all AI work in one vendor's agent on the maintainer's machi
 ## Consequences
 
 - AI runs happen only while the machine is on and a run is explicitly invoked in the MVP. Bookkeeping can queue work while it is off.
-- Throughput is bounded by local compute (VRAM/context), not a vendor subscription; the runner preflights that a batch fits.
+- Throughput is bounded by the selected endpoint's confirmed context, capacity and applicable quota/spending policy; the runner preflights that a batch fits. "Local" is the owner's no-per-token-cost category, not an inference-location or privacy claim.
 - Actions labels and queues new work using deterministic rules without waiting for local AI availability.
 - Review uses prefetched inputs and restricted read-only tools. Any candidate-code execution requires an actual OS/container boundary without home credentials, unrelated files or unrestricted network; a worktree alone is not isolation. Never blindly execute an abandoned fork branch.
-- The runner rejects any resolved non-local provider/model in MVP. Local unavailability preserves pending work and reports the failure rather than selecting a remote model.
+- The target runner rejects any unapproved resolved endpoint/provider/model. Endpoint unavailability preserves pending work and reports the failure rather than selecting another service.
 - A lightweight Discord/credential helper may remain available without triggering AI scans. CI/approval updates can reevaluate already-reviewed gates without model inference.
 
 ## Amendment 2026-11-27: OpenCode is a 2.x range, not one pinned build
@@ -41,7 +41,17 @@ Owner, 2026-11-28, in his words: "drop lmstudio we aren't using it" and "we are 
 - On OpenCode 2.4.1 the first review run stopped with "no resolved default model (status 200)". A probe on the owner's Mac showed why: 2.4.1 prints "listening" before its providers load. Just after startup `GET /api/provider` answered `data: []` and `GET /api/model/default` answered `data: null`; five seconds later the configured model was the default, at loopback `127.0.0.1:11234/v1`. The reply shape (`{ data }`) is the same as on 2.2.7.
 - The resolved-routing check now asks again while OpenCode answers 200 with no default model and nothing non-local, up to the startup limit (`startupMs`, 60 s), then refuses. A non-local provider or model, a substituted model, a model from another provider or an error reply still fails on the first reading, without waiting.
 - Warden's provider id is now `mlx-serve` (name "mlx-serve (local)"), not `lmstudio`. OpenCode merges a config provider into a built-in provider of the same id, so the old id pulled OpenCode's LM Studio catalogue models in beside the configured one (the probe listed three). OpenCode's own `lmstudio` and `ollama` providers, which discover models on their default ports, are denied by policy, as `opencode` already was.
-- mlx-serve is the MVP server. The adapter still speaks to the plain OpenAI-compatible endpoint at the configured URL, so Warden is not tied to one way of hosting the model.
+- mlx-serve remains the development/test server. The adapter speaks to the plain OpenAI-compatible endpoint at the configured URL, but its current preflight and containment support loopback only; protocol compatibility alone does not make the authenticated gateway option work.
+
+## LiteLLM gateway connection option (2026-11-30): same harness, explicit endpoint selection
+
+The requested alternative is a direct authenticated OpenAI-compatible LiteLLM gateway provider, not a new VS Code-dependent harness or a replacement for mlx-serve. The [research and setup profile](../research/LITELLM-INFERENCE-PROVIDER.md) separate a standalone OpenCode connection from Warden integration.
+
+The gateway host is environment configuration: for example, the Chat Completions route is `https://inference.example.com/v1/chat/completions`, while provider API-root configuration uses `https://inference.example.com/v1`. Exact model, token limits, capabilities and cost remain operator-confirmed values. VS Code secret placeholders and model-picker selections are not inherited by the isolated runner.
+
+**Implementation gap:** the current runner's configured/resolved route checks, fixed provider ID, unauthenticated model probe and loopback-only Seatbelt policy must be extended coherently under the approved endpoint design. Keep the key outside model prompts and candidate execution, preserve the existing deny-default boundary and prove only approved upstream access. A secret-holding connection broker is an option if the harness cannot keep credentials from its tools; it must retain the real upstream identity and cannot disguise remote/per-token routing as an MLX endpoint. Do not enable all network access or copy a gateway key into repository settings to get a connection working.
+
+No live gateway request, model capability, backend location, billing policy or retention behavior has been verified by this documentation change. Historical proofs below apply to their recorded environments only.
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 

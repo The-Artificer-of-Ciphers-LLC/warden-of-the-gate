@@ -26,10 +26,10 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0001](docs/adr/0001-builtin-triage-task.md) | Triage is a factory built-in | Draft |
 | [ADR 0002](docs/adr/0002-stale-clocks.md) | Response and delivery clocks | Draft |
 | [ADR 0003](docs/adr/0003-contributor-facing-voice.md) | Attributable GitHub App voice | Draft |
-| [ADR 0004](docs/adr/0004-local-first-open-harness-runtime.md) | Local, manual open-harness runtime | Draft |
+| [ADR 0004](docs/adr/0004-local-first-open-harness-runtime.md) | Manual open-harness runtime with approved inference endpoints | Draft |
 | [ADR 0005](docs/adr/0005-releasable-and-configurable-per-repo.md) | Scoped package and per-repository configuration | Draft |
 | [ADR 0006](docs/adr/0006-agentrunner-adapter-seam.md) | Harness adapter and independent validation | Draft |
-| [ADR 0007](docs/adr/0007-local-first-model-pool.md) | Local-only MVP, no remote fallback | Draft |
+| [ADR 0007](docs/adr/0007-local-first-model-pool.md) | mlx-serve and an explicit LiteLLM gateway option, no silent fallback | Draft |
 | [ADR 0008](docs/adr/0008-tiered-autonomy-and-merge-gates.md) | Risk, evidence and merge authority | Draft |
 | [ADR 0009](docs/adr/0009-factory-product-boundary.md) | Product workflows versus isolated verification | Draft |
 | [ADR 0010](docs/adr/0010-yaml-business-rules.md) | Declarative standing orders | Draft |
@@ -67,6 +67,9 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 - [Maddalone software factories talk](docs/research/TALK-MADDALONE-SOFTWARE-FACTORIES.md): Joe Maddalone and Rob West on why the factory metaphor misleads; mostly confirms Warden's design, disagrees on duplication, and is the basis for the Triage spike, proposed [ADR 0025](docs/adr/0025-several-candidates-chosen-by-evidence.md) (several candidates chosen by evidence) and the auto-merge rate as a non-target.
 - [Harness adapters article (Hugging Face)](docs/research/HARNESS-ADAPTERS-AT-SCALE.md): per-harness RL adapters and how the authors checked their benchmark; basis for [ADR 0027](docs/adr/0027-replay-cases-are-validated.md) (replay cases checked before they count), an amendment to [ADR 0022](docs/adr/0022-new-model-starts-paused.md) (a qualification covers the harness and settings) and a cost rule in [ADR 0018](docs/adr/0018-measured-not-estimated.md).
 - [Coyle ontologies-as-guardrails talk](docs/research/TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS.md): rules checked outside the model, every hand-off a contract, each rule written once; maps the 2026-11-28 replay misses to what guardrails can and cannot fix, and is the basis for proposed [ADR 0028](docs/adr/0028-output-rules-written-once-and-checked.md).
+- [Coyle AI Engineer upload, caption analysis](docs/research/TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS-AIE-VIDEO.md): complete available English captions read, with primary-source checks on hook timing, graph inference and provenance; proposed tool-boundary and relationship-provenance amendments to ADRs 0028 and 0029, without adding an ontology runtime.
+- [Open Knowledge Format backend evaluation](docs/research/OKF-BACKEND-EVALUATION.md): keep the MVP's existing state and recovery stores; OKF is a possible read-only decision-knowledge export, not a database or authority protocol, and needs a real consumer and measured benefit before adoption.
+- [LiteLLM inference-provider option](docs/research/LITELLM-INFERENCE-PROVIDER.md): OpenAI-compatible gateway alongside mlx-serve, VS Code versus standalone OpenCode setup, URL/auth mapping, current Warden integration blockers and required capability/containment checks; no live support claimed.
 - [Replay agreement causes](docs/research/REPLAY-AGREEMENT-CAUSES-2026-11-28.md): why Qwen 2bpw and Inkling bf16 score almost the same on replay; scoring artefacts, diff-only context, line counting, sampling settings, whole-result rejection and triage inputs, ranked fixes, and a sourced code-graph comparison (codegraph, gsd-atlas, SCIP and others) behind proposed [ADR 0029](docs/adr/0029-graph-lookup-for-triage-review-implement.md).
 
 The owner confirmed the shared MVP product understanding on November 17, 2026; the PRD review is complete and ready for implementation planning. Its final section names the remaining technical choices and capability proofs. No implementation, local-model benchmark or live activation is claimed by this documentation.

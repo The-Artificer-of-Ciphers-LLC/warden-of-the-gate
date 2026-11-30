@@ -66,7 +66,21 @@ Not taken forward: SCIP (exact, but we would write the whole query layer, and it
 - Implement's SDK check depends on gsd-atlas's SDK pack (option C) or an equivalent. Until it exists, Implement uses the code graph only.
 - Nothing here sends code off the machine. Option A's telemetry must be off by configuration Warden sets, not by trust.
 
+## Proposed amendment (2026-11-30): relationship provenance is context, not authority
+
+Research: [Coyle's AI Engineer upload](../research/TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS-AIE-VIDEO.md), especially 20:00–24:04 and 25:45; [PROV-O's entity/activity/agent and derivation model](https://www.w3.org/TR/prov-o/#description-starting-point-terms). This amendment is proposed, not an owner ruling or a selection among options A–C.
+
+- A material relationship returned by lookup names the source path/location and repository revision, its producing tool/version, and whether it is compiler-resolved, directly extracted, heuristic or model-proposed. For a derived relationship, preserve references to the source relationships and the derivation rule/version. Answers expose references to these records so callers can inspect how a conclusion was obtained.
+- Source validity and inference quality stay separate. A real path at the right commit does not prove a heuristic call edge correct; missing or stale lineage is reported, not silently upgraded to precise evidence.
+- Graph facts do not authorize actions or certify checks. Approval still comes from an authorized actor's current accepted decision, and verification from the trusted executor. Graph identity inference cannot equate distinct GitHub numeric actor IDs or turn a claimant into a maintainer.
+- PROV-O supplies a conceptual checklist, not a required wire format. Keep the existing typed lookup records and checks. No RDF/OWL/SHACL runtime or hosted OntoExplorer integration is needed.
+
+Why the distinction matters: [RDFS domain/range](https://www.w3.org/TR/rdf-schema/#ch_domain) support class inference rather than rejecting an unauthorized input. [OWL does not assume different names denote different individuals](https://www.w3.org/TR/owl2-primer/#Equality_and_Inequality_of_Individuals). Neither behavior is an authorization rule for Warden.
+
+Acceptance evidence: resolve returned material relationships at their stated commits; trace a derived relationship to its premises and rule/version; identify heuristic or stale results; and show that a graph-asserted approval or actor equivalence cannot satisfy the writer's checks. Measure the extra record size and lookup/replay time under the existing comparison; the amendment does not choose a provider or change its adoption bar.
+
 ## Open questions for the owner
 
 1. Which codegraph you use: `colbymchenry/codegraph`, or another project of that name.
 2. Whether gsd-atlas has work beyond its public repo (you mentioned "the opengsd database") that changes option C's state.
+3. Whether to adopt the proposed relationship-provenance and inference/authority separation amendment above.

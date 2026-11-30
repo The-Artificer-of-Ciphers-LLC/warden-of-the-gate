@@ -30,7 +30,7 @@ export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
 /** OpenCode's built-in local providers, which discover models on their own default ports. Denied by policy so the configured model is the only one registered. */
 export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
 
-export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling }
+export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string } }
 
 export function classifyBaseURL(raw: string): { local: boolean; host: string; port?: number; reason?: string } {
   let u: URL; try { u = new URL(raw); } catch { return { local: false, host: raw, reason: 'unparseable URL' }; }
@@ -96,7 +96,7 @@ interface Server { base: string; child: ChildProcess; stateDir: string; pid: num
 type ApiReply = { status: number; body: any };
 /** Judges one reading of GET /api/provider and GET /api/model/default (same shape in OpenCode 2.2.7 and 2.4.x: `{ data }`). `loading` is true only while
  *  OpenCode answers 200 with no default model yet and no non-local provider; nothing is wrong yet and the caller asks again. */
-export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: string): { loading: boolean; resolvedModel?: string; reasons: string[] } {
+export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: string, expectedProvider = LOCAL_PROVIDER_ID, expectedBaseURL?: string): { loading: boolean; resolvedModel?: string; reasons: string[] } {
   const reasons: string[] = []; const providers = (Array.isArray(prov.body?.data) ? prov.body.data : []) as any[];
   for (const p of providers.filter((x) => x.activation === 'enabled')) {
     const c = classifyBaseURL(String(p.settings?.baseURL ?? '')); if (!c.local) reasons.push(`enabled provider "${p.id}" is non-local (${c.reason})`);
@@ -107,8 +107,9 @@ export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: strin
   }
   const d = def.body.data; const resolvedModel = String(d.modelID ?? d.id); const c = classifyBaseURL(String(d.settings?.baseURL ?? ''));
   if (!c.local) reasons.push(`resolved model ${d.providerID}/${resolvedModel} routes to a non-local endpoint: ${c.reason}`);
+  if (expectedBaseURL && String(d.settings?.baseURL ?? '').replace(/\/$/, '') !== expectedBaseURL.replace(/\/$/, '')) reasons.push('resolved model endpoint does not match the selected endpoint');
   if (resolvedModel !== expectedModel) reasons.push(`resolved model ${resolvedModel} != expected ${expectedModel} (silent substitution)`);
-  if (d.providerID !== undefined && d.providerID !== LOCAL_PROVIDER_ID) reasons.push(`resolved model comes from provider "${d.providerID}", not Warden's "${LOCAL_PROVIDER_ID}" (silent substitution)`);
+  if (d.providerID !== expectedProvider) reasons.push(`resolved model comes from provider "${d.providerID}", not Warden's "${expectedProvider}" (silent substitution)`);
   return { loading: false, resolvedModel, reasons };
 }
 
@@ -116,10 +117,10 @@ export class OpenCodeRunner implements AgentRunner {
   readonly name = 'opencode'; readonly pinnedVersion: string;
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
-  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars'>> & { minVersion: string; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number };
+  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string } };
   constructor(o: OpenCodeOptions) {
     this.o = { bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
-      outputLimit: o.outputLimit ?? 32768, /* a reasoning model spends output tokens thinking: a 4096 cap truncates the JSON answer */ windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}) };
+      ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
   }
   /** The context window is never guessed and never read from server-specific fields: the OpenAI spec's `/v1/models` carries no window, so it is a required,
@@ -129,15 +130,18 @@ export class OpenCodeRunner implements AgentRunner {
     const { contextLimit: c, outputLimit: out } = this.o;
     if (c === 0) return 'context window not confirmed: pass --context-limit with the window the model is loaded with on the server (Warden no longer guesses one)';
     if (!Number.isInteger(c) || c < 4096) return `context window ${String(c)} is not a whole number of at least 4096 tokens`;
-    if (!Number.isInteger(out) || out < 1) return `output limit ${String(out)} is not a positive whole number`;
-    if (out >= c) return `output limit ${out} must be smaller than the context window ${c}`;
+    if (out !== undefined && (!Number.isInteger(out) || out < 1)) return `output limit ${String(out)} is not a positive whole number`;
+    if (out !== undefined && out >= c) return `output limit ${out} must be smaller than the context window ${c}`;
     return undefined;
   }
 
   private config(): Record<string, unknown> {
-    return { model: `${LOCAL_PROVIDER_ID}/${this.o.modelId}`,
-      providers: { [LOCAL_PROVIDER_ID]: { name: LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
-        models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, output: this.o.outputLimit }, ...(samplingBody(this.o.sampling) ? { body: samplingBody(this.o.sampling) } : {}) } } } },
+    const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
+    // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
+    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling) };
+    return { model: `${provider}/${this.o.modelId}`,
+      providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
+        models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
       ...(this.o.autoCompact === false ? { compaction: { auto: false } } : {}),
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
   }
@@ -176,7 +180,7 @@ export class OpenCodeRunner implements AgentRunner {
     const t0 = Date.now();
     for (;;) {
       const prov = await s.api('GET', '/api/provider', undefined, signal); const def = await s.api('GET', '/api/model/default', undefined, signal);
-      const j = judgeRouting(prov, def, this.o.modelId);
+      const j = judgeRouting(prov, def, this.o.modelId, this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID, this.o.baseURL);
       if (!j.loading) return { ok: j.reasons.length === 0, resolvedModel: j.resolvedModel, reasons: j.reasons };
       if (Date.now() - t0 >= this.o.startupMs || signal?.aborted) return { ok: false, reasons: [...j.reasons, `OpenCode had not loaded its providers after ${Math.round((Date.now() - t0) / 1000)}s`] };
       await new Promise((r) => setTimeout(r, 250));
@@ -194,7 +198,7 @@ export class OpenCodeRunner implements AgentRunner {
     const c = classifyBaseURL(this.o.baseURL);
     if (!c.local) failures.push(`provider endpoint is not loopback: ${c.reason}`);
     else {
-      rep.tier = 'local-unverified'; try { rep.endpoint = new URL(this.o.baseURL).host; } catch { /* unparsable: recorded as unknown */ }   // loopback, but the server's own egress is not enforced
+      rep.tier = this.o.replayBroker ? 'unknown' : 'local-unverified'; try { rep.endpoint = new URL(this.o.replayBroker?.endpoint ?? this.o.baseURL).host; } catch { /* unparsable: recorded as unknown */ }   // loopback, but the server's own egress is not enforced
       try {
         const r = await fetch(this.o.baseURL.replace(/\/$/, '') + '/models', { signal: AbortSignal.timeout(3000) }); const j: any = await r.json().catch(() => ({}));
         if (r.status !== 200 || !(Array.isArray(j.data) && j.data.some((m: any) => m.id === this.o.modelId))) failures.push(`local endpoint unhealthy or model "${this.o.modelId}" not served (status ${r.status})`);
@@ -228,7 +232,7 @@ export class OpenCodeRunner implements AgentRunner {
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
       s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? []);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
-      const ses = await s.api('POST', '/api/session', { title: 'warden-review', model: { id: this.o.modelId, providerID: LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
+      const ses = await s.api('POST', '/api/session', { title: 'warden-review', model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };
       const sid = ses.body.data.id as string;
       const p = await s.api('POST', `/api/session/${sid}/prompt`, { text: built.text }); if (p.status !== 200) return { outcome: 'failed', reason: `prompt ${p.status}`, usage: usage() };

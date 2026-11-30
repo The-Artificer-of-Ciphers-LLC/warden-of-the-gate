@@ -61,7 +61,7 @@ test('the context window is never guessed: preflight refuses without a confirmed
   assert.match(String(bad({ contextLimit: 2048 })), /not a whole number of at least 4096/);
   assert.match(String(bad({ contextLimit: 32768, outputLimit: 32768 })), /must be smaller than the context window/);
   assert.match(String(bad({ contextLimit: 65536, outputLimit: 0 })), /output limit 0 is not a positive whole number/);
-  assert.equal(bad({ contextLimit: 65536 }), undefined, 'a configured window with the default 32768 output limit is confirmed');
+  assert.equal(bad({ contextLimit: 65536 }), undefined, 'a configured window needs no output cap');
   const ok = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536 }).preflight();
   assert.ok(!ok.failures.some((f) => /context window|output limit/.test(f)), 'a confirmed window raises no window failure');
 });
@@ -78,6 +78,16 @@ test('a session without a confirmed window is refused before any model server is
     assert.equal(res.outcome, 'failed'); assert.match(String(res.reason), /context window not confirmed/);
     assert.equal(hits, 0, 'server-specific window fields are not read: the window is configuration, not discovery');
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('an unset output limit does not impose an output token cap', () => {
+  const config = (o: { outputLimit?: number }) => (new OpenCodeRunner({ modelId: 'm', contextLimit: 65536, ...o }) as unknown as { config(): any }).config().providers['mlx-serve'].models.m;
+  const unlimited = config({});
+  assert.equal(unlimited.limit.output, undefined);
+  assert.equal(unlimited.body.max_completion_tokens, null);
+  const limited = config({ outputLimit: 16384 });
+  assert.equal(limited.limit.output, 16384);
+  assert.equal(limited.body?.max_completion_tokens, undefined);
 });
 
 // Replies as OpenCode 2.4.1 gave them on the owner's Mac (2026-11-28 probe), cut to the fields Warden reads. 2.2.7 answers in the same `{ data }` shape.
@@ -105,6 +115,17 @@ test('judgeRouting still fails closed at once on non-local routing, a substitute
   assert.equal(judgeRouting({ status: 500, body: 'boom' }, { status: 500, body: 'boom' }, MODEL).loading, false, 'an error reply is a failure, not a wait');
 });
 
+test('broker routing requires the selected provider, exact loopback endpoint and model', () => {
+  const broker = 'replay-broker'; const url = 'http://127.0.0.1:17777/v1';
+  const check = (d: unknown) => judgeRouting(ok200([provider(broker, url)]), ok200(d), MODEL, broker, url).reasons;
+  assert.deepEqual(check(model(MODEL, broker, url)), []);
+  assert.match(check(model(MODEL, broker, 'http://127.0.0.1:17778/v1')).join(';'), /endpoint does not match/);
+  assert.match(check(model(MODEL, LOCAL_PROVIDER_ID, url)).join(';'), /silent substitution/);
+  assert.match(check(model('different-model', broker, url)).join(';'), /silent substitution/);
+  const missing = { ...model(MODEL, broker, url), providerID: undefined };
+  assert.match(check(missing).join(';'), /silent substitution/);
+});
+
 test('resolve asks again while OpenCode is still loading, and refuses when it never loads within startupMs', async () => {
   type Reply = { status: number; body: unknown };
   const stub = (replies: (n: number) => [Reply, Reply]) => { let n = 0; let pending: Reply | undefined;
@@ -129,8 +150,8 @@ test('the generated OpenCode config registers only Warden\'s mlx-serve provider 
   assert.deepEqual(cfg.providers['mlx-serve'].settings, { baseURL: LOCAL });
   const denied = cfg.policies.filter((x: any) => x.action === 'provider.use' && x.effect === 'deny').map((x: any) => x.resource);
   assert.deepEqual(denied, ['opencode', ...BUILTIN_LOCAL_PROVIDERS]); assert.deepEqual([...BUILTIN_LOCAL_PROVIDERS], ['lmstudio', 'ollama']);
-  assert.equal(cfg.providers['mlx-serve'].models[MODEL].body, undefined, 'no sampling configured: nothing is added to the request');
+  assert.deepEqual(cfg.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null }, 'unset output limit overrides the harness default');
   const sampled = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, sampling: { temperature: 1, topP: 0.95, topK: 20, minP: 0 } }) as unknown as { config(): any }).config();
-  assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
+  assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null, temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
   assert.equal(samplingBody({}), undefined); assert.equal(samplingBody(undefined), undefined);
 });

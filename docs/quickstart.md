@@ -4,6 +4,10 @@ Warden is one instance per repository. Deterministic housekeeping runs through o
 
 Legend: **[verified]** means exercised in this repository by an automated test or recorded evidence; **[owner]** means a GitHub or machine action only the repository owner can take; **[not verified]** means documented from the design but not exercised end to end here.
 
+**Inference-provider scope:** this quickstart describes the loopback/MLX-capable executable. Replay also has an experimental, explicitly selected `broker` backend for a separately operated, trusted loopback broker; it cannot qualify an endpoint or activate live work. It does not configure or authenticate a gateway by itself. Full [LiteLLM gateway integration](research/LITELLM-INFERENCE-PROVIDER.md), including approved-endpoint policy and qualification, remains planned.
+
+For replay with repository access on both reviews and triage, pass `--lookup-clone DIR --require-repo-context` and provide each review's head and each issue's historical base in the set. Missing revisions or failed snapshots cannot silently fall back to patch-only execution. These runs differ from patch-only baselines.
+
 ## 0. What you need
 
 | Need | Detail |
@@ -11,7 +15,7 @@ Legend: **[verified]** means exercised in this repository by an automated test o
 | Node | `>= 26` **[verified]** (`engines`; the example workflows and `warden setup` enforce it) |
 | Mac for model work | macOS with Seatbelt (`sandbox-exec`); tested on macOS 27 only. Model-backed tasks refuse to start without a verified boundary **[verified]** |
 | OpenCode | any 2.x release from `2.2.7` up (`>=2.2.7 <3.0.0`, ADR 0004); 1.x and 3.x are refused, and each run records the version it used. The P0 proofs ran on 2.2.7 only **[verified for 2.2.7]** |
-| Local model | served on loopback by a local OpenAI-compatible server, mlx-serve (default `http://127.0.0.1:11234/v1`; `--model-url` overrides). `--context-limit N` is required with `--runner opencode`: give the context window the model is loaded with on the server; Warden refuses the run rather than guess one (`--output-limit N`, default 32768, must be smaller); a non-loopback provider, or a resolved model that is not a configured local one, is refused. There is no hosted fallback **[verified]** |
+| Local model | served on loopback by a local OpenAI-compatible server, mlx-serve (default `http://127.0.0.1:11234/v1`; `--model-url` overrides). `--context-limit N` is required with `--runner opencode`: give the context window the model is loaded with on the server. `--output-limit N` is optional and, when set, must be smaller than the context window; without it Warden sends no finite output cap. The server may apply its own limits. A non-loopback provider, or a resolved model that is not a configured local one, is refused. There is no hosted fallback **[verified]** |
 | GitHub | a repository you own; a GitHub App with `issues: write`, `metadata: read` and `actions: read` installed only on it **[owner]** |
 
 ## 1. Install the candidate (unpublished)

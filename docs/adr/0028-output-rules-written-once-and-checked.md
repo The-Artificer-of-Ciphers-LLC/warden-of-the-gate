@@ -81,9 +81,24 @@ The owner approved audit changes 1 to 9 (thread "Find why two models score the s
 
 Owner ruling (@trek-e): "i want it removed, i want every limit removed that isn't measured we can't measure if we limit it already". The tables keep their rules but no length or count limit: the review and triage schemas carry no `maxItems` or `maxLength`, and the prompts state no number. `finding-count` and `finding-text` are gone; a new rule `finding-order` asks for every finding, most severe first, so the posted-findings cap shows the most severe. The only limit left in `REVIEW_LIMITS` is `posted` (the configurable cap PRD §5 Review requires; its default of 10 is unmeasured and stays the owner's to set, and it does not change what replay scores). `TRIAGE_LIMITS` is gone. Replay now reports findings per accepted review and the longest finding text, so any limit put back comes from those numbers.
 
+## Proposed amendment (2026-11-30): guard the call before it runs, then validate its result
+
+Research: [Coyle's AI Engineer upload](../research/TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS-AIE-VIDEO.md), especially 9:09–13:02; [official hook semantics](https://code.claude.com/docs/en/hooks). This amendment is proposed, not an owner ruling or an implementation claim.
+
+The rule table validates task outputs. It does not by itself prevent an unsafe tool call made earlier in the session. Use the existing adapter, containment and writer boundaries for that enforcement:
+
+- Check required tool/resource preconditions before execution. A denied call never reaches the tool implementation. If a required guard errors or is unavailable, block that operation with a recorded reason; an after-the-fact log is not equivalent enforcement.
+- Validate the returned structure and applicable semantic constraints before accepting it as evidence or handing it to downstream work as a successful result. Report invalid data explicitly; validation failure does not authorize inventing missing evidence or broadening the existing one-round structural-repair policy.
+- A post-call check cannot prevent or roll back an already-applied effect. When an external outcome is uncertain, preserve it for the serialized writer's reconciliation path (ADR 0012), not an automatic repeat of the call.
+- Harness-specific hooks are one possible interception mechanism, not the policy authority. Capability tests must prove the supported OpenCode adapter's behavior; Claude Code's documented hooks do not establish OpenCode compatibility. Keep OS containment, protected verification and writer revalidation in place.
+
+Acceptance evidence: a controlled tool spy observes zero invocations for an otherwise valid forbidden call and for a required guard failure; invalid returned data cannot become accepted evidence or an unmarked successful downstream result; an uncertain effect takes the reconciliation path. No new hook framework, ontology stack, rule-language copy or unmeasured resource limit is proposed.
+
 ## Owner decision
 
 Pending. Merging the PR is the owner's yes to proposals 1, 2 and 3 as written.
+
+The 2026-11-30 tool-boundary amendment is a separate proposal awaiting owner review.
 
 ## Related
 

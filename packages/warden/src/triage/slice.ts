@@ -7,7 +7,7 @@ import type { Comment, IssueState, Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
 import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
-import { classifyPreflight } from '../review/slice.ts';
+import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import type { ReviewConfig } from '../review/slice.ts';
 import { INTENT_MARK, LEDGER_MARK, RECEIPT_MARK } from '../writer/protocol.ts';
 import { iso } from '../util.ts';
@@ -22,7 +22,7 @@ import type { TriageOutput } from './schema.ts';
 export interface TriageMarker { revision: string; output: TriageOutput; acceptedAt: string; policyDigest?: string; /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). */ provenance?: Provenance }
 export interface TriageRecord { v: 1; item: number; attempts: { used: number }; marker: TriageMarker | null; card: { text: string; posted: false; revision: string } | null; log: Array<{ at: string; event: string; detail?: string }> }
 export interface TriageKV { read(item: number): TriageRecord | null; write(item: number, r: TriageRecord): void }
-export interface TriageOpts { store: Store; item: number; runner: AgentRunner; kv: TriageKV; cfg: ReviewConfig; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string }
+export interface TriageOpts { store: Store; item: number; runner: AgentRunner; kv: TriageKV; cfg: ReviewConfig; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; context?: (dest: string) => void | Promise<void> }
 export type TriageKind = 'reused' | 'accepted' | 'rejected' | 'interrupted' | 'blocked';
 export interface TriageOutcome { kind: TriageKind; notice: string; reason?: string; attempts: { used: number; max: number }; marker: TriageMarker | null; card: TriageRecord['card']; invalidated?: string }
 
@@ -63,8 +63,12 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   rec.attempts.used++; note('scan-started', `attempt ${rec.attempts.used}/${max} revision ${revision}`);
   const fail = (notice: string, reason: string): TriageOutcome => { const left = max - rec.attempts.used; note('rejected', reason); return out('rejected', `${notice} ${left > 0 ? `Attempt kept on the record; ${left} left.` : 'That was the last attempt: the item now waits for a maintainer, and a restart will not reset it.'}`, { reason }); };
   const packetDir = join(o.cfg.packetRoot, `triage-${o.item}-${revision}-a${rec.attempts.used}`); mkdirSync(packetDir, { recursive: true });
-  writeFileSync(join(packetDir, 'prompt.txt'), buildTriagePrompt(it, comments));
-  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: [] }, resultSchema: triageResultSchema, budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock });
+  if (o.context) {
+    try { await o.context(join(packetDir, 'repo')); }
+    catch (e) { return fail(`Repository context could not be prepared: ${String((e as Error).message)}.`, 'context-unavailable'); }
+  }
+  writeFileSync(join(packetDir, 'prompt.txt'), [buildTriagePrompt(it, comments), ...(o.context ? ['A read-only snapshot of the repository at the time of this issue is under ./repo. Use its read, list, glob and grep tools as needed to investigate the report.'] : [])].join('\n'));
+  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: o.context ? REVIEW_REPO_TOOLS : [] }, repoContext: !!o.context, resultSchema: triageResultSchema, budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running triage was cancelled and checkpointed: its attempt stays counted and the accepted triage (if any) is unchanged.', { reason: res.reason }); }
     return fail(`The triage did not complete: ${res.reason}.`, res.reason);

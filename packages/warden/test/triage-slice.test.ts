@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
@@ -34,6 +34,17 @@ test('triage: an accepted result is a local draft card; nothing is posted, label
   const o = await r.scan(new Runner(GOOD, () => done(BUG)));
   assert.equal(o.kind, 'accepted'); assert.equal(o.card?.posted, false); assert.match(o.card!.text, /needs trusted reproduction before it is confirmed/);
   assert.equal(r.snap(), before); const m = r.rec()!.marker!.output; assert.deepEqual([m.kind, m.severity, m.risk, m.quickWin], ['bug', 'major', 'low', true]);
+});
+
+test('triage uses a supplied repository snapshot with read-only tools, and refuses if it cannot be prepared', async (t) => {
+  const r = rig(); t.after(r.cleanup); let seen: SessionRequest | undefined;
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = req; assert.equal(readFileSync(join(req.packetDir, 'repo', 'example.txt'), 'utf8'), 'context'); return done(BUG); } };
+  const result = await r.scan(runner, { context: (dest) => { mkdirSync(dest, { recursive: true }); writeFileSync(join(dest, 'example.txt'), 'context'); } });
+  assert.equal(result.kind, 'accepted'); assert.equal(seen?.repoContext, true); assert.deepEqual(seen?.tools.allow, ['read', 'list', 'glob', 'grep']);
+  const bad = rig(); t.after(bad.cleanup); let calls = 0;
+  const unused: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run() { calls++; return done(BUG); } };
+  const failed = await bad.scan(unused, { context: () => { throw new Error('snapshot unavailable'); } });
+  assert.equal(failed.reason, 'context-unavailable'); assert.equal(calls, 0);
 });
 
 test('triage: incomplete or forbidden results are rejected whole; wontfix and model-side confirmation are not representable', async (t) => {

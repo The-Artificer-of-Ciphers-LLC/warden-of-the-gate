@@ -12,6 +12,8 @@
 
 > **Status: PROPOSED.** Nothing here changes code. The proposals are in [ADR 0028](../adr/0028-output-rules-written-once-and-checked.md) and in the **[O]** passages of the PRD, for the owner to accept by merging or to change.
 
+**Follow-up (2026-11-30):** the separate AI Engineer upload, [Ontologies as Guardrails for Agents](https://www.youtube.com/watch?v=438fSpJ-FjE), has now been analysed from its complete available English captions. The [follow-up note](TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS-AIE-VIDEO.md) verifies hook timing, distinguishes RDF inference from validation/authorization, and proposes focused amendments to ADRs 0028 and 0029. It does not adopt an ontology runtime or replace the earlier owner rulings.
+
 ---
 
 ## Why this talk matters to Warden now
