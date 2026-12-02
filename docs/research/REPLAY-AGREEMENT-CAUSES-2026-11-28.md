@@ -1,5 +1,13 @@
 # Why two different models score almost the same on replay, and what to change
 
+**Current follow-up (2026-12-01):** [Evidence-led debugging and dependency-aware
+handoffs](AGENT-HARNESS-EVALUATION.md) records the later repository-enabled runs,
+tool-contract trace and proposed controlled experiments. The recommendations
+below describe the earlier snapshot, not current rerun instructions: no
+unmeasured finding/effort cap is reinstated. Similar scores do not alone prove a
+shared-input bottleneck, and the later broker alias did not establish identical
+underlying models across trials.
+
 **Status:** Research, 2026-11-28. Read against `main` at `30229c8`; the file and line references below are to that commit. Fixes 2, 3 and 4 are built in the same pull request as this note (see "Built" under each cause); the gate itself is unchanged.
 **Question (Tom, 2026-11-28):** switching from Qwen3.8 Flash 2bpw to Inkling 2 Mini bf16 slowed replay from about 32 minutes to about 2 hours and did not improve it. What should change instead? His view: "Pretty sure model isn't the problem here. Prompting and guardrails is." And on context: "you can't look at a block and figure out what it's doing. we need a high speed graph lookup."
 

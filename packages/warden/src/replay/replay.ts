@@ -8,6 +8,7 @@ import { runReview } from '../review/slice.ts';
 import type { ReviewRecord } from '../review/slice.ts';
 import { runTriage } from '../triage/slice.ts';
 import type { TriageRecord } from '../triage/slice.ts';
+import type { TriageOutput } from '../triage/schema.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
 import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
@@ -18,8 +19,10 @@ import type { ContextSummary } from '../review/context.ts';
  *  configured local model in a SIMULATED repository (nothing touches GitHub). The result is a measured report and a qualification VERDICT only: this module can
  *  never turn anything on, a synthetic set can never qualify, and activation is a separate, explicit owner step that does not exist here. */
 export interface PullFileCase { path: string; status: string; patch: string }
+export interface FindingLocation { path: string; lineMin: number; lineMax: number }
+export interface ExpectedDefect extends FindingLocation { /** Curator-approved alternative citations for this SAME defect, such as a broken caller. */ alsoAt?: FindingLocation[] }
 /** `head`/`base`: the pull request's commits. `base` serves the optional read-only repository snapshot (`contextFor`); `head` serves the context pack (`lookupClone`). */
-export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: Array<{ path: string; lineMin: number; lineMax: number }> }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: Array<{ path: string; lineMin: number; lineMax: number }> } }
+export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[] } }
 export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[] } }
 export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolean; cases: Array<ReviewCase | TriageCase> }
 /** PRD section 11 (owner ruling 2026-11-27): 90% maintainer agreement separately on blocking findings and on triage outcomes, each with its denominator; at least 10 blocking findings assessed; every curated critical case detected. */
@@ -28,7 +31,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = { minPrs: 20, minIssues: 20, minBl
 
 export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; /** Changed files the reviewer got whole at the head, and as a patch only. */ files?: { whole: number; patch: number }; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number;
   /** Attempts the case used (live and replay get the same number, audit 2026-11-29 item 7), and each session's measured use, for setting per-task budgets (PRD budgets [R]). */
-  attempts?: number; sessions?: SessionUse[];
+  attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
   dropped?: number; offDiff?: number }
 /** One model session as it ran: turns, tool calls and wall time, and the budget it hit if any (its numbers then sit at that budget and understate the need). */
@@ -58,7 +61,13 @@ export function validateSet(s: unknown): string | null {
   const x = s as ReplaySet; if (!x || typeof x !== 'object' || !Array.isArray(x.cases) || typeof x.name !== 'string' || !x.name) return 'a replay set needs a name and a cases array';
   const ids = new Set<string>();
   for (const c of x.cases) { if (!c?.id || ids.has(c.id)) return `case id missing or duplicated: ${c?.id}`; ids.add(c.id);
-    if (c.kind === 'review') { if (!c.files?.length || !c.expect) return `review case ${c.id} needs files and an expectation`; if ('mustFind' in c.expect && !c.expect.mustFind.length) return `review case ${c.id}: mustFind is empty (use {clean:true})`; }
+    if (c.kind === 'review') {
+      if (!c.files?.length || !c.expect) return `review case ${c.id} needs files and an expectation`;
+      if ('mustFind' in c.expect) {
+        if (!c.expect.mustFind.length) return `review case ${c.id}: mustFind is empty (use {clean:true})`;
+        for (const defect of c.expect.mustFind) if (defect.alsoAt !== undefined && (!Array.isArray(defect.alsoAt) || !defect.alsoAt.length || defect.alsoAt.some((at) => !at || typeof at.path !== 'string' || !at.path || !Number.isInteger(at.lineMin) || at.lineMin < 1 || !Number.isInteger(at.lineMax) || at.lineMax < at.lineMin))) return `review case ${c.id}: alsoAt needs non-empty, valid citation ranges`;
+      }
+    }
     else if (c.kind === 'triage') { if (!present(c.expect?.kind) || !present(c.expect?.outcome)) return `triage case ${c.id} needs expect.kind and expect.outcome`; } else return `unknown case kind in ${(c as { id: string }).id}`; }
   return null;
 }
@@ -67,9 +76,10 @@ export function validateSet(s: unknown): string | null {
  *  repository at that head under ./repo (owner ruling 2026-11-28); without it, the reviewer gets the patches only, labeled so. `contextPack`: also add the ADR 0013 context pack
  *  (off by default since PR 187: it lowered agreement). */
 /** `budgets`: the shared session budgets; `taskBudgets`: a task's own, where set (PRD budgets [R]). `maxAttempts`: attempts per case, the live number by default. */
-export interface ReplayOpts { lookupClone?: string; requireRepoContext?: boolean; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
+export interface ReplayOpts { lookupClone?: string; requireRepoContext?: boolean; fileInput?: 'inline' | 'reference'; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
 export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayReport> {
   const bad = validateSet(set); if (bad) throw new Error(bad);
+  if (o.fileInput === 'reference' && (!o.lookupClone || !o.requireRepoContext)) throw new Error('reference input requires a lookup clone and required repository context');
   if (o.requireRepoContext) {
     if (!o.lookupClone) throw new Error('requiring repository context needs a local lookup clone');
     for (const c of set.cases) {
@@ -88,7 +98,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
       const t0 = Date.now(); uses = [];
       if (await o.stopped?.() || o.signal?.aborted) { results.push({ id: c.id, kind: c.kind, outcome: 'not-run: stopped' }); continue; }
       const world = new FakeWorld(); world.clock = Date.parse('2026-01-01T00:00:00Z'); const store = world.view('operator');
-      const cfg = { maxAttempts: max, budgets: o.taskBudgets?.[c.kind] ?? o.budgets, localModels: o.localModels, expectedModel: o.localModels[0], packetRoot: join(dir, c.id) };   // one packet root PER CASE: every simulated case is item 1 at the same fake head, so a shared root would let a case read the previous case's repo snapshot and patches
+      const cfg = { maxAttempts: max, budgets: o.taskBudgets?.[c.kind] ?? o.budgets, localModels: o.localModels, expectedModel: o.localModels[0], packetRoot: join(dir, c.id), fileInput: o.fileInput };   // one packet root PER CASE: every simulated case is item 1 at the same fake head, so a shared root would let a case read the previous case's repo snapshot and patches
       if (c.kind === 'review') {
         const n = world.addIssue({ isPr: true, title: c.title, author: 'contributor' }); world.issues.get(n)!.pull = { head: c.head ?? 'a'.repeat(40), base: c.base ?? 'b'.repeat(40), ci: 'passing', files: c.files.map((f) => ({ ...f })) };
         const rcfg = o.lookupClone ? { ...cfg, fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfg, maxPromptChars: o.maxPromptChars };
@@ -99,9 +109,9 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const offDiff = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f) && f.inline === false).length;
         /* the deterministic test-diff scan measures the diff, not the model */ const findings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f)); const must = 'mustFind' in c.expect ? c.expect.mustFind : [];
         // A finding matches a known defect by SAME FILE and SAME CHANGED HUNK (owner ruling 2026-11-27), or by the curated lines themselves.
-        const hit = (m: { path: string; lineMin: number; lineMax: number }, f: { path: string; line: number }) => f.path === m.path && ((f.line >= m.lineMin && f.line <= m.lineMax) || sameHunk(c.files.find((x) => x.path === m.path)?.patch, m.lineMin, f.line));
+        const hit = (m: ExpectedDefect, f: { path: string; line: number }) => [m, ...(m.alsoAt ?? [])].some((at) => f.path === at.path && ((f.line >= at.lineMin && f.line <= at.lineMax) || sameHunk(c.files.find((x) => x.path === at.path)?.patch, at.lineMin, f.line)));
         const hits = must.filter((m) => findings.some((f) => hit(m, f))).length;
-        const inR = (rs: Array<{ path: string; lineMin: number; lineMax: number }>, f: { path: string; line: number }) => rs.some((m) => hit(m, f)); const vr = c.expect.verifiedReal ?? [];
+        const inR = (rs: ExpectedDefect[], f: { path: string; line: number }) => rs.some((m) => hit(m, f)); const vr = c.expect.verifiedReal ?? [];
         const realExtras = findings.filter((f) => !inR(must, f) && inR(vr, f)).length; const fp = findings.filter((f) => !inR(must, f) && !inR(vr, f)).length;
         const near = findings.filter((f) => !inR(must, f) && !inR(vr, f) && must.some((m) => m.path === f.path)).length;
         results.push({ id: c.id, kind: 'review', outcome: r.kind, hits, expected: must.length, findings: findings.length, falsePositives: fp, ...(realExtras ? { realExtras } : {}), ...(near ? { nearMisses: near } : {}), items: findings.map((f) => ({ ...(f as object), matched: inR(must, f) })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
@@ -110,7 +120,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
         const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
-        const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && oneOf(c.expect.kind, out.kind) && oneOf(c.expect.outcome, out.outcome), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) } } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
+        const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && oneOf(c.expect.kind, out.kind) && oneOf(c.expect.outcome, out.outcome), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, set.cases.length);
       }
       results[results.length - 1]!.wallMs = Date.now() - t0;
     }

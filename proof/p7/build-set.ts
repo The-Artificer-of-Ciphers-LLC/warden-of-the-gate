@@ -16,7 +16,7 @@ const gh = (a: string[]) => JSON.parse(execFileSync('gh', a, { encoding: 'utf8',
 const cases: unknown[] = [];
 for (const c of issues.cases as Array<{ number: number; expect: unknown }>) {
   if (drop.has(`issue-${c.number}`)) continue; const i = gh(['api', `repos/${issues.repo}/issues/${c.number}`]);
-  cases.push({ id: `issue-${c.number}`, kind: 'triage', title: i.title, body: String(i.body ?? '').slice(0, 6000), expect: c.expect });
+  cases.push({ id: `issue-${c.number}`, kind: 'triage', title: i.title, body: String(i.body ?? ''), expect: c.expect });
 }
 for (const c of prs.cases as Array<{ number: number; kind: string; title: string; path?: string; lineMin?: number; lineMax?: number }>) {
   if (drop.has(`pr-${c.number}`)) continue; const files = gh(['api', `repos/${prs.repo}/pulls/${c.number}/files?per_page=100`]) as Array<{ filename: string; status: string; patch?: string }>;

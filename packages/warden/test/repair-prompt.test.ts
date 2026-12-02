@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { repairPrompt, runValidated } from '../src/runner/agent-runner.ts';
+import { outputContract, repairPrompt, runValidated } from '../src/runner/agent-runner.ts';
 import type { AgentRunner, SessionRequest } from '../src/runner/agent-runner.ts';
 
 const schema = { type: 'object', additionalProperties: false, required: ['a'], properties: { a: { type: 'string', minLength: 1 } } };
@@ -8,6 +8,18 @@ const req = (): SessionRequest => ({ task: 't', item: 1, packetDir: '/x', tools:
 const runner = (seen: { check?: (v: unknown) => string | null }, out: unknown): AgentRunner => ({
   name: 'fake', pinnedVersion: '0', preflight: async () => ({ ok: true, failures: [] }),
   run: async (r) => { seen.check = r.check; return { outcome: 'completed', structuredOutput: out, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } }; },
+});
+
+test('the output contract describes granted tools even without a repository snapshot', () => {
+  const workspace = outputContract({ tools: { allow: ['read', 'shell', 'edit'] }, resultSchema: schema });
+  assert.match(workspace, /read, shell and edit/);
+  assert.doesNotMatch(workspace, /No tools|do not call any tool|everything you need is above/);
+  assert.match(outputContract({ tools: { allow: [] }, resultSchema: schema }), /No tools are available/);
+  const repo = outputContract({ repoContext: true, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: schema });
+  assert.match(repo, /\.\/repo/);
+  assert.match(repo, /final answer/);
+  assert.match(repo, /read\(\{"path":"\.\/repo"\}\)/, 'directory navigation uses a real tool');
+  assert.match(repo, /glob\(\{"path":"\.\/repo","pattern":"tests\/\*\*"\}\)/, 'searches have an explicit repository root');
 });
 
 test('the repair prompt names the validator\'s problem for a schema misfit and stays generic for unparseable text', () => {

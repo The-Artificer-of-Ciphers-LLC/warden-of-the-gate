@@ -35,15 +35,43 @@ test('replay rejects unknown backends and incomplete or non-loopback broker sele
 
 test('required repository context rejects missing clone or case revisions before running a model', async () => {
   const m = new Model(smart);
+  await assert.rejects(runReplay(set(), { ...o(m), fileInput: 'reference' }), /reference input requires/);
   await assert.rejects(runReplay(set(), { ...o(m), requireRepoContext: true }), /needs a local lookup clone/);
   await assert.rejects(runReplay(set(), { ...o(m), lookupClone: '/unused', requireRepoContext: true }), /no valid repository revision/);
   assert.equal(m.calls, 0);
+});
+
+test('replay saves the experiment configuration and refuses unsupported context modes', async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { InstanceStorage } = await import('../src/storage/instance.ts');
+  const cwd = mkdtempSync(join(tmpdir(), 'warden-replay-config-')); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, '.github'));
+  writeFileSync(join(cwd, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n');
+  const home = join(cwd, 'state'); InstanceStorage.open(home, 'a/b', { create: true });
+  const file = join(cwd, 'set.json'); writeFileSync(file, JSON.stringify(set()));
+  const c = { cwd, env: { WARDEN_HOME: home }, now: Date.now };
+  const flags = { set: file, 'context-limit': '128000', compaction: 'off' };
+  const result = await replay({ ...c, flags });
+  assert.equal(result.code, 0, result.text);
+  const report = JSON.parse(readFileSync(String(result.data.reportFile), 'utf8'));
+  assert.equal(report.execution.fileInput, 'inline');
+  assert.equal(report.execution.compaction, 'off');
+  assert.equal(report.execution.contextLimit, 128000);
+  assert.equal(report.execution.outputLimit, null, 'no client output cap is recorded explicitly');
+  assert.equal(report.execution.taskBudgets.review.maxToolCalls, null, 'JSON null represents an unbounded budget');
+  assert.match(report.execution.setSha256, /^[0-9a-f]{64}$/);
+  assert.equal(report.execution.maxAttempts, 3);
+  assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'reference' } })).text, /requires --lookup-clone and --require-repo-context/);
+  assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'unknown' } })).text, /must be inline or reference/);
+  assert.match((await replay({ ...c, flags: { ...flags, compaction: 'unknown' } })).text, /must be auto or off/);
 });
 
 test('replay measures recall, false positives, accepted rate and triage accuracy per case against a simulated repository', async () => {
   const rep = await runReplay(set(), o(new Model(smart)));
   assert.equal(rep.metrics.recall, 1); assert.equal(rep.metrics.falsePositiveRate, 0); assert.equal(rep.metrics.acceptedRate, 1); assert.equal(rep.metrics.triageAccuracy, 1);
   assert.deepEqual(rep.results.map((x) => x.outcome), ['accepted', 'accepted', 'accepted', 'accepted']);
+  assert.deepEqual(rep.results[2].triage?.evidence, [{ kind: 'reporter-claim', detail: 'Exits with code 1 when saving an empty document.' }], 'triage evidence is retained for diagnosis, not reduced to two labels');
 });
 
 test('a synthetic or too-small set can never qualify, however well the model does; activation is never performed', async () => {
@@ -73,6 +101,30 @@ test('a triage expectation may list several acceptable kinds and outcomes; an em
   assert.match(String(validateSet({ name: 'x', curatedBy: 'm', cases: [{ id: 't1', kind: 'triage', title: 't', body: 'b', expect: { kind: [], outcome: 'needs-info' } }] })), /needs expect\.kind/);
 });
 
+test('the public-set builder preserves reproduction evidence near the end of a long issue body', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-set-builder-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin'); mkdirSync(bin);
+  const body = 'Environment details. '.repeat(350) + '\nReproduction: save an empty document; expected success, actual exit code 1.';
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+const endpoint = process.argv.at(-1);
+console.log(JSON.stringify(endpoint.includes('/issues/') ? { title: 'Crash', body: ${JSON.stringify(body)} }
+  : endpoint.includes('/files?') ? [{ filename: 'src/file.js', status: 'modified', patch: '@@ -1 +1 @@\\n-before\\n+after' }]
+  : { head: { sha: 'a'.repeat(40) }, base: { sha: 'b'.repeat(40) } }));
+`, { mode: 0o755 });
+  const output = join(dir, 'set.json');
+  const refs = (name: string): { cases: Array<{ number: number }> } => JSON.parse(readFileSync(new URL(`../../../proof/p7/candidates/${name}.json`, import.meta.url), 'utf8'));
+  const decisions = join(dir, 'decisions.json');
+  writeFileSync(decisions, JSON.stringify({ drop: [...refs('issues').cases.slice(1).map((c) => `issue-${c.number}`), ...refs('prs').cases.map((c) => `pr-${c.number}`)] }));
+  execFileSync(process.execPath, [new URL('../../../proof/p7/build-set.ts', import.meta.url).pathname, '--curated-by', 'synthetic-test', '--out', output, '--decisions', decisions], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const built: ReplaySet = JSON.parse(readFileSync(output, 'utf8'));
+  const issues = built.cases.filter((c) => c.kind === 'triage');
+  assert.ok(issues.length > 0);
+  assert.ok(issues.every((c) => c.body === body), 'building a benchmark must not silently discard the reproduction');
+});
+
 test('replay enforces the wall-time budget with a REAL clock (the fake world clock is frozen and must not disable the cap)', async () => {
   const runner = { name: 'slow', pinnedVersion: '0', async preflight() { return { ok: true, resolvedModel: 'local-default', isolation: 'seatbelt', failures: [] }; },
     async run(_req: unknown, signal: AbortSignal, mon: { observe(d: object): string | null }) { while (!signal.aborted) { mon.observe({}); await new Promise((r) => setTimeout(r, 20)); } return { outcome: 'interrupted' as const, usage: { toolCalls: 0, modelTurns: 0, wallMs: 0 } }; } };
@@ -90,6 +142,32 @@ test('a finding outside mustFind that evidence showed to be real is counted as a
   const rep = await runReplay(withVerdict, o(noisy)); const r0 = rep.results[0];
   assert.equal(r0.findings, 3); assert.equal(r0.realExtras, 1); assert.equal(r0.falsePositives, 1); assert.ok(Math.abs((rep.metrics.falsePositiveRate ?? 0) - 1 / 3) < 1e-9);
   const without = await runReplay({ ...base, cases: [pr] }, o(noisy)); assert.equal(without.results[0].falsePositives, 2); assert.equal(without.results[0].realExtras, undefined);
+});
+
+test('one known defect can have curator-approved citations at either the changed function or its broken caller', async () => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const base = set(); const pr = base.cases[0]; assert.equal(pr.kind, 'review');
+  if (pr.kind !== 'review') throw new Error('expected review fixture');
+  const expected = { path: 'src/sum.js', lineMin: 3, lineMax: 3, alsoAt: [{ path: 'src/caller.js', lineMin: 4, lineMax: 4 }] };
+  const cases: ReplaySet = { ...base, cases: [{ ...pr, base: 'a'.repeat(40), expect: { mustFind: [expected] } }] };
+  const caller = new Model(() => ({ verdict: 'changes needed', findings: [{ id: 'contract', severity: 'major', path: 'src/caller.js', line: 4, rationale: 'caller relies on inclusive sum', correction: 'restore the inclusive contract' }] }));
+  const rep = await runReplay(cases, { ...o(caller), contextFor: (_rev, dest) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src/caller.js'), '\n\n\nsumTo(3);\n'); } });
+  assert.equal(rep.results[0].hits, 1);
+  assert.equal(rep.results[0].expected, 1, 'alternative citations are not additional defects');
+  assert.equal(rep.results[0].falsePositives, 0);
+  assert.deepEqual(rep.metrics.defectRecall, { num: 1, den: 1 });
+  const locations = new Model(() => ({ verdict: 'changes needed', findings: [
+    { id: 'function', severity: 'major', path: 'src/sum.js', line: 3, rationale: 'inclusive contract was changed', correction: 'restore the contract' },
+    { id: 'caller', severity: 'major', path: 'src/caller.js', line: 4, rationale: 'caller relies on inclusive sum', correction: 'restore the contract' },
+    { id: 'unapproved', severity: 'major', path: 'src/caller.js', line: 5, rationale: 'unrelated claim', correction: 'unrelated edit' },
+  ] }));
+  const repeated = await runReplay(cases, { ...o(locations), contextFor: (_rev, dest) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src/caller.js'), '\n\n\nsumTo(3);\n'); } });
+  assert.equal(repeated.results[0].hits, 1, 'two approved citations still describe just one expected defect');
+  assert.equal(repeated.results[0].falsePositives, 1, 'an unapproved line on the same caller is not excused');
+  assert.deepEqual(repeated.metrics.findingPrecision, { num: 2, den: 3 });
+  for (const alsoAt of [[], [{ path: '', lineMin: 1, lineMax: 1 }], [{ path: 'src/caller.js', lineMin: 4, lineMax: 3 }], [{ path: 'src/caller.js', lineMin: 0, lineMax: 1 }]]) {
+    assert.match(String(validateSet({ ...cases, cases: [{ ...pr, expect: { mustFind: [{ ...expected, alsoAt }] } }] })), /alsoAt needs/);
+  }
 });
 
 test('each replay case gets its own packet directory: one case never sees files left by the previous case', async () => {

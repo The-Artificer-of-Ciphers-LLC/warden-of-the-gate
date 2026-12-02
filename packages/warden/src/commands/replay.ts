@@ -9,6 +9,8 @@ import { NotReadyRunner } from '../runner/agent-runner.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateSet } from '../replay/replay.ts';
 import type { ReplaySet } from '../replay/replay.ts';
+import { SESSION_ATTEMPTS } from '../config/defaults.ts';
+import { DEFAULT_CONTEXT_CHARS } from '../review/context.ts';
 
 /** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
@@ -43,9 +45,14 @@ export async function replay(c: Ctx): Promise<Result> {
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'replay: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; let st; try { st = openStorage(c, cfg.repository); } catch (e) { return { code: 4, data: { outcome: 'blocked' }, text: `replay blocked: ${(e as Error).message}` }; }
   const local = readLocalStop(st); if (local.stopped) return { code: 4, data: { outcome: 'blocked', reason: 'local stop in force' }, text: 'replay blocked: local stop in force' };
-  // `--lookup-clone DIR`: a local clone holding every case's head commit; each review then gets every changed file whole and the repository at that head under ./repo.
+  // `--lookup-clone DIR`: a local clone holding every case's revision; review defaults to whole-file inlining, with the head snapshot available under ./repo.
   // `--context-pack` adds the ADR 0013 context pack as well (off by default since PR 187).
   const lookupClone = str(c.flags, 'lookup-clone'); if (lookupClone && !existsSync(lookupClone)) return { code: 2, data: {}, text: `replay: --lookup-clone ${lookupClone} does not exist` };
+  const fileInput = str(c.flags, 'file-input') ?? 'inline';
+  if (fileInput !== 'inline' && fileInput !== 'reference') return { code: 2, data: {}, text: 'replay: --file-input must be inline or reference' };
+  if (fileInput === 'reference' && (!lookupClone || !c.flags['require-repo-context'])) return { code: 2, data: {}, text: 'replay: reference input requires --lookup-clone and --require-repo-context' };
+  const compaction = str(c.flags, 'compaction') ?? 'auto';
+  if (compaction !== 'auto' && compaction !== 'off') return { code: 2, data: {}, text: 'replay: --compaction must be auto or off' };
   const contextChars = str(c.flags, 'context-chars') ? Number(str(c.flags, 'context-chars')) : undefined;
   if (contextChars !== undefined && !(Number.isInteger(contextChars) && contextChars >= 0)) return { code: 2, data: {}, text: 'replay: --context-chars must be a non-negative integer' };
   const selectedModel = backend === 'broker' ? modelID! : cfg.runtime.modelPool[0];
@@ -56,9 +63,14 @@ export async function replay(c: Ctx): Promise<Result> {
   const contextFor = ctxRepo && basesFile ? (base: string, dest: string) => { if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('bad base'); mkdirSync(dest, { recursive: true }); const tar = execFileSync('git', ['-C', ctxRepo, 'archive', '--format=tar', base], { maxBuffer: 512 * 1024 * 1024 }); execFileSync('tar', ['-x', '-C', dest], { input: tar }); } : undefined;
   // `--max-turns` and `--max-wall-seconds` override every task's budget for this replay only.
   const over = (b: { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }) => ({ ...b, ...(str(c.flags, 'max-turns') ? { maxModelTurns: Number(str(c.flags, 'max-turns')) } : {}), ...(str(c.flags, 'max-wall-seconds') ? { wallTimeMs: Number(str(c.flags, 'max-wall-seconds')) * 1000 } : {}) });
-  const rep = await runReplay(set, { lookupClone, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: over(budgetsFor(cfg, 'review')), taskBudgets: { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) }, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
+  const taskBudgets = { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) };
+  const rep = await runReplay(set, { lookupClone, requireRepoContext: !!c.flags['require-repo-context'], fileInput, contextPack: !!c.flags['context-pack'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
   if (backend === 'broker') { rep.qualification.qualified = false; rep.qualification.reasons.push('broker replay is experimental and cannot qualify an endpoint'); }
-  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
+  const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'],
+    contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? DEFAULT_CONTEXT_CHARS : null,
+    sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null,
+    windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
+  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, execution, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
   return { code: 0, data: { ...rep, ...harness, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); qualified: ${rep.qualification.qualified}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
 }
 

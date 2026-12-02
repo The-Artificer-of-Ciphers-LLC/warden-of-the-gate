@@ -36,6 +36,7 @@ export function buildTriagePrompt(it: IssueState, comments: Comment[]): string {
   const rule = (id: string) => stated(TRIAGE_RULES.find((r) => r.id === id)!);   // every rule sentence below is read from the table (ADR 0028)
   return [
     rule('untrusted-input'),
+    'Diagnostic method: identify expected behavior, actual behavior, environment and the reported reproduction. Separate reporter claims, source citations and observations from hypotheses; label inferences in your summary rather than presenting them as reproduced facts. For a suspected bug, trace the relevant behavior and consider what evidence would distinguish competing causes. Ask only for information that changes the triage decision and cannot be obtained from the supplied evidence or available repository. Recommend a focused reproduction where needed, but do not claim to have executed it in this read-only session.',
     'Choose exactly one outcome, using these rules in order:',
     ...['not-actionable', 'needs-info', 'likely-bug', 'feature-proposal', 'escalate'].map((o) => rule(`outcome-${o}`)),
     rule('no-default-outcome'),
@@ -67,7 +68,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
     try { await o.context(join(packetDir, 'repo')); }
     catch (e) { return fail(`Repository context could not be prepared: ${String((e as Error).message)}.`, 'context-unavailable'); }
   }
-  writeFileSync(join(packetDir, 'prompt.txt'), [buildTriagePrompt(it, comments), ...(o.context ? ['A read-only snapshot of the repository at the time of this issue is under ./repo. Use its read, list, glob and grep tools as needed to investigate the report.'] : [])].join('\n'));
+  writeFileSync(join(packetDir, 'prompt.txt'), [buildTriagePrompt(it, comments), ...(o.context ? ['A read-only snapshot of the repository at the time of this issue is under ./repo. Use read (files and directories), glob and grep as needed, starting with the paths and behavior named in the report and following relevant dependencies. Your task is triage, not implementation or a repository-wide audit: distinguish the requested behavior, the evidence supplied and information genuinely missing. Do not treat inability to execute a reproduction in this read-only session as missing information from the reporter.'] : [])].join('\n'));
   const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: o.context ? REVIEW_REPO_TOOLS : [] }, repoContext: !!o.context, resultSchema: triageResultSchema, budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running triage was cancelled and checkpointed: its attempt stays counted and the accepted triage (if any) is unchanged.', { reason: res.reason }); }

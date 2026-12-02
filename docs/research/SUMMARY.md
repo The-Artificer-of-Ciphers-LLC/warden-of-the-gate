@@ -1,5 +1,15 @@
 # Project Research Summary
 
+## Current harness evaluation research (2026-12-01)
+
+[Evidence-led debugging and dependency-aware agent handoffs](AGENT-HARNESS-EVALUATION.md)
+checks both requested debugging articles against primary sources, distinguishes
+the measured replay/trace outcomes from hypotheses, inventories remaining handoff
+constraints, and proposes controlled investigation/execution and decomposition
+experiments. General multiagent scheduling and executable review investigation
+remain proposed, not implemented. The original research snapshot below is dated
+2026-11-10; use the current code, glossary and dated follow-ups for runtime behavior.
+
 **Project:** The Warden of the Gate (`/warden`, `.github/warden.yml`)
 **Domain:** A Claude Code plugin that runs locally in batches as an AI-assisted maintainer for a GitHub repo. GitHub Actions does the non-AI bookkeeping, and posts go out under a GitHub App identity.
 **Researched:** 2026-11-10
