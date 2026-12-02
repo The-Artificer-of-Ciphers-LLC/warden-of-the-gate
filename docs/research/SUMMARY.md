@@ -306,6 +306,16 @@ Talk on giving analytics agents a maintained map of the warehouse (an `AGENTS` s
 - **Proposed (owner decision, ADR 0028):** replay Triage with and without a Warden-built orientation block (repository layout, README headings, paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`); kept only if it moves the numbers. No PRD change.
 - **Not adopted:** a context catalog or metadata store, the `AGENTS` schema (no warehouse), vector search over past issues, "put the model in charge" (conflicts with bounded sessions), any figure from the talk as a target.
 
+### External check: Shrivastava, "Scaling Enterprise AI: Platform Challenges Beyond MCP" (Netflix, AI Engineer Code Summit, Nov 2026)
+
+Talk on what goes wrong when many MCP connectors feed one assistant (two connectors, two right answers, no owner), read in full 2026-12-01. Full analysis, claim list and verification table: [TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md](TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md). It is an internal-assistant field report with no measurements. The MCP candidates it prompted are in [MCP-CANDIDATES-FOR-WARDEN.md](MCP-CANDIDATES-FOR-WARDEN.md).
+
+- **Strengthened:** Warden's tool-less or read-only sessions and replay-gated configuration changes; evidence labels (ADR 0013's tiers) rather than crowning one source; read, reversible and irreversible actions mapped to tiered autonomy.
+- **Verified:** speaker, venue and slot; the two viewership figures are Netflix's own and measure different things (12.4M average minute audience across the card, nearly 17M peak for the fight). The speaker misdates the event (16 May, not 19 May). The 10,000-employee figure and the internal connector story are unverified.
+- **Gap found:** the configuration a qualification covers (PRD §9 [H]) and a verdict's provenance do not record the tool surface. Proposed (owner decision, ADR 0029, PRD [M]): record it, trust only Warden's own read-only classification (the MCP specification says annotations are untrusted), and let an MCP server join or leave only by replay with an overlap check.
+- **MCP shortlist (evaluation only, nothing adopted):** ranked gsd-atlas, CodeGraph, CodeGraphContext, ast-grep, mcp-language-server, GitHub MCP (read-only); rejected or held: Memtrace, Context7, Semgrep MCP, SonarQube MCP, Serena and five reference servers. Intake, Claim and Sweep are deterministic, so no server serves them.
+- **Not adopted:** RBAC-first, the "intuition" judge, continue-on-assumption for long-running agents, an enterprise rollout playbook, any figure from the talk as a target.
+
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 
 Multi-source research on agent PR pipelines, AI review and "dark factories", with claims checked by three verifiers each, then compared with the PRD and source on 2026-11-24. Full analysis and proposed (not applied) changes: [FACTORY-CLAIMS-VS-EVIDENCE.md](FACTORY-CLAIMS-VS-EVIDENCE.md). Most evidence is 2026 preprints on one dataset; vendor throughput figures are self-reported and unnormalized.

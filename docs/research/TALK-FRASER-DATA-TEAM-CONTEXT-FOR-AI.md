@@ -100,3 +100,104 @@ This costs a few hundred characters of prompt and one more replay run, and it is
 - Caption times and a second transcript copy; slide contents.
 - Whether DoorDash and Anthropic are Fivetran customers, and whether built-in vector indexes exist and perform as claimed on every major platform.
 - Anything about how Fivetran's own production agent performs; the talk gives no numbers and the Fivetran docs read describe the schema, not results.
+
+---
+
+## Would a codebase database help?
+
+**Question (owner, 2026-12-01):** beyond [ADR 0013](../adr/0013-code-lookup.md) code lookup and the ADR 0028 proposal 3 orientation block, would a maintained store that Warden builds and keeps current (symbols, call edges, ownership, change history, decisions, issue-to-code links, past triage and review outcomes) help?
+**Researched:** 2026-12-01. **Confidence:** MEDIUM that the store is not worth building now; LOW on every estimate of how much it would help, because no experiment in this repository or in the sources read measures it for triage or review.
+
+> **Status: PROPOSED.** Nothing here changes code, ADRs or the PRD. Proposed text changes are listed at the end of this section and are not applied.
+
+### Verdict
+
+| Task | Verdict | Why |
+|---|---|---|
+| Triage, "already fixed / already implemented / intended behaviour" | **Maybe, but not a database.** Measure the snapshot and orientation block first, then a small per-case history block computed from git | The 8 baseline misses of this kind came from a session with no repository at all. The cause is unmeasured fix, not a missing index |
+| Review, missed known defect (5 of 14 review misses, plus 1 more with false findings) | **Maybe, as extra items in the ADR 0013 pack, not a store** | ADR 0013's pack has never been run through a model. The baseline ran without it ([REPLAY-QUALIFICATION-2026-11-28](REPLAY-QUALIFICATION-2026-11-28.md) §1) |
+| Review, false findings and over-flagging; triage, wrong label with the code in view; format rejections | **No** | These are calibration and schema faults. More facts do not obviously fix them, and extra context can add noise (AGENTS.md study below) |
+| Duplicate detection | **No** | Stays with Intake (PRD §5 Intake) |
+| Feeding Warden's own past triage and review outcomes back to the model | **No, for now** | A feedback and injection risk with no evidence it helps (below) |
+| A persistent graph or semantic index as a product of Warden | **No until an ablation says a specific fact class moves a specific miss class** | Staleness, security and local-footprint costs are certain; the benefit is not measured |
+
+The honest summary is that nobody has measured this question for Warden's two tasks. The replay set has never been run with the context Warden already built. A third layer cannot be judged before the first two have a number.
+
+### What the talk and its sources actually say
+
+- Fraser's claim is about analytics agents over a warehouse. His map is **three small tables of markdown text** (tables, columns, joins) that the data team keeps, and he calls the right amount of information "an open question" [S6, S8]. It is a hand-written description of a thing, not a derived index of it. He reports no accuracy numbers [see "What the talk does not give Warden" above].
+- The [Agents Schema repository](https://github.com/dbt-labs/agents_schema) (read 2026-12-01; the README states the standard is a discovery layer, not a replacement for source-native metadata) lists "whether a source is stale" among the questions its metadata can answer, defines no freshness mechanism on the page read, and publishes no evaluation or accuracy figures. The SPEC.md itself was not read in this pass. The repository showed about 74 stars and a `v0.0.11` tag: an early standard, with no measured effect.
+- DoorDash and Anthropic report large eval gains (43% to 90%; 21% to 95% with skills) from curated, owner-approved context. Both are first-party, bundle several changes, and are about answering questions over data, where the context is the semantic definitions of metrics. The nearest code analogue is "what does this project's own documentation say", which Warden already feeds in (REVIEW.md, AGENTS.md; Fraser lesson 2 above). They do not show that a derived call graph helps a model judge an issue or a diff.
+- Both Ramp and DoorDash also gate the context itself behind evals. The transferable lesson is the process (new context starts inactive, replay decides), not the store.
+
+### What code-intelligence work has measured
+
+| Source | What it measured | What it supports for Warden |
+|---|---|---|
+| [Gloaguen et al., "Evaluating AGENTS.md" (arXiv 2602.11988)](https://arxiv.org/abs/2602.11988), read at abstract level only | Repo-level context files, LLM-generated and developer-written, for coding agents on SWE-bench Lite and a new issue benchmark, several agent and model pairs | Context files do **not generally improve success** and raise inference cost by **over 20%** on average. The strongest direct evidence against "more context is free". It tests prose files on patch-writing tasks, not graph lookups or triage or review. Per-type numbers not read |
+| [LocAgent (arXiv 2503.09089)](https://arxiv.org/abs/2503.09089), abstract only | A graph of files, classes and functions (imports, calls, inheritance) used by an agent to localise the code an issue needs changed | Up to 92.7% file-level accuracy and 12% better downstream issue resolution at Pass@10, and about 86% lower cost with a fine-tuned 32B model, as reported. Baselines and benchmark details not read. **Supports a graph for locating code from an issue**, which is the first step of triage and a possible help for "does the code already do this". Not the same as judging whether it should be changed |
+| RepoGraph, ICLR 2025 (as summarised by a search result; paper tables not read) | A line-level repository graph plugged into four SWE-bench frameworks | Agentless with Claude 3.5 Sonnet 27.67% to 30.33% on SWE-bench Lite, about 2.7 points. A modest, plausible effect on patch writing |
+| GSD Atlas evaluation, already in [CODE-INTELLIGENCE-OPTIONS](CODE-INTELLIGENCE-OPTIONS.md) §2 | 450 sessions, a graph tool against a grep baseline, under Claude Code | Accuracy 0.80 against 0.75, but 60% more tokens, the citation criterion not met, and the graph tools called in only 86 of 225 sessions. A graph did not clearly beat grep once tool overhead and non-use were counted |
+| CodeGraph project page (a tree-sitter, SQLite, local, MIT tool this repository's own tooling uses; read 2026-12-01) | The project's own re-measurement on seven open-source repositories with Claude Opus 4.8, four runs per arm | Reports 62% fewer tokens and 44% cheaper, with smaller savings on Django and Gin. This measures **exploration cost** on questions about code, self-reported, and says nothing about whether answers became more correct. The page also says some synthesized callback and event edges in large repositories can lag the code and that output does not flag it |
+| SCIP ([scip-code.org](https://scip-code.org/)) | A protocol for code-navigation indexes, with indexers for about a dozen language families | A format, not an experiment. The page read gives no revision-binding rule and no agent measurements; [CODE-INTELLIGENCE-OPTIONS](CODE-INTELLIGENCE-OPTIONS.md) §3 already notes a batch index must be tied to the exact source revision by the consumer |
+
+Not verified in this pass: Memtrace's vendor, license and any benchmark (the documentation site could not be reached, and CODE-INTELLIGENCE-OPTIONS §6 already warns its identity is not established); Sourcegraph's own measurements; tree-sitter's accuracy for call edges (the options note says tree-sitter relationships "must not be presented as compiler-exact"); any study of a code graph for **issue triage** or **review comment accuracy** specifically. The last gap matters most: the published numbers are about localisation and patch generation, not Warden's tasks.
+
+Reading across the table: structural context reliably cuts **how much a session has to read**, plausibly helps **locating** code, and has mixed to weak evidence on **correctness**. Warden's failures are mostly correctness and calibration. That is why the answer is "maybe, test it" and not "yes".
+
+### Costs that are certain
+
+- **Staleness.** A store is a second copy of facts the repository already holds. ADR 0013 avoids the problem by building the pack per pull request from a read-only snapshot and checking each cited item against `git show <head>:<path>`. A persistent store needs a freshness rule per fact (what commit, what branch, what base versus head for review). A stale "no references" answer is worse than none; CODE-INTELLIGENCE-OPTIONS §4 already says missing evidence must never read as "no references". The rule that survives: key every fact to a commit sha, rebuild or reconcile on mismatch, and drop on doubt. Tools differ here (CodeGraph reconciles on connect and watches files; Atlas uses a writer lease), and none of those were exercised on this repository.
+- **Security.** Review context comes from untrusted contributors. ADR 0013's containment (`git archive` snapshot, no repository plugins, symlinks refused) exists because indexers run over untrusted code, and the ADR 0004 proof record shows a repository-supplied `opencode.json` could redirect a provider. A store that **persists text derived from issues, comments and diffs** and is read by a later session is a stored prompt-injection channel: one hostile issue body becomes context for every later run. That channel does not exist today because each session is fresh (ADR 0004). Any store would need provenance per row, no model-written rows, and a trust label so an author-controlled string is never served as a maintainer decision.
+- **Local-first and footprint.** ADR 0004 and 0007 bound everything by local memory and context. A graph adds an index build (ADR 0013's pack took 0.2 to 6 seconds per PR on the pilot; a full-repository graph build was not measured), a database file, a daemon or watcher, and a dependency on a language grammar per repository. Warden is releasable and configurable per repository (ADR 0005); each adopting repository would carry that cost. The model pool's context window is also the real limit: the pack budget is 16,000 characters, and extra facts compete with the diff for it.
+- **Over-fitting.** A store designed from the 64 cases and then judged on them proves nothing; ADR 0018 and 0027 already require a dev and holdout split. The baseline set is the tuning set.
+
+### How Warden's own data could feed one, and why not yet
+
+Warden already keeps what a store would need to be built from: the ledger and state writer (ADR 0012), verdict and replay records, maintainer overrides, merged and reverted factory PRs. Two uses are worth naming and two are not.
+
+- **Worth testing, computed at query time and never stored as truth:** (a) for a review, the last commits and authors that touched the changed lines, and the files that changed together with them (git history only); (b) for a triage, past issues and PRs that cite the same paths, with the **maintainer's** outcome. Both are cheap `git log` and ledger lookups, built per case, as of the case's base commit.
+- **Not now: feeding Warden's own model-produced labels back.** A past triage label is the model's guess unless a maintainer confirmed it; training the next run on its own output entrenches errors, which PRD §11 avoids by never letting a model grade a gate. Only maintainer-confirmed outcomes count, and the set of those is small (the 64-case set is all of it).
+- **Not now: decisions and rationale extraction** (the "decision memory" some tools offer). Warden's decisions already live in ADRs, `REVIEW.md` and the PRD, which a snapshot can read directly. Extracting them into a graph creates the second copy that ADR 0028 proposal 1 removes for rules.
+- **Replay leakage.** Any history block for a replay case must be cut at that case's date, or the "future" fix commit gives the model the answer. This is the easiest way to make a database look good for the wrong reason.
+
+### Smallest experiment (ADR 0018 replay)
+
+Run on the **dev half** only, same model, harness version and settings, scored on the cases every arm scored (ADR 0018, 2026-11-28), with the repair round in place. The three arms the owner has already approved or proposed come first, because a database is only worth building if they leave a gap.
+
+| Arm | Triage | Review |
+|---|---|---|
+| A. Baseline | no repository (as now) | patch only |
+| B. Planned context | ADR 0028 proposal 3 snapshot and tools, and the orientation variant | ADR 0013 pack (`--lookup-clone`) |
+| C. B plus history facts | B, plus per-case cited-path history and maintainer-confirmed prior outcomes, as of the base commit | B, plus last-touch commits and co-change files for changed hunks |
+| O. Oracle (diagnostic) | hand-written best possible context for the cases A got wrong | same |
+
+1. **Run A against B first.** This uses code that exists or is already proposed. No new store.
+2. **Run O on the failing cases.** If a hand-written perfect context does not fix a miss class, no database will, and that class is closed. This is the cheap upper bound, and it should be run before building anything.
+3. **Run C only for the miss classes where B left a gap and O showed context can close it.** C is built from git and the ledger per case, with no persistent index, so the experiment costs a script, not an architecture.
+4. Record per ADR 0018: agreement counts with denominators, session time, tokens, and (new) what each context item cost against the 16,000-character budget.
+
+**Read as:** a fact class (symbols and callers, history, prior outcomes) is kept only if it moves a named miss class by more than noise, judged with the ADR 0022 rule: improved only when the 95% interval on the paired difference is above zero, degraded if it rules in a drop over 5 points.
+
+**What would falsify "a database helps":**
+- O does not improve the miss class (context is not the limit).
+- B closes the gap, so C adds nothing beyond its interval (the planned context is enough).
+- C improves the dev half but not the holdout (over-fitting), or helps only in a replay with leakage that a date cut removes.
+- Token or time cost rises more than the gain justifies, the AGENTS.md pattern (no gain, more than 20% cost).
+- Context raises false findings in review: more facts give a small model more things to cite wrongly.
+- C's gain is entirely from items a per-case git query already supplies, which would show a store is unnecessary even where context helps.
+
+If C wins, the next step is still not a database: it is making that per-case query a named step in the context pack. Only if the same facts must be served across many sessions faster than they can be rebuilt would a persistent index be justified, and that is a separate, measured decision under CODE-INTELLIGENCE-OPTIONS §5 (its own provider evaluation is still open).
+
+### Proposed changes (not applied)
+
+- **ADR 0028, Measurement:** extend the proposal 3 variant from two arms to the A, B, C, O ladder above, with the oracle arm and the date-cut rule for history. State that no persistent store is proposed.
+- **ADR 0013, Consequences:** a line that history and co-change items are candidates for the pack only after arm C shows a gain, and that any persisted context must be keyed to a commit sha and carry provenance.
+- **PRD §11:** add the leakage rule to the replay set description: any context built for a replay case is limited to what existed at the case's base commit.
+- **CODE-INTELLIGENCE-OPTIONS §5:** note that the 65-case lookup protocol measures lookup correctness, not triage or review outcomes, so it cannot by itself justify a graph for Warden's tasks.
+
+### What could not be checked
+
+- Agents Schema SPEC.md; the full texts of LocAgent, RepoGraph and AGENTS.md papers (abstract or search-summary level only); the CodeGraph benchmark method beyond the project page.
+- Memtrace, Sourcegraph and tree-sitter claims; any study of graph context for issue triage or review accuracy.
+- Whether the owner's local model can use more structured context at all: nothing here is measured on the pool's model, and the baseline's format rejections show it already struggles with structure.
