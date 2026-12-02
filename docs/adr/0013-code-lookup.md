@@ -6,26 +6,33 @@
 
 ## Context
 
+**Current implementation:** the original tool-less, patch-only description
+below is historical. Review can access a read-only head snapshot using `read`,
+`glob` and `grep`; the prefetched pack is separately opt-in. The default inline
+mode and experimental reference mode are described in the
+[replay reference](../replay-reference.md). Findings on affected readable files
+may be kept off-diff; scope and citation rules are not limited to changed lines.
+
 The P7 holdout after tuning found 0 of 8 expected defects across 14 PR reviews. The reviewer saw only patch hunks with three lines of context and had no tools, so it could not see a caller, a definition, a lint rule or a file the change names. The PRD requires robust, revision-bound code lookup with precise and heuristic answers labeled; the P0 lookup proof (ADR 0004 proof record) showed the TypeScript 6.0.3 LanguageService answers definitions and references exactly within a program. ADR 0004 left code intelligence without an owning ADR; this is it for the baseline. The graph-provider comparison (Atlas, SCIP or CodeGraphContext) stays open.
 
 ## Decision
 
-- **Warden runs the lookup, not the model.** Before a review session, Warden builds a ranked, budgeted, cited context pack from a read-only snapshot of the pull request head and inlines it after the patches. The session stays tool-less (ADR 0006); no tool surface is added.
+- **Prefetched lookup.** When `--context-pack` is selected, Warden builds a ranked, budgeted, cited pack from the PR head and inlines it after the patches. The original experiment was tool-less; current repository-enabled sessions also have read-only tools.
 - **Three labeled tiers.** `precise`: the repository's own tsconfig program in the pinned TypeScript 6.0.3. `inferred`: a Warden-built `allowJs` program over JavaScript outside the tsconfig (compiler-derived, treated as heuristic). `text`: bounded exact-token search for Markdown, YAML, JSON, shell and anything outside both programs. P0 refused files outside the program; here they get a labeled lower tier instead, because 914 of the pilot's files are `.cjs` outside its tsconfig.
 - **What a pack holds, in rank order:** declarations the change removes that code still uses; definitions of identifiers on added lines that live outside the hunk (one hop through a local's initializer and through require/import bindings); uses of named functions the change edits; files the change names; the whole enclosing function of changed lines; text uses of distinctive tokens from non-code changes, and files named after APIs that have no in-repository definition (lint rules, guards). Changelogs and `.changeset/` are excluded from text search because they echo the change's own wording.
 - **Budget:** 16,000 characters by default, clamped so patch plus pack fit the 60,000-character prompt limit. A cut is stated in the pack.
 - **Citations:** each item carries path, line span, tier, content sha256 and the head commit, and is re-verified against `git show <head>:<path>` before it enters the packet; a stale item is dropped and counted.
 - **Containment:** the snapshot is `git archive` output (no `.git`, hooks, filters or scripts), made read-only; symlinks and paths resolving outside it are never read; repository compiler plugins and project references are ignored; only the pinned compiler's own lib files are read outside the snapshot. Warden fetches nothing: the operator keeps a local clone fetched (`--lookup-clone DIR`), and a head missing from it is reported.
 - **Degradation:** a failed or impossible lookup costs no attempt; the review runs on the patch with `context: unavailable` (or `partial`) on the record and the draft card. Missing context is never "no references" and never helps authorize a merge.
-- **Scope check unchanged:** findings must still cite changed lines of the pull request.
+- **Scope check:** findings must concern the change; findings on readable affected files may be retained off-diff and counted separately.
 
 ## Consequences
 
 - `typescript` 6.0.3 moves from devDependencies to dependencies (24.3 MB unpacked, per npm).
 - Live `run --task review` gets context only with `--lookup-clone` for a clone the operator can fetch. A private pilot needs Contents read for the fetch, which is outside the approved App ceiling: an owner decision, not needed today. Since 2026-11-29 the pack itself runs only with `--context-pack` (it lowered agreement on replay, PR 187); `--lookup-clone` alone gives the reviewer every changed file whole and the repository at the head.
 - Prompts grow by up to 16,000 characters; session time must be re-measured with the budgets work.
-- Coexists with the separate read-only base snapshot added on main in parallel (`replay --context-repo PATH --bases FILE`, commit 89eab84), which gives the session read and list tools over the base commit. The two are independent: the pack is inlined whenever a lookup clone is given, and the tools are allowed only when a snapshot is written. Which to keep is for the measurement to decide.
-- Not built here: model-side search tools (belongs in the graph comparison, measured against this baseline), decision retrieval, SDK checks, and running the repository's lint (the verification executor's job).
+- Coexists with the separate optional base snapshot (`replay --context-repo PATH --bases FILE`). The pack is enabled separately by `--context-pack`; repository tools are granted when a snapshot is supplied. Required-context replay uses the review head and issue base from its set.
+- Model-side file search is available when a snapshot is supplied; model-driven graph lookup, decision retrieval and SDK enforcement remain separate work. The verification executor runs repository checks.
 
 ## Evidence
 

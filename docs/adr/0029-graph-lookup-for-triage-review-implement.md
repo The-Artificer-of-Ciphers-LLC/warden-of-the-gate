@@ -7,6 +7,14 @@
 
 ## Context
 
+**Later evidence:** a repository-enabled eight-case diagnostic and a traced
+miss did not establish a graph or context-packing improvement. The traced
+review eventually read relevant source but missed the defect; separately
+supplied executor observations enabled a correct finding on a second attempt.
+This is not blind benchmark recall. The graph alternatives and relationship
+provenance remain proposals; see the
+[harness investigation](../research/AGENT-HARNESS-EVALUATION.md).
+
 Two very different models scored almost the same on the 64-case replay: 42% and 44% blocking agreement, 44% and 59% triage. In both runs the reviewer saw only the patch, and the triager saw only the issue text, with no access to the code. The owner's position: "you need context for code you can't look at a block and figure out what it's doing. we need a high speed graph lookup."
 
 What exists today:
@@ -59,11 +67,11 @@ Not taken forward: SCIP (exact, but we would write the whole query layer, and it
 
 ## Consequences
 
-- The first measurement was the ADR 0013 pack itself (`--lookup-clone`), on 2026-11-28: worse than no pack (2 of 14 against 6 of 14 known defects). Every option must now beat the patch alone, not only the pack.
-- Per-defect scoring in replay is needed before any option can be judged. The current blocking agreement moves with the number of findings and double-counts wrong lines (research note, Cause 1).
+- The first measurement was the ADR 0013 pack itself, on 2026-11-28: worse than no pack (2 of 14 against 6 of 14 known defects). The pack is now enabled with `--context-pack`; `--lookup-clone` alone does not enable it. Every option must beat the patch alone, not only the pack.
+- Replay reports per-defect recall and finding precision separately from the blocking-agreement gate. Alternative citation ranges require curator approval.
 - The Markdown/YAML/JSON reference extractor is common work under every option. It can be built into the ADR 0013 pack first and measured there.
-- Triage gets the lookup only after ADR 0028 item 3 (read-only snapshot) is built, and its own replay is rerun.
-- Implement's SDK check depends on gsd-atlas's SDK pack (option C) or an equivalent. Until it exists, Implement uses the code graph only.
+- Repository-enabled Triage has been exercised in replay; graph lookup and its Triage comparison remain unimplemented.
+- Implement's proposed SDK check depends on gsd-atlas's SDK pack (option C) or an equivalent. The proposed graph lookup is not yet available to Implement.
 - Nothing here sends code off the machine. Option A's telemetry must be off by configuration Warden sets, not by trust.
 
 ## Proposed amendment (2026-11-30): relationship provenance is context, not authority

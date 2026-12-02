@@ -16,7 +16,7 @@ not been implemented and does not change those task-specific permissions. See
 
 The owner asked which MCP servers might help Warden's tasks. The shortlist note ranks six candidates to evaluate, rejects or holds the rest, and adopts none. Two things in it need a decision rather than a measurement.
 
-**The configuration a qualification covers does not include the tool surface.** PRD §9 [H] (ADR 0022's amendment) lists the model identity, the harness name and major version, the settings that change model behavior and any adapter digest. A verdict's provenance records tier, endpoint, model and harness (`packages/warden/src/runner/provenance.ts`). Neither says which tools or MCP servers the session could call. Today the surface is nearly empty: Triage and Retro have no tools, Review has `read` and `list` over a snapshot when one exists, and the adapter's OpenCode config carries no MCP entry. ADR 0028 proposal 3 would give Triage read and list tools, and any MCP candidate would add more. Shrivastava's lesson from running many connectors, that the regression suite must run on every connector change and every model, and that a connector which takes an existing one's questions should fail the check, has no home in Warden's rules yet.
+**The configuration a qualification covers does not include the tool surface.** PRD §9 [H] (ADR 0022's amendment) lists the model identity, harness major version, behavior settings and adapter digest. A verdict's provenance records tier, endpoint, model and harness, but not a complete session tool or MCP inventory. Review and Triage can use read-only repository tools; Implement and Rework also have contained file-writing tools. No MCP candidate is adopted. Shrivastava's proposed regression and overlap checks for connector changes are not implemented.
 
 **Nothing says how a tool leaves, or how a server's own claims are treated.** The MCP specification says clients "MUST consider tool annotations to be untrusted unless they come from trusted servers" (tools page, version 2026-07-28). A server's `readOnlyHint` is a claim like any other model-adjacent claim in Warden. And Shrivastava's own open question, "how do we retire a connector", applies to any surface that only ever grows.
 
@@ -46,7 +46,7 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 ### What this does not change
 
 - No MCP server is adopted, enabled or scheduled. The shortlist is for evaluation only.
-- Sessions stay fresh and bounded; Warden stays the only writer; credentials stay out of sessions (ADRs 0004, 0006, 0011, 0012).
+- Sessions stay fresh; applicable measured or operator-configured budgets remain explicit. Warden stays the only GitHub writer and credentials stay out of sessions (ADRs 0004, 0006, 0011, 0012).
 - The approved lookup protocol ([CODE-INTELLIGENCE-OPTIONS](../research/CODE-INTELLIGENCE-OPTIONS.md) section 5) and its thresholds are unchanged; the shortlist adds arms to it.
 - No enterprise access-control scheme, no per-audience answers and no "continue on a stated assumption" rule is taken from the talk; uncertainty still abstains or escalates (ADR 0008).
 

@@ -106,9 +106,12 @@ trials; that is not an audit or removal of every constraint in Warden.
   glob/grep default to 100 matches; read pages are capped at 2000 lines/entries.
   Correct retrieval must follow offsets or narrow searches, not interpret an
   incomplete result as absence.
-- The executor currently retains a 4000-character output tail plus a full-output
-  hash. The extra 1500-character handoff cut was removed; the original retention
-  ceiling was not. A hash cannot recover discarded output.
+- The executor currently retains a 4000-character tail and a hash of its captured
+  stdout followed by stderr. Capture stops accepting additional chunks for each
+  stream after approximately 200,000 characters by default; the hash therefore
+  does not necessarily cover the complete process output. The extra
+  1500-character handoff cut was removed; the capture and tail ceilings were
+  not. A hash cannot recover discarded output.
 - Implement result schemas still have string/item bounds, takeover input still
   clips abandoned patches at 20000 characters, and the existing verification
   loop defaults to three fix sessions. These were observed, not changed or

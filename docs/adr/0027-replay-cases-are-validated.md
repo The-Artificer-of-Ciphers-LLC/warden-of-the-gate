@@ -8,6 +8,13 @@
 
 ## Context
 
+**Implementation gap:** the current `validateSet` checks structural properties,
+including alternative citation ranges, but does not run the four per-case
+scorer canaries or emit the rejected-case accounting specified below. Do not
+treat a `--validate-only` success as those checks or as semantic validation.
+See the [replay reference](../replay-reference.md). The decision below remains
+the target, not a claim that the target is implemented.
+
 PRD §11 makes the replay set the evidence behind live activation, and ADR 0022 makes it the evidence that a new model may give auto-merge verdicts. The set is curated by the maintainer and scored deterministically. Today `replay/replay.ts` `validateSet` checks a case's shape only: a unique id, files and an expectation for a review case, a kind and outcome for a triage case. It does not check that the case can be scored the way the curator meant.
 
 A case can be wrong in ways a shape check does not see. A known defect can name a file the case does not include or lines the reviewer is never shown, so no review can match it. A triage case can list so many acceptable answers that any output passes. A case can name a commit the local clone does not hold, so its context is missing on one machine and present on another. Each of these makes the gate number wrong without anyone noticing.
@@ -25,6 +32,11 @@ The checks below, and the repeated-trial scoring ADR 0018 already decided, use o
 - A review case with known defects passes when every known defect is matched (same file and same changed hunk, or the curated lines; PRD §11) and no finding is left outside the known and verified-real ones.
 - A clean review case passes when no finding is left outside the verified-real ones.
 - A triage case passes when the output's kind and outcome are each among the acceptable values.
+
+The current scorer also supports curator-approved `alsoAt` ranges for the same
+defect without increasing its denominator. Those ranges still need independent
+semantic adjudication; a location match alone does not establish a correct
+causal finding.
 
 ### Four checks per case, with no model
 

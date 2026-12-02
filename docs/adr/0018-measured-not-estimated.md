@@ -19,6 +19,15 @@
 
 ## Context
 
+**Replay evidence update:** the selected eight-case repository-enabled retry
+completed 8/8 cases versus 6/8 before, while review recall remained 0/3 and
+triage matches 2/4. Multiple settings changed, and automatic routing did not
+identify the same underlying model across trials. This is diagnostic evidence,
+not a qualification or a model comparison. Saved reports now retain an
+execution manifest and full accepted triage decisions; see the
+[replay reference](../replay-reference.md) and
+[research synthesis](../research/AGENT-HARNESS-EVALUATION.md).
+
 PRD §11 lists what Warden tracks, and Retro reviews outcomes over a window (§5 Retro). Nothing compares those outcomes with a baseline, so a regression can hide inside a healthy-looking total.
 
 Sumner ran a long agent project on an hourly scorecard that showed the previous and current version side by side, "so that way it was easy to see if numbers went up or down". His closing lesson was "if you're not actively re-measuring, then it's going to like get worse".
