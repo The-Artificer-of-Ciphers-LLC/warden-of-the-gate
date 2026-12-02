@@ -7,6 +7,13 @@
 
 ## Context
 
+**Implementation update:** the first fix session receives the executor's
+failing-base output tail; later fix sessions receive failing-candidate tails
+through the same handoff. The prior additional 1,500-character cut was removed,
+but the executor's existing 4,000-character tail and the configured loop-turn
+limit remain. Neither a failure exit nor a model's explanation alone proves
+that a test reproduces the reported behavior.
+
 Practitioners agree that letting an agent verify its own work is the biggest single improvement (Boris Cherny estimates 2-3x; Simon Willison: deliver code you have proven to work). Today Implement runs one session, then the executor judges once: a red result ends the attempt. Rework is the only retry, and each round is a full cycle.
 
 A loop has a known failure mode. On ImpossibleBench, more feedback rounds raised cheating from 33% to 38%: the more an agent is pushed toward green, the more it bends the tests. The loop is safe only when the tests are frozen (ADR 0014).

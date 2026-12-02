@@ -14,7 +14,7 @@ The first design ran all AI work in one vendor's agent on the maintainer's machi
 - All AI work runs through open harnesses. The MVP uses OpenCode on a maintainer-operated Mac, retains mlx-serve for development/testing and offers a LiteLLM OpenAI-compatible gateway as an explicit connection option. The approved [provider-neutral API design](../research/MODEL-CONNECTIONS.md) governs other endpoint styles. Pi is a later adapter; Bionic is an optional interactive surface. No vendor-locked agent is a Warden platform.
 - MVP AI runs are manually triggered, once-through scans, not recurring local polling. Event-driven GitHub webhooks follow MVP validation. Scheduled and real-time operation remain later configuration directions rather than MVP daemon requirements.
 - GitHub Actions only does non-AI work: intake labels, claims, stale timers, nudges, ledger dates, metrics.
-- Each batch handles items one at a time in fresh sessions, with an item cap and turn limits.
+- Each batch handles items one at a time in fresh sessions. Limits for a deployment or experiment are explicit; the 2026-11-29 owner direction removes unmeasured default session and prompt limits.
 
 ## Consequences
 
@@ -46,6 +46,12 @@ Owner, 2026-11-28, in his words: "drop lmstudio we aren't using it" and "we are 
 ## LiteLLM gateway connection option (2026-11-30): same harness, explicit endpoint selection
 
 The requested alternative is a direct authenticated OpenAI-compatible LiteLLM gateway provider, not a new VS Code-dependent harness or a replacement for mlx-serve. The [research and setup profile](../research/LITELLM-INFERENCE-PROVIDER.md) separate a standalone OpenCode connection from Warden integration.
+
+**Replay update:** a separately selected experimental loopback broker now supports
+diagnostic replay. It records the upstream origin and cannot qualify an endpoint
+or activate live work. This is not the planned direct gateway integration, an
+approval of its endpoint, or proof of the underlying model selected by an alias.
+See the [replay reference](../replay-reference.md).
 
 The gateway host is environment configuration: for example, the Chat Completions route is `https://inference.example.com/v1/chat/completions`, while provider API-root configuration uses `https://inference.example.com/v1`. Exact model, token limits, capabilities and cost remain operator-confirmed values. VS Code secret placeholders and model-picker selections are not inherited by the isolated runner.
 

@@ -7,6 +7,13 @@
 
 ## Context
 
+**Implementation distinction:** replay reports now record several configuration
+settings, but an automatic broker alias does not identify the model actually
+routed. Experimental broker replay cannot qualify an endpoint. Recording the
+complete tool surface and MCP digests is proposed in
+[ADR 0030](0030-tool-surface-is-configuration-mcp-joins-by-replay.md), not
+implemented qualification enforcement.
+
 Armin Ronacher says you learn what to trust an agent with "after each model release", or start from "a base level with each family's new generation" [16:23-16:44]. That is his practice, not a measurement.
 
 Warden's own rules already lean this way. ADR 0018 runs the replay regression and capability sets on every model, harness, prompt or configuration change. The owner decided on 2026-11-26 that a model whose live rate leaves its limits has auto-merge paused for that model, and that only the maintainer lifts the pause, after its regression set passes again on replay. ADR 0018 does not say what a model that has never been measured may do. Without a rule, a new model's verdicts could make PRs eligible for auto-merge on its first day, with no live rate to drift.

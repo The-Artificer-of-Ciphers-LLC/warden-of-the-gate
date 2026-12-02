@@ -18,6 +18,16 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 
 ## Consequences
 
+- **Current adapter update:** the shared output contract describes the granted
+  tools even for writable sessions. OpenCode extracts the latest assistant
+  message rather than joining progress messages into the final answer. With
+  repository context, the verified OpenCode 2.4.3 tools are `read`, `glob` and
+  `grep`; `read` lists directories. Tool availability and pagination are not
+  proof of complete retrieval. See the [replay reference](../replay-reference.md)
+  and [trace research](../research/AGENT-HARNESS-EVALUATION.md).
+- Unset model-turn, tool-call and wall-time budgets are unbounded; finite
+  operator-configured budgets are enforced by the runner. The P0 finite-cap
+  observations below describe that experiment, not current default limits.
 - Adding a harness means adding an adapter plus its preflight; the core, config schema and result contracts stay stable.
 - Ajv rejects malformed results, but valid JSON is not evidence of safe intent. The deterministic core also validates scope, identities, current revisions/policy, evidence and approvals before submitting any effect.
 - Effective tool permissions, actual local provider resolution, cancellation, isolation and protected verification results require capability tests against the pinned harness. Adapter availability alone does not establish safety.

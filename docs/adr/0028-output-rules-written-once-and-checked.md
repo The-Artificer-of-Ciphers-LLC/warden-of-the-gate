@@ -7,6 +7,15 @@
 
 ## Context
 
+**Current implementation and evidence:** repository-enabled Review and Triage
+use `read`, `glob` and `grep`; `read` handles directories, not a separate `list`
+tool. Triage receives a snapshot when context is supplied, and required-context
+replay refuses missing snapshots. Citation-to-snapshot validation and automatic
+orientation are not implemented. The original context and proposed decisions
+below are historical, not a claim that all proposals shipped. The
+[harness investigation](../research/AGENT-HARNESS-EVALUATION.md) records why
+correcting tool guidance alone did not recover the traced defect.
+
 The 2026-11-28 replay baseline did not qualify: 42% agreement on blocking findings and 44% on triage, against the 90% bar ([REPLAY-QUALIFICATION-2026-11-28](../research/REPLAY-QUALIFICATION-2026-11-28.md)). The owner's view is that prompting and guardrails, not the model, are the problem.
 
 Coyle's argument is that the reliable part of an agent sits outside the model, as rules checked in code: "the model proposes, the constraint layer disposes, and nonsense never scores", every hand-off between steps is "a contract", and the rule is written once so "any engine can enforce it". He names fixing reliability with more natural-language instructions as an anti-pattern.
@@ -47,7 +56,7 @@ The prompt's rules section, the schema's limits and the post-schema checks are a
 
 ### 3. Triage gets the repository it is asked to judge
 
-- The triage session gets the same read-only repository snapshot at the base revision that the review session uses (`repoContext`: read and list tools only, no network, no writes), so the `not-actionable` rule can be applied to the code it names.
+- The triage session gets a read-only repository snapshot appropriate to the issue revision (`repoContext`: `read`, `glob` and `grep`, no network or writes), so the `not-actionable` rule can be applied to the code it names. Review's required snapshot is at the PR head.
 - A `citation` evidence item names a repository path. The check rejects the whole result if that path is not in the snapshot. When no snapshot is available, the prompt does not offer `citation`.
 - Searching other issues for duplicates is not added. Intake already flags duplicate candidates and never decides them (PRD §5 Intake).
 
@@ -55,7 +64,7 @@ The prompt's rules section, the schema's limits and the post-schema checks are a
 
 By replay, as ADR 0018 and PRD §11 require: a full run before and after on the same cases, comparisons on the cases both configurations scored, and the dev and holdout split once it exists. A change that does not move the numbers is still kept if it removes a disagreement between two copies of a rule, because that is a defect path on its own.
 
-**Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run the Triage replay twice: with the read-only snapshot and its read and list tools alone, and with the same plus a short orientation block that Warden builds without a model at the top of the prompt: the repository's top-level layout, the headings of its README, and the paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser reports that an agent told to "go look around" a database does worse than one given a map, and the DoorDash and Anthropic posts he points to (self-reported) credit mapped, curated context for large eval gains. None of it is code-triage evidence, so it is judged here the same way as everything else: both runs on the cases both scored. The orientation block is kept only if it moves the numbers.
+**Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run Triage replay with the read-only snapshot and its `read`, `glob` and `grep` tools, then with the same plus an orientation block that Warden builds without a model: the repository's top-level layout, README headings, and paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser's analytics findings do not establish a code-triage gain. Compare both configurations on the same cases; orientation remains unimplemented.
 
 ### What this does not change
 

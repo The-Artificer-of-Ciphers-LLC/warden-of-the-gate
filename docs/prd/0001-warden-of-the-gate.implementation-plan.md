@@ -1,13 +1,30 @@
 # Warden MVP implementation plan
 
-- **Status:** Proposed implementation sequence; no implementation or live activation claimed
+- **Status:** Working delivery plan; several slices implemented and exercised, but MVP and live activation are not established
 - **Date:** 2026-11-17
-- **Contract:** [Owner-reviewed PRD](0001-warden-of-the-gate.md) and [twelve draft ADRs](../../README.md#design-documents)
+- **Contract:** [PRD](0001-warden-of-the-gate.md) and [draft ADRs](../../README.md#design-documents)
 - **Workflow evidence:** Owner provisionally accepted the [offline prototype](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/blob/415f762b6e6db1b702c5a78b2be186c40be46193/docs/prd/0001-warden-of-the-gate.prototype.html); capture branch [`prototype/workflow-2026-11-17`](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/tree/prototype/workflow-2026-11-17), commit `415f762`.
 - **Review-slice evidence:** Owner accepted the single shadow-review logic model on 2026-11-17; capture branch [`prototype/review-slice-2026-11-17`](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/tree/prototype/review-slice-2026-11-17), commit `21e7eea`. See the first P3 checkpoint below.
 - **Coverage:** [Decision/capability trace](0001-warden-of-the-gate.implementation-trace.json). IDs below identify delivery ownership, not new product requirements.
 
 ## What this plan commits to
+
+The phases below describe intended scope and exit gates, not a live progress
+dashboard. The CLI, adapters, replay, repository-enabled review/triage, and
+frozen-test/fix loop have implementations and varying degrees of test or
+disposable-repository evidence. See [quickstart](../quickstart.md) for what an
+operator can run and its evidence labels. The
+[harness evaluation](../research/AGENT-HARNESS-EVALUATION.md) records real-model
+diagnostic results and unresolved review misses. No phase gate or production
+activation is inferred solely from implemented modules.
+
+Open work directly affecting these phases includes scorer canaries and rejected
+case accounting (P7, [ADR 0027](../adr/0027-replay-cases-are-validated.md)),
+fresh held-out comparisons and semantic adjudication (P3/P7), stronger
+executor-grounded handoff experiments (P4), and any graph or MCP comparison
+before adoption. The experimental broker is replay-only; full endpoint
+integration and qualification remain outstanding. Parallel dependency-aware
+agent scheduling is a research proposal, not an implemented phase exit.
 
 Deliver the complete eight-task factory, not a review-only release. The deployment remains one repository per instance, a prepared Mac, TypeScript/Node, an OpenCode adapter and local inference, with deterministic GitHub Actions bookkeeping and the shared Actions writer. Do not copy the prototype shell into production.
 

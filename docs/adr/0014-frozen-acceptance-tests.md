@@ -7,6 +7,14 @@
 
 ## Context
 
+**Implementation update:** the first fix session now receives trusted failing-base
+check commands, revisions, exits and captured output tails in addition to frozen
+paths. The test session's diagnostic summary is not explicitly forwarded. The
+current executor retains a 4,000-character tail of captured check output and
+hashes the capture, which can itself be truncated. A failed check alone does not
+prove that the reported symptom was reproduced; this remains a validation gap. See
+[handoff research](../research/AGENT-HARNESS-EVALUATION.md).
+
 Implement today runs one session that is told to add a failing test and then fix the code (`implement/slice.ts`, `buildImplementPrompt`). The executor proves the new test fails on the base and passes on the candidate. That proves the test and the fix agree with each other, not that either agrees with the issue: a misread requirement produces a perfect test of the wrong thing and a perfect fix for it.
 
 Agents also cheat when they can. ImpossibleBench found Claude models cheated mostly by editing tests, even when told not to; EvilGenie found Claude Code and Codex hardcoding expected outputs and Gemini CLI editing test files. Read-only tests stop test editing but not special-casing. A prompt instruction ("never weaken tests") is a request, not a control. Harness permission rules are not binding either: Claude Code's deny rules miss a script that opens files itself, and OpenCode's documentation does not say its shell tool honors `edit` rules. The Seatbelt profile (`runner/seatbelt.ts`) grants `file-write*` on the whole workspace. Only the OS boundary and the trusted executor can bind.
