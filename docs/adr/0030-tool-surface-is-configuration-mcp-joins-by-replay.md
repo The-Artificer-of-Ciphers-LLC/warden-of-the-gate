@@ -1,0 +1,69 @@
+# The tool surface is part of the configuration, and an MCP server joins only by replay
+
+- **Status:** Proposed (2026-12-01); awaiting owner review. Merging this research does not ratify the proposals.
+- **Date:** 2026-12-01
+- **Research:** [Shrivastava, "Platform Challenges Beyond MCP"](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md) (Netflix, AI Engineer Code Summit 2026), and the [MCP evaluation shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md) it prompted
+- **Builds on:** [ADR 0004](0004-local-first-open-harness-runtime.md) (isolation), [ADR 0006](0006-agentrunner-adapter-seam.md) (the adapter validates effective tool permissions), [ADR 0011](0011-credential-controller.md) (no write credentials in sessions), [ADR 0013](0013-code-lookup.md) (Warden runs the lookup, not the model), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (a qualification covers one configuration), [ADR 0028](0028-output-rules-written-once-and-checked.md) (Triage gets a read-only snapshot)
+
+## Context
+
+The tool inventory in this section describes the earlier research snapshot, not
+the current OpenCode 2.4.3 catalog. Review and repository-enabled Triage use
+`read`, `glob` and `grep`; `read` lists directories, and there is no `list` tool.
+Implement and Rework also have controlled file-writing tools. This proposal has
+not been implemented and does not change those task-specific permissions. See
+[the harness evaluation](../research/AGENT-HARNESS-EVALUATION.md).
+
+The owner asked which MCP servers might help Warden's tasks. The shortlist note ranks six candidates to evaluate, rejects or holds the rest, and adopts none. Two things in it need a decision rather than a measurement.
+
+**The configuration a qualification covers does not include the tool surface.** PRD §9 [H] (ADR 0022's amendment) lists the model identity, the harness name and major version, the settings that change model behavior and any adapter digest. A verdict's provenance records tier, endpoint, model and harness (`packages/warden/src/runner/provenance.ts`). Neither says which tools or MCP servers the session could call. Today the surface is nearly empty: Triage and Retro have no tools, Review has `read` and `list` over a snapshot when one exists, and the adapter's OpenCode config carries no MCP entry. ADR 0028 proposal 3 would give Triage read and list tools, and any MCP candidate would add more. Shrivastava's lesson from running many connectors, that the regression suite must run on every connector change and every model, and that a connector which takes an existing one's questions should fail the check, has no home in Warden's rules yet.
+
+**Nothing says how a tool leaves, or how a server's own claims are treated.** The MCP specification says clients "MUST consider tool annotations to be untrusted unless they come from trusted servers" (tools page, version 2026-07-28). A server's `readOnlyHint` is a claim like any other model-adjacent claim in Warden. And Shrivastava's own open question, "how do we retire a connector", applies to any surface that only ever grows.
+
+## Decision (proposed)
+
+### 1. The tool surface is part of the configuration
+
+- Every session records its tool surface with its provenance: the allowed tool names and, for each MCP server, the server name, its exact version or content digest, and a digest of the tool list it reported after Warden's own allowlist.
+- A change to any of them is a new configuration under ADR 0022: its verdicts do not count toward auto-merge until it qualifies on replay, and comparisons run within one configuration (PRD §9 [H]).
+- Warden decides which tools are read-only, by exact name, from its own table. A server's annotations are never the decision. Review and Triage receive only read tools; Implement and Rework retain their existing contained file-writing permissions. GitHub effects remain proposals the writer applies after validation (ADR 0012), not session-held write credentials (ADR 0011).
+- Preflight fails closed if the live session lists a server or tool that is not on the recorded surface, or a tool list whose digest differs. Warden writes every server entry into the harness config itself; maintainer and repository MCP configuration never loads (ADR 0004).
+
+### 2. A server joins by replay and leaves by replay
+
+- **Joining.** A full replay with and without the server, compared on the cases both configurations scored, with the dev and holdout split once it exists (ADR 0018, ADR 0028). Beyond the task metrics, the report lists every case the baseline got right that the candidate changed (the overlap check), the share of sessions that called a tool and the share of calls that changed the answer, prompt cost including tool definitions, denied calls per 1,000, and wrong-revision citations (target zero).
+- **First try is Mode A.** The runner starts the server and puts its cited answers in the packet, as ADR 0013 does for the compiler lookup, before any session calls a tool of its own. Mode B (the session calls tools) is tried only for a read-only set named by exact tool name, and only after Mode A showed the server's answers help.
+- **Leaving.** The same replay without the server; if the numbers do not move beyond the interval, it is removed from the surface and its configuration is retired.
+
+### 3. One authoritative source per class of fact, written once
+
+A table in the docs (not in code, and not a second copy of the rules ADR 0028 puts in code) names the owner of each class of fact: symbol definitions and references (the compiler-backed lookup, ADR 0013), item and review state (the ledger, ADR 0012), maintainer rulings (the decision corpus), repository file contents (the read-only snapshot). A candidate server may answer a question an owner already answers only as a labeled second source. Where they disagree, both are shown and nothing is chosen by recency; the disagreement is a replay finding. Missing or contradicted precise evidence never helps authorize a merge (ADR 0013).
+
+### How each is judged
+
+Proposals 1 and 3 change recorded fields and a document, not behavior; they are judged by a test that fails when a session starts with a surface that is not recorded, and by review of the table. Proposal 2 is the judging method itself and is exercised the first time a candidate is armed. None is a measurement of model quality; the candidates' effect is measured as ADR 0018 requires.
+
+### What this does not change
+
+- No MCP server is adopted, enabled or scheduled. The shortlist is for evaluation only.
+- Sessions stay fresh and bounded; Warden stays the only writer; credentials stay out of sessions (ADRs 0004, 0006, 0011, 0012).
+- The approved lookup protocol ([CODE-INTELLIGENCE-OPTIONS](../research/CODE-INTELLIGENCE-OPTIONS.md) section 5) and its thresholds are unchanged; the shortlist adds arms to it.
+- No enterprise access-control scheme, no per-audience answers and no "continue on a stated assumption" rule is taken from the talk; uncertainty still abstains or escalates (ADR 0008).
+
+## Consequences
+
+- A tool added in one place, whether an MCP server or ADR 0028's snapshot tools, cannot silently change what a qualification means.
+- Provenance and the session record grow by a short surface descriptor; the digest is cheap to compute at preflight.
+- Every candidate costs a replay run before it can matter, which is the point: the talk's cost of connecting is low and its cost of reactive debugging high.
+- Whether OpenCode 2.x runs a configured local MCP server inside the contained process is unverified and is a capability-spike item (ADR 0006); this ADR does not assume the answer.
+- Recording the existing surface would initially add provenance, not grant new tools.
+
+## Owner decision
+
+Pending. The three proposals remain open for owner review.
+
+## Related
+
+- PRD §5 (task contracts), §7 (lookup), §9 [H] and its [M] companion, §11
+- [Shrivastava note](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md) and [MCP shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md)
+- [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): the same-day talk that says MCP over source systems works poorly for analytics

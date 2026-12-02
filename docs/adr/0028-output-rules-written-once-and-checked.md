@@ -55,6 +55,8 @@ The prompt's rules section, the schema's limits and the post-schema checks are a
 
 By replay, as ADR 0018 and PRD §11 require: a full run before and after on the same cases, comparisons on the cases both configurations scored, and the dev and holdout split once it exists. A change that does not move the numbers is still kept if it removes a disagreement between two copies of a rule, because that is a defect path on its own.
 
+**Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run the Triage replay twice: with the read-only snapshot and its read and list tools alone, and with the same plus a short orientation block that Warden builds without a model at the top of the prompt: the repository's top-level layout, the headings of its README, and the paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser reports that an agent told to "go look around" a database does worse than one given a map, and the DoorDash and Anthropic posts he points to (self-reported) credit mapped, curated context for large eval gains. None of it is code-triage evidence, so it is judged here the same way as everything else: both runs on the cases both scored. The orientation block is kept only if it moves the numbers.
+
 ### What this does not change
 
 - No ontology language (RDF, OWL, SHACL) is added. JSON Schema and TypeScript checks already express allowed values, single-value and disjointness rules; a second rule language would be a second copy of every rule.
@@ -104,4 +106,5 @@ The 2026-11-30 tool-boundary amendment is a separate proposal awaiting owner rev
 
 - PRD §5 Triage, §5 Review, §11
 - ADR 0013 (code lookup), ADR 0018 (measured), ADR 0022 (qualification), ADR 0027 (replay cases are checked)
+- [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): context as a maintained map, and why Triage may need one
 - [Maddalone note](../research/TALK-MADDALONE-SOFTWARE-FACTORIES.md): the owner's position that duplicated logic means duplicated defect paths
