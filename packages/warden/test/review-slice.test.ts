@@ -53,6 +53,29 @@ test('1 one clean review: accepted only at the end, a draft card for the maintai
   await assert.rejects(async () => { const { readOnly } = await import('../src/github/store.ts'); await readOnly(r.world.view('x')).createComment(r.n, 'x'); }, /READ-ONLY/);
 });
 
+test('reference input gives the reviewer the diff and whole-file access without inlining unrelated file contents', async (t) => {
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const whole = `${'unchanged context\n'.repeat(5000)}changed implementation\n`;
+  const r = rig({ fileInput: 'reference', fileText: async () => { throw new Error('reference input must not inline whole files'); } });
+  t.after(r.cleanup);
+  const runner = new FakeRunner(GOOD, (req) => {
+    const prompt = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8');
+    assert.match(prompt, /@@ -1 \+1 @@/);
+    assert.match(prompt, /\.\/repo\/src\/auth\/refresh.ts/);
+    assert.doesNotMatch(prompt, /unchanged context/);
+    assert.equal(readFileSync(join(req.packetDir, 'repo/src/auth/refresh.ts'), 'utf8'), whole);
+    assert.equal(req.repoContext, true);
+    assert.ok(req.tools.allow.includes('grep'));
+    return done(CLEAN);
+  });
+  const result = await r.scan(runner, { context: (dest) => { mkdirSync(join(dest, 'src/auth'), { recursive: true }); writeFileSync(join(dest, 'src/auth/refresh.ts'), whole); }, requireContext: true });
+  assert.equal(result.kind, 'accepted', result.reason);
+  const absent = rig({ fileInput: 'reference' }); t.after(absent.cleanup);
+  const blockedRunner = new FakeRunner(GOOD, () => done(CLEAN));
+  assert.equal((await absent.scan(blockedRunner)).kind, 'blocked');
+  assert.equal(blockedRunner.calls, 0, 'reference input cannot silently run without whole-file access');
+});
+
 test('2 model down or wrongly routed: refused, no run started, no attempt consumed, no hosted fallback', async (t) => {
   const r = rig(); t.after(r.cleanup);
   const down = new FakeRunner({ ok: false, resolvedModel: 'local-default', isolation: 'seatbelt', failures: ['endpoint not answering'] }, () => done(CLEAN));
@@ -181,11 +204,12 @@ test('a material policy change invalidates the accepted review with a recorded r
   assert.equal(c.kind, 'reused'); assert.equal(c.baseAdvanced, true); assert.match(c.notice, /compatibility assessment is pending, not a full re-review/); assert.equal(runner.calls, 2);
 });
 
-test('repo context: a read-only snapshot is materialized under ./repo, the session gets the read-only tools (read, list, glob, grep) only, and a failed snapshot degrades to the plain packet', async (t) => {
+test('repo context: a read-only snapshot is materialized under ./repo, directory access uses read rather than an unavailable list tool, and a failed snapshot degrades to the plain packet', async (t) => {
   const r = rig(); t.after(r.cleanup); const seen: SessionRequest[] = []; let snap = '';
   const runner = new FakeRunner(GOOD, (req) => { seen.push(req); snap = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return done(CLEAN); });
   const o = await r.scan(runner, { context: async (dest) => { const { mkdirSync, writeFileSync } = await import('node:fs'); mkdirSync(dest, { recursive: true }); writeFileSync(join(dest, 'a.txt'), 'x'); } });
-  assert.equal(o.kind, 'accepted'); assert.deepEqual(seen[0].tools.allow, ['read', 'list', 'glob', 'grep']); assert.equal(seen[0].repoContext, true); assert.match(snap, /under \.\/repo/);
+  assert.equal(o.kind, 'accepted'); assert.deepEqual(seen[0].tools.allow, ['read', 'glob', 'grep']); assert.equal(seen[0].repoContext, true); assert.match(snap, /under \.\/repo/);
+  assert.doesNotMatch(snap, /read, list/);
   assert.equal(readFileSync(join(seen[0].packetDir, 'repo', 'a.txt'), 'utf8'), 'x');
   const r2 = rig(); t.after(r2.cleanup); const seen2: SessionRequest[] = [];
   const o2 = await r2.scan(new FakeRunner(GOOD, (req) => { seen2.push(req); return done(CLEAN); }), { context: () => { throw new Error('no such commit'); } });

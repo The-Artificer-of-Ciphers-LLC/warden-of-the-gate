@@ -120,6 +120,8 @@ Select the smallest provider combination that meets the required capability cont
 
 ## 6. Unresolved identification and limits
 
+*Update 2026-12-01:* the broader, ranked MCP evaluation shortlist, which adds CodeGraph and ast-grep as arms and identifies Memtrace's public repository and terms, is in [MCP-CANDIDATES-FOR-WARDEN.md](MCP-CANDIDATES-FOR-WARDEN.md). The paragraph below is left as written.
+
 The existing Warden research names Memtrace tools `get_impact` and `recall_decision`, but does not establish an unambiguous project URL/vendor/license. Do not compare unrelated products with that name. Keep it a candidate only after its exact source and terms are identified.
 
 No Warden-local performance or SDK-enforcement validation was performed. Candidate claims are time-bound to the inspected documentation; licenses, language coverage and interfaces must be rechecked at the version selected for shipping. The core recommendations do not depend on unverified star counts, inferred maturity from popularity, or a claim that one model's benchmark generalizes to another.

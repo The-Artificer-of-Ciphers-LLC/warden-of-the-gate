@@ -48,7 +48,12 @@ export class BudgetMonitor {
  *  exactly (audit 2026-11-29 item 9: the review's prompt overhead is measured, not estimated). */
 export function outputContract(req: Pick<SessionRequest, 'repoContext' | 'tools' | 'resultSchema'>): string {
   const names = req.tools.allow; const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-  return [(req.repoContext ? `You may use the ${list} tools on the repository under ./repo, but you must finish with your answer: reply` : 'No tools are available in this session: everything you need is above, so do not call any tool and do not read files. Reply') + ' with a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].join('\n');
+  const tools = names.length ? `Use the ${list} tools as needed${req.repoContext ? ' on the read-only repository under ./repo' : ' within the granted workspace permissions'} to investigate the task. Tool calls and intermediate progress are not your final answer.`
+    : 'No tools are available in this session; base your answer on the supplied packet.';
+  const navigation = req.repoContext && ['read', 'glob', 'grep'].every((name) => names.includes(name))
+    ? 'Tool paths are relative to the packet workspace. Use read({"path":"./repo"}) to list the repository directory. For glob and grep set "path":"./repo"; glob patterns are relative to that search root, e.g. glob({"path":"./repo","pattern":"tests/**"}), without a leading "./". Tool results may be paginated or truncated: follow read offsets and narrow searches to obtain missing relevant evidence. An incomplete result is not proof of absence.'
+    : '';
+  return [tools, navigation, 'Your final answer must be a single JSON object and nothing else (no prose, no code fences). It must conform to this JSON Schema:', JSON.stringify(req.resultSchema)].filter(Boolean).join('\n');
 }
 
 export type ValidatedResult = { accepted: true; output: unknown; result: SessionResult } | { accepted: false; reason: string; result?: SessionResult };

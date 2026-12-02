@@ -52,6 +52,7 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0027](docs/adr/0027-replay-cases-are-validated.md) | Replay cases are checked before they count | Accepted |
 | [ADR 0028](docs/adr/0028-output-rules-written-once-and-checked.md) | Output rules are written once, and each is checked or marked as judgment; Triage gets the repository it judges | Proposed |
 | [ADR 0029](docs/adr/0029-graph-lookup-for-triage-review-implement.md) | A read-only graph lookup serves Triage, Review and Implement, and must beat the ADR 0013 pack on replay | Proposed |
+| [ADR 0030](docs/adr/0030-tool-surface-is-configuration-mcp-joins-by-replay.md) | Tool surface provenance and replay for MCP candidates | Proposed |
 
 ## Research
 
@@ -71,6 +72,9 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 - [Open Knowledge Format backend evaluation](docs/research/OKF-BACKEND-EVALUATION.md): keep the MVP's existing state and recovery stores; OKF is a possible read-only decision-knowledge export, not a database or authority protocol, and needs a real consumer and measured benefit before adoption.
 - [LiteLLM inference-provider option](docs/research/LITELLM-INFERENCE-PROVIDER.md): OpenAI-compatible gateway alongside mlx-serve, VS Code versus standalone OpenCode setup, URL/auth mapping, current Warden integration blockers and required capability/containment checks; no live support claimed.
 - [Replay agreement causes](docs/research/REPLAY-AGREEMENT-CAUSES-2026-11-28.md): why Qwen 2bpw and Inkling bf16 score almost the same on replay; scoring artefacts, diff-only context, line counting, sampling settings, whole-result rejection and triage inputs, ranked fixes, and a sourced code-graph comparison (codegraph, gsd-atlas, SCIP and others) behind proposed [ADR 0029](docs/adr/0029-graph-lookup-for-triage-review-implement.md).
+- [Fraser data-team-context talk](docs/research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): Fivetran's CEO on giving agents a maintained map of the data instead of open exploration; mostly confirms Warden's context design, and adds one measurement variant to [ADR 0028](docs/adr/0028-output-rules-written-once-and-checked.md) (Triage orientation block).
+- [Shrivastava MCP talk](docs/research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md): Netflix on connectors that disagree and the evals that catch it; finds that the tool surface is not part of what a qualification covers, and is the basis for proposed [ADR 0030](docs/adr/0030-tool-surface-is-configuration-mcp-joins-by-replay.md).
+- [MCP candidates for Warden](docs/research/MCP-CANDIDATES-FOR-WARDEN.md): ranked evaluation shortlist (nothing adopted) of MCP servers by task, with security under ADR 0004, 0006 and 0011 and how each is judged by replay.
 
 The owner confirmed the shared MVP product understanding on November 17, 2026; the PRD review is complete and ready for implementation planning. Its final section names the remaining technical choices and capability proofs. No implementation, local-model benchmark or live activation is claimed by this documentation.
 

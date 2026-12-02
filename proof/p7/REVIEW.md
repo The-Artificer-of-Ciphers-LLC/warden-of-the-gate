@@ -2,6 +2,12 @@
 
 Mark each row keep or drop. A drop list is all the agent needs; everything else is kept. The set is signed as curated by the owner only after this review.
 
+## Input and expectation caveats
+
+The builder now preserves the full issue body instead of silently cutting it at 6,000 characters. Existing sets and reports are unchanged. It still fetches current API text, not an issue-time reconstruction, and does not include issue discussion; a historical repository snapshot alone does not make the complete input historical. Freeze and audit the actual task inputs before treating a rerun as comparable or suitable for qualification.
+
+The expectations below require semantic review, not only agreement with mined labels. A maintainer's `wontfix` decision does not by itself establish Warden's `not-actionable` outcome. Absence of a later regression reference does not prove a PR is defect-free. Keep the original decisions/results, and version any evidence-backed corrections or approved alternative citation ranges before rescoring; do not relabel to make a run pass.
+
 ## PRs: what the reviewer must find (mustFind) or must leave alone (clean)
 
 | id | expectation | title | basis |

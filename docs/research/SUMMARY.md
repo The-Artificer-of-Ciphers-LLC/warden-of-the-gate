@@ -1,5 +1,15 @@
 # Project Research Summary
 
+## Current harness evaluation research (2026-12-01)
+
+[Evidence-led debugging and dependency-aware agent handoffs](AGENT-HARNESS-EVALUATION.md)
+checks both requested debugging articles against primary sources, distinguishes
+the measured replay/trace outcomes from hypotheses, inventories remaining handoff
+constraints, and proposes controlled investigation/execution and decomposition
+experiments. General multiagent scheduling and executable review investigation
+remain proposed, not implemented. The original research snapshot below is dated
+2026-11-10; use the current code, glossary and dated follow-ups for runtime behavior.
+
 **Project:** The Warden of the Gate (`/warden`, `.github/warden.yml`)
 **Domain:** A Claude Code plugin that runs locally in batches as an AI-assisted maintainer for a GitHub repo. GitHub Actions does the non-AI bookkeeping, and posts go out under a GitHub App identity.
 **Researched:** 2026-11-10
@@ -296,6 +306,25 @@ Talk on shipping Bun's agent-written ahead-of-time compiler, read in full 2026-1
 - **Proposed (owner decisions, ADR 0018):** model estimates treated as claims; abstentions revisited in Retro.
 - **Follow-up research 2026-11-26:** feature-test placement (decided, above) rests on Software Engineering at Google ch. 12, Beck and Shi et al., FSE 2014; measuring redundancy by mutants killed was decided 2026-11-27 (card only). Scorecard sources: NIST/SEMATECH robust statistics and control charts, the Google SRE Workbook's multiwindow alerting, and the OECD/JRC composite-indicator handbook. A model scorecard of per-model replay regression and capability sets with confidence intervals, plus live override, dismissal and abstention rates on p-chart control limits; decided 2026-11-26 that a rate past its limit also pauses auto-merge for that model (Anthropic agent-eval and eval-statistics guidance; NIST/SEMATECH; Google code-review ML).
 - **Not adopted:** 140 parallel agents and batch writing (one implementation PR at a time); long-lived subagents (conflicts with fresh bounded sessions); rewrite over refactor; "try harder" nudging; the performance figures as targets. Counterpoint kept: Bun's Rust rewrite still had 19 post-merge regressions, so pre-existing tests are strong evidence, not complete evidence.
+
+### External check: Fraser, "The New Job of the Data Team Is Providing Context to AI" (Fivetran, AI Engineer Code Summit, Nov 2026)
+
+Talk on giving analytics agents a maintained map of the warehouse (an `AGENTS` schema) instead of open exploration or a pile of MCP connections, read in full 2026-12-01. Full analysis, claim list and verification table: [TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md](TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md). It is about data analytics, not code review or triage, and the speaker sells the layers he recommends; the talk reports no accuracy numbers.
+
+- **Strengthened:** context is the lever (supports the owner's view after the 2026-11-28 baseline, and ADR 0013's prefetched pack for Review); keep definitions in code; evals with known answers in CI (Warden's replay is stronger); new context starts inactive until it passes an eval (DoorDash's design, matching ADR 0022 and the Retro rule PRs).
+- **Verified:** the Fivetran and dbt Labs merger (closed 2026-06-01) and the Agents Schema spec and repo; DoorDash, Ramp, OpenAI and Anthropic each published a data-agent post, all self-reported. The claim that these agents use only the BI data stack is oversimplified (Ramp adds domain docs and value-inspection tools, OpenAI adds Slack, Docs and Notion plus memory, Kai is a general knowledge platform). "MCP over source systems fails" and "works better the smarter the model" are unverified.
+- **Proposed (owner decision, ADR 0028):** replay Triage with and without a Warden-built orientation block (repository layout, README headings, paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`); kept only if it moves the numbers. No PRD change.
+- **Not adopted:** a context catalog or metadata store, the `AGENTS` schema (no warehouse), vector search over past issues, "put the model in charge" (conflicts with bounded sessions), any figure from the talk as a target.
+
+### External check: Shrivastava, "Scaling Enterprise AI: Platform Challenges Beyond MCP" (Netflix, AI Engineer Code Summit, Nov 2026)
+
+Talk on what goes wrong when many MCP connectors feed one assistant (two connectors, two right answers, no owner), read in full 2026-12-01. Full analysis, claim list and verification table: [TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md](TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md). It is an internal-assistant field report with no measurements. The MCP candidates it prompted are in [MCP-CANDIDATES-FOR-WARDEN.md](MCP-CANDIDATES-FOR-WARDEN.md).
+
+- **Strengthened:** Warden's tool-less or read-only sessions and replay-gated configuration changes; evidence labels (ADR 0013's tiers) rather than crowning one source; read, reversible and irreversible actions mapped to tiered autonomy.
+- **Verified:** speaker, venue and slot; the two viewership figures are Netflix's own and measure different things (12.4M average minute audience across the card, nearly 17M peak for the fight). The speaker misdates the event (16 May, not 19 May). The 10,000-employee figure and the internal connector story are unverified.
+- **Gap found:** the configuration a qualification covers (PRD §9 [H]) and a verdict's provenance do not record the tool surface. Proposed (owner decision, ADR 0030, PRD [M]): record it, trust only Warden's own read-only classification (the MCP specification says annotations are untrusted), and let an MCP server join or leave only by replay with an overlap check.
+- **MCP shortlist (evaluation only, nothing adopted):** ranked gsd-atlas, CodeGraph, CodeGraphContext, ast-grep, mcp-language-server, GitHub MCP (read-only); rejected or held: Memtrace, Context7, Semgrep MCP, SonarQube MCP, Serena and five reference servers. Intake, Claim and Sweep are deterministic, so no server serves them.
+- **Not adopted:** RBAC-first, the "intuition" judge, continue-on-assumption for long-running agents, an enterprise rollout playbook, any figure from the talk as a target.
 
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 

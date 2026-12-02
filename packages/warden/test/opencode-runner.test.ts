@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
+import { BudgetMonitor, NO_BUDGETS } from '../src/runner/agent-runner.ts';
+import type { SessionRequest } from '../src/runner/agent-runner.ts';
 
 test('classifyBaseURL accepts only loopback literals and rejects lookalike hosts and userinfo tricks', () => {
   assert.equal(classifyBaseURL('http://127.0.0.1:11234/v1').local, true);
@@ -12,6 +14,42 @@ test('extractJson handles fenced and bare JSON and reports garbage instead of gu
   assert.deepEqual(extractJson('```json\n{"a":1}\n```').value, { a: 1 });
   assert.deepEqual(extractJson('Sure! {"a":2} done').value, { a: 2 });
   assert.ok(extractJson('no json here').error);
+});
+
+test('a tool investigation keeps its final answer separate from intermediate JSON and progress text', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-final-answer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'prompt.txt'), 'Investigate the changed function and its callers.');
+  const final = { verdict: 'changes needed', findings: [{ id: 'null-input' }] };
+  const messages = [
+    { id: 'a2', type: 'assistant', time: { created: 2 }, content: [{ type: 'reasoning', text: 'not part of the answer' }, { type: 'text', text: JSON.stringify(final) }] },
+    { id: 'a1', type: 'assistant', time: { created: 1 }, content: [{ type: 'text', text: 'I will inspect {"candidate":"null input"} before deciding.' }, { type: 'tool', name: 'read' }] },
+    { id: 'idle', type: 'idle', time: { created: 2 }, outcome: 'succeeded' },
+  ];
+  let prompts = 0;
+  const api = async (_method: string, p: string) => {
+    if (p === '/api/session') return ok200({ id: 's1' });
+    if (p.endsWith('/prompt')) { prompts++; return ok200({ time: { created: 1 } }); }
+    if (p.endsWith('/message')) return ok200(prompts === 1 ? messages : [{ id: 'repair-failed', type: 'idle', time: { created: 3 }, outcome: 'failed' }]);
+    throw new Error(`unexpected API call ${p}`);
+  };
+  const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 128000 });
+  t.mock.method(runner as unknown as { start(): unknown }, 'start', async () => ({ api, stop: async () => {} }));
+  t.mock.method(runner as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
+  const ac = new AbortController();
+  const request: SessionRequest = { task: 'review', item: 1, packetDir: dir, tools: { allow: ['read'] }, resultSchema: {}, budgets: NO_BUDGETS, expectedModel: 'm', repoContext: true };
+  const result = await runner.run(request, ac.signal, new BudgetMonitor(NO_BUDGETS, ac));
+  assert.equal(result.outcome, 'completed', result.reason);
+  assert.deepEqual(result.structuredOutput, final);
+  assert.equal(prompts, 1, 'a correct final answer must not be sent through a format-repair round');
+  messages[0].content = [{ type: 'reasoning', text: 'no final answer' }];
+  messages[1].content = [{ type: 'text', text: JSON.stringify(final) }];
+  prompts = 0;
+  const second = new AbortController();
+  const missing = await runner.run(request, second.signal, new BudgetMonitor(NO_BUDGETS, second));
+  assert.equal(missing.outcome, 'failed', 'a prior intermediate JSON object is not a substitute for a missing final answer');
 });
 
 test('turnShape says what filled a session\'s turns, so a model-turn budget hit in a session with no tools has a visible cause', () => {

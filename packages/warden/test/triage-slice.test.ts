@@ -40,7 +40,8 @@ test('triage uses a supplied repository snapshot with read-only tools, and refus
   const r = rig(); t.after(r.cleanup); let seen: SessionRequest | undefined;
   const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = req; assert.equal(readFileSync(join(req.packetDir, 'repo', 'example.txt'), 'utf8'), 'context'); return done(BUG); } };
   const result = await r.scan(runner, { context: (dest) => { mkdirSync(dest, { recursive: true }); writeFileSync(join(dest, 'example.txt'), 'context'); } });
-  assert.equal(result.kind, 'accepted'); assert.equal(seen?.repoContext, true); assert.deepEqual(seen?.tools.allow, ['read', 'list', 'glob', 'grep']);
+  assert.equal(result.kind, 'accepted'); assert.equal(seen?.repoContext, true); assert.deepEqual(seen?.tools.allow, ['read', 'glob', 'grep']);
+  assert.doesNotMatch(readFileSync(join(seen!.packetDir, 'prompt.txt'), 'utf8'), /read, list/);
   const bad = rig(); t.after(bad.cleanup); let calls = 0;
   const unused: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run() { calls++; return done(BUG); } };
   const failed = await bad.scan(unused, { context: () => { throw new Error('snapshot unavailable'); } });

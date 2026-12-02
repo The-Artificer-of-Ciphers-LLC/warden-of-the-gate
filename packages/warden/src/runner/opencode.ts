@@ -213,7 +213,7 @@ export class OpenCodeRunner implements AgentRunner {
   }
 
   /** The task writes `prompt.txt` into the read-only packet (task instructions plus untrusted data); the adapter only appends the output contract and
-   *  the JSON Schema and enforces the context budget. Contributor content is data: the session has no tools to act on it. */
+   *  the JSON Schema and enforces an explicitly configured prompt budget. Contributor content is data, not instructions. */
   private buildPrompt(req: SessionRequest): { text: string } | { error: string } {
     const task = readFileSync(path.join(req.packetDir, 'prompt.txt'), 'utf8');
     const text = [task, outputContract(req)].join('\n');
@@ -232,7 +232,7 @@ export class OpenCodeRunner implements AgentRunner {
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
       s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? []);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
-      const ses = await s.api('POST', '/api/session', { title: 'warden-review', model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
+      const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };
       const sid = ses.body.data.id as string;
       const p = await s.api('POST', `/api/session/${sid}/prompt`, { text: built.text }); if (p.status !== 200) return { outcome: 'failed', reason: `prompt ${p.status}`, usage: usage() };
@@ -269,7 +269,8 @@ export class OpenCodeRunner implements AgentRunner {
         if (idle.outcome !== 'succeeded') return { outcome: 'failed', reason: `session ended ${String(idle.outcome)}: ${JSON.stringify({ idle, errs: msgs.filter((m) => m.error || m.type === 'error').map((m) => m.error ?? m).slice(-2) }).slice(0, 240)}`, usage: usage() };
         dbg(round, msgs);
         const mine = msgs.filter((m) => !seen.has(key(m)) && m.type === 'assistant');
-        const text = mine.flatMap((m) => (m.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text)).join('').trim();
+        const final = mine.toSorted((a, b) => (a.time?.created ?? 0) - (b.time?.created ?? 0) || key(a).localeCompare(key(b))).at(-1);
+        const text = (final?.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('').trim();
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
         if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
         if (round === 0) {
