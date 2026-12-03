@@ -185,6 +185,20 @@ contract and relevant test belong in one investigation. Separate workers for
 
 ### Progress: evaluator canaries
 
+On 2026-12-03, an executable handoff seam was added for the
+investigator-to-reviewer experiment. A source-only investigation remains
+source-only and explicitly records `probesExecuted: false`. Only a
+separate operator-vetted probe specification can enter the trusted executor;
+it runs against the named base and head and returns executor-owned
+base/head observations, digests, exits and limitations. The review prompt
+also has an opt-in typed evidence slot, so a fresh reviewer receives
+executor results separately from model hypotheses. The opt-in
+[paired review command](../replay-reference.md#paired-investigation-handoff)
+now freezes a declared A/B/C schedule, runs operator-vetted checks and retains
+per-arm prompts and results. Its output remains a diagnostic, not proof of
+semantic correctness. A real-model A/B/C development comparison has been run;
+independent adjudication remains outstanding.
+
 The evaluator now runs the four [ADR 0027](../adr/0027-replay-cases-are-validated.md)
 checks through the same review-location and triage scorers as model output.
 It reports every check and excluded case, blocks qualification for rejected
@@ -230,11 +244,11 @@ has only read, glob and grep tools; it cannot run those probes. Focused
 scripted-runner tests cover label separation, retries, preflight failure and
 revision requirements. Its opt-in OpenCode trace retains submitted prompts,
 including repairs, and snapshots of harness-visible messages; it is not raw
-provider traffic and can be incomplete after transport failure. This is not an
-A/B/C experiment: probe vetting and execution, paired reviewers and the trial
-schedule are not implemented yet. No model result from this new building block
-has been measured. The configured local model endpoint was unreachable in a
-readiness check on 2026-12-02; no alternative was silently substituted.
+provider traffic and can be incomplete after transport failure. At that point
+this was not yet an A/B/C experiment: probe vetting, paired reviewers and a
+trial schedule had not been implemented. The configured local model endpoint
+was unreachable in a readiness check on 2026-12-02; no alternative was
+silently substituted.
 
 ### Interrupted historical diagnostic: 2026-12-02
 
@@ -331,6 +345,96 @@ Prioritize another real-model diagnostic over expanding scaffolding alone:
    observations; measure cost and latency alongside quality. Defer
    multi-investigator decomposition until this comparison warrants it.
 
+### Real-model historical A/B/C development trial: 2026-12-03
+
+A declared schedule used two previously examined public cases, `pr-482` and
+`pr-1546`, in that order. Each used three counterbalanced A/B/C blocks in
+the order A,B,C,B,C,A,C,A,B. A was the corrected read-only reviewer; B received
+one source-only investigation; C received the identical investigation and
+operator-vetted executor observations. The same investigator packet was reused
+across repetitions. The historical expectations were not included in the
+reviewer prompts. This is development work, not an untouched holdout.
+
+Preflight passed with Seatbelt containment and OpenCode 2.4.3. The controlled
+Engage AI broker used its automatic alias, so the underlying model identity is
+not established. Review used reference input, read/glob/grep tools, a
+configured 128000-token context, compaction off, no finite client output,
+prompt, tool, turn or wall-time caps, the existing three attempts and one
+schema-repair round. Upstream limits can still apply.
+
+| Case and outcome | A | B | C |
+|---|---:|---:|---:|
+| `pr-482`: expected-location matches | 0/3 | 0/3 | 0/3 |
+| `pr-1546`: accepted with no findings | 3/3 | 3/3 | 3/3 |
+
+All 18 arms eventually produced schema-accepted empty reviews. Seventeen
+accepted in the first attempt; one `pr-482` A arm required a second session
+after an invalid response and unsuccessful repair. On `pr-482`, A/B/C used
+4/3/3 sessions and 92/10/13 recorded tool calls, respectively, and their
+aggregate arm wall times were 456/32/33 seconds. On `pr-1546`, each arm used
+three sessions and three recorded tool calls, with aggregate arm wall times
+22/26/25 seconds. These timings exclude investigator and probe preparation,
+are noisy observations of this small trial and are not cost estimates. A
+`pr-482` A session reported a 16384-token output maximum. Transport recorded
+one `length` finish during that trial, no broker errors, and no finite client
+output cap; the provider's limit cannot be inferred from that alone.
+
+For `pr-482`, the vetted fault-injection probe exercised frozen cleanup and
+teardown source with `rmSync` mocked and the outer sleep suppressed. A transient
+`EBUSY` was recovered on base call two but surfaced on head call one; persistent
+`EBUSY` and unrelated `EACCES` still surfaced, and the no-error case passed.
+This demonstrates a changed recovery path, not native retry behavior or the
+frequency of real Windows locks. Every C prompt contained the base/head
+observations and output tails. Thus the original missing-prompt-handoff bug
+does not explain this trial's miss. The source-only investigator asserted that
+the removed outer retry was redundant; that assertion conflicts with the
+fault-injection observation under the probe's assumptions. Its effect on the
+reviewer is unknown.
+
+For `pr-1546`, a vetted probe of frozen `walk()` source included regular,
+valid-symlink and broken-symlink paths on base, but only the regular path on
+head; both checks exited zero. The intended valid-symlink policy remains
+unresolved, so the empty reviews are not an independently verified
+true-negative rate. Check exit status alone is not semantic proof. The
+executor records captured-output hashes and tails, which can be incomplete;
+checks share a writable snapshot per revision.
+
+These results show no improvement from the original handoff on these two
+development cases, not a general accuracy estimate. In the earlier historical
+run, the `pr-585` location overlap concerned delimiter/normalization handling,
+not the expected missing `gate_status` producer; it is not a confirmed
+detection of that causal defect. Do not equate any other hunk overlap with
+causal correctness without adjudication.
+
+#### Post-hoc evidence-first diagnostic
+
+After inspecting those misses, a separate frozen development schedule tested
+whether making observations more prominent might help. For each of the same
+two cases, it ran B,C,C,B,B,C using the original investigator packet and
+operator-vetted probes. B kept the source-only handoff. C added a concise
+executor-observation summary before the complete original handoff and asked
+the reviewer to compare contradictions; it retained the full command,
+arguments, observations and limitations. The variant changed both presentation
+and instruction, so it cannot isolate either effect. Probe commands were
+rerun; the earlier C arms are a non-concurrent descriptive comparison, not a
+controlled baseline.
+
+All 12 follow-up arms were accepted on their first attempt and returned no
+findings. For `pr-482`, both B and the evidence-first C again had 0/3
+expected-location matches; for `pr-1546`, both returned 3/3 empty reviews,
+with the clean label still unresolved. The six C prompts contained the new
+summary. B/C respectively used 15/14 tool calls and 36/39 aggregate arm
+seconds for `pr-482`, and 3/3 calls and 28/26 seconds for `pr-1546`, excluding
+preparation. All 47 provider streams completed, with no broker errors or
+finite client output caps recorded.
+
+This variant did not improve the observed result and has not been promoted.
+The trial records include the declared schedule, exact prompts, outputs and a
+patch for the tested presentation. The evidence does not establish why the
+reviewer missed the regression or whether a conflicting investigator assertion
+caused the miss. Independently adjudicated cases and an untouched holdout are
+still needed before making a broader claim.
+
 ### Preconditions: make the comparison interpretable
 
 - Keep `pr-482` as development/debug evidence only. It has been inspected and
@@ -426,9 +530,11 @@ an endpoint.
 
 ## 6. Implementation order and relationship to the plans
 
-1. **Smallest next implementation:** an opt-in, local experiment that saves a
-   revision-bound investigator packet, operator-vetted executor observations and
-   the reviewer's exact input/output. Start without a general worker scheduler.
+1. **Continue evaluation:** independently adjudicate and freeze harder cases,
+   clean controls and probes; retain investigator packets, executor observations
+   and fresh-reviewer inputs and outputs. The completed A/B/C development
+   diagnostic does not establish a quality gain. Start without a general worker
+   scheduler.
 2. **Then fix handoff fidelity:** reuse the typed evidence shape for triage,
    bug-test and fix/rework, with explicit provenance and retrievable observations.
    Verify that the recipient actually receives the relevant diagnostic record.
@@ -450,9 +556,9 @@ a choice among the graph options in
 intelligence may supply relationships, but retrieval does not establish a
 diagnosis or authorize execution.
 
-No new runtime, configuration default, approval, activation, commit or push is
-performed by this research. The executable investigator/probe workflow and
-general multiagent scheduling remain unimplemented.
+No new runtime configuration default or activation is selected by this update.
+The paired real-model development trial is implemented; general multiagent
+scheduling remains unimplemented.
 
 ## Sources
 

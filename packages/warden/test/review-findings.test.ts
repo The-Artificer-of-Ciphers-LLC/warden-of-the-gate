@@ -15,6 +15,15 @@ test('diffLines maps new-file line numbers to text; deleted lines and lines outs
   assert.equal(m.get(43), '  y();'); assert.equal(m.has(20), false); assert.equal(m.has(9), false); assert.equal(diffLines(undefined).size, 0);
 });
 
+test('review prompt distinguishes trusted execution evidence from model assertions', () => {
+  const evidence = { investigation: { base: 'a'.repeat(40), head: 'b'.repeat(40), inputSha256: 'digest', investigation: { summary: 'test', hypotheses: [], probes: [] }, probesExecuted: false as const } };
+  const prompt = buildReviewPrompt({ number: 1, title: 't', base: 'b', head: 'h', files: FILES } as never, 'full', null, [], 'head', undefined, undefined, undefined, evidence);
+  assert.match(prompt, /DIAGNOSTIC HANDOFF/);
+  assert.match(prompt, /model-generated hypotheses/);
+  assert.match(prompt, /"probesExecuted":false/);
+  assert.match(prompt, /not by itself proof of a defect/);
+});
+
 test('numberPatch prints each added and unchanged line\'s new-file number, the same numbers diffLines reads; removed lines get none', () => {
   const out = numberPatch(PATCH).split('\n');
   assert.equal(out[0], '@@ -10,4 +10,6 @@ function f() {'); assert.equal(out[1], '10 |   const a = 1;'); assert.equal(out[2], '   |-  const b = 2;'); assert.equal(out[3], '11 |+  const b = 3;');

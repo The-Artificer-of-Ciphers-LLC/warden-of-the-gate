@@ -93,7 +93,9 @@ as `--set`.
 From the repository root, an operator with initialized Warden state can run
 `node packages/warden/scripts/investigate-review.ts --set FILE --case ID --clone DIR --out NEW_DIR --context-limit N`.
 The command uses the configured local model, review budgets and local stop
-state. The operator must supply the model's confirmed context window. It
+state. The replay-only broker can also be selected with `--broker`,
+`--model-url`, `--model-id` and `WARDEN_REPLAY_UPSTREAM`, using a separately
+configured loopback broker as for paired review. The operator must supply the model's confirmed context window. It
 requires valid base and head commits in the clone and refuses to overwrite the
 output directory.
 
@@ -110,3 +112,56 @@ if a session fails before OpenCode returns its messages.
 The packet marks every suggested probe unexecuted. No suggested commands are
 executed. These records alone are insufficient for the planned repeated A/B/C
 comparison. This is a development diagnostic, not model qualification.
+
+## Paired investigation handoff
+
+After inspecting the investigation, an operator may create a JSON array of
+**personally vetted** checks, for example:
+
+```json
+[
+  { "id": "existing-test", "kind": "test", "command": "/path/to/node", "args": ["--test", "test/example.test.js"] }
+]
+```
+
+An empty array records that no probe was approved. Commands in the model's
+packet are never automatically selected or executed. From the repository root:
+
+```sh
+node packages/warden/scripts/paired-review.ts \
+  --set FILE --case ID --clone DIR --investigation INVESTIGATION_JSON \
+  --probes VETTED_JSON --out NEW_DIR --context-limit N --order A,B,C,C,B,A
+```
+
+The declared order must consist of A/B/C blocks (or, for a B/C-only
+comparison, B/C pairs); the operator selects and counterbalances it before
+starting. The command freezes the schedule and digests, runs the vetted
+commands on separate base and head snapshots, then runs fresh reviews: A
+receives no handoff; B receives the investigation with proposals marked
+unexecuted; C receives that exact investigation and the executor results.
+The model must not treat a failed command as proof of a defect. The command
+does not adjudicate model findings. A blocked or rejected arm is recorded and
+the final status is `completed-with-failures`, not a successful completion.
+
+Checks run inside the verified execution boundary with no network or credentials.
+The existing executor defaults to a 120-second timeout per check unless the
+operator sets `timeoutMs`; a timeout or missing exit is **inconclusive**.
+The stop is checked before each revision, not during an executing check. Checks
+for one revision share a writable snapshot, so prior checks can affect later
+ones. The executor saves command and arguments, captured-output hashes, and
+output tails; hashes do **not** necessarily cover complete output. It does not
+bind external executable or probe-file contents, so those must be separately
+frozen and recorded by the operator. Interpret an exit difference as a check
+result, not a verified behavioral cause.
+
+The new output directory contains the frozen plan, probe results and per-arm
+reports, preflights, submitted initial prompts and session results, plus a
+shared harness-visible trace (including repair prompts where available). A trace is
+not a provider transcript and can be incomplete after transport failure.
+These records can contain source or model output; keep them private.
+Review budgets come from the trusted configuration, while automatic compaction
+is off and the confirmed context limit is required. Optional `--model-url`
+and `--model-id` select an endpoint and model. The replay-only `--broker`
+also requires a loopback model URL and `WARDEN_REPLAY_UPSTREAM`, as in replay;
+an automatic alias does not establish a fixed underlying model. The paired
+diagnostic cannot qualify or activate an endpoint.

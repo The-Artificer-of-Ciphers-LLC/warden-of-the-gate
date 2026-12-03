@@ -7,8 +7,11 @@ import { outputContract, runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner, Budgets, SessionRequest, ValidatedResult } from '../runner/agent-runner.ts';
 import { validateCases, validateSet } from './replay.ts';
 import type { ReviewCase } from './replay.ts';
+import { runChecks } from '../verify/executor.ts';
+import type { Check, CheckResult } from '../verify/executor.ts';
+import type { ProbeEvidencePacket } from '../review/prompt.ts';
 
-const investigationSchema = {
+export const investigationSchema = {
   type: 'object', additionalProperties: false, required: ['summary', 'hypotheses', 'probes'],
   properties: {
     summary: { type: 'string' },
@@ -23,6 +26,71 @@ const investigationSchema = {
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const save = (path: string, value: unknown) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+
+/** Operator-vetted probe submitted to the trusted executor. Model sessions may propose
+ * commands, but only an operator-supplied value of this shape may enter the executor. */
+export interface VettedProbe { id: string; kind: Check['kind']; command: string; args: string[]; timeoutMs?: number }
+
+/** Execute only operator-vetted probes against the named base and head. This module
+ * never executes a command proposed by the model and never claims that an unrun probe
+ * produced behavior.
+ */
+export async function executeVettedProbes(o: {
+  review: ReviewCase; clone: string; output: string; probes: VettedProbe[];
+  stopped?: () => boolean | Promise<boolean>;
+  execute?: (workspace: string, revision: string, checks: Check[]) => Promise<CheckResult[]>;
+}): Promise<ProbeEvidencePacket> {
+  if (!o.review.base || !o.review.head) throw new Error('probe evidence requires named base and head revisions');
+  const ids = new Set<string>();
+  for (const probe of o.probes) {
+    if (!probe || typeof probe.id !== 'string' || !probe.id || ids.has(probe.id) || typeof probe.command !== 'string' || !probe.command ||
+      !['lint', 'typecheck', 'test', 'build'].includes(probe.kind) || !Array.isArray(probe.args) || probe.args.some((arg) => typeof arg !== 'string') ||
+      (probe.timeoutMs !== undefined && (!Number.isFinite(probe.timeoutMs) || probe.timeoutMs <= 0))) throw new Error(`invalid vetted probe: ${probe?.id}`);
+    ids.add(probe.id);
+  }
+  mkdirSync(o.output, { mode: 0o700 });
+  save(join(o.output, 'status.json'), { state: 'running' });
+  save(join(o.output, 'vetted-probes.json'), o.probes);
+  try {
+  if (!o.probes.length) {
+    const packet: ProbeEvidencePacket = { base: o.review.base, head: o.review.head, probes: [], observations: 'executor-owned', limitations: ['No probes were approved or executed.'] };
+    save(join(o.output, 'probe-evidence.json'), packet);
+    save(join(o.output, 'status.json'), { state: 'accepted', packetSha256: digest(JSON.stringify(packet)) });
+    return packet;
+  }
+  const baseDir = join(o.output, 'base'); const headDir = join(o.output, 'head');
+  mkdirSync(baseDir, { mode: 0o700 }); mkdirSync(headDir, { mode: 0o700 });
+  checkoutInto(o.clone, o.review.base, join(baseDir, 'repo'));
+  checkoutInto(o.clone, o.review.head, join(headDir, 'repo'));
+  const execute = o.execute ?? ((workspace: string, revision: string, checks: Check[]) => runChecks({ workspace, revision, checks }));
+  const checks: Check[] = o.probes.map((p) => ({ id: p.id, kind: p.kind, command: p.command, args: p.args, timeoutMs: p.timeoutMs ?? 120_000 }));
+  if (await o.stopped?.()) throw new Error('stopped before base probes');
+  const base = await execute(join(baseDir, 'repo'), o.review.base, checks);
+  save(join(o.output, 'base-results.json'), base);
+  if (await o.stopped?.()) throw new Error('stopped before head probes');
+  const head = await execute(join(headDir, 'repo'), o.review.head, checks);
+  save(join(o.output, 'head-results.json'), head);
+  const probes: ProbeEvidencePacket['probes'] = checks.map((check) => {
+    const b = base.filter((r) => r.id === check.id); const h = head.filter((r) => r.id === check.id);
+    if (b.length !== 1 || h.length !== 1 || b[0].revision !== o.review.base || h[0].revision !== o.review.head) throw new Error(`missing, duplicated or mismatched executor result for ${check.id}`);
+    const before = b[0]; const after = h[0];
+    const relation = before.timedOut || after.timedOut || before.code === null || after.code === null ? 'inconclusive'
+      : before.code === 0 && after.code === 0 ? 'passes-both'
+      : before.code !== 0 && after.code === 0 ? 'fixed'
+      : before.code === 0 && after.code !== 0 ? 'regression' : 'baseline-failure-persists';
+    return { id: check.id, base: before, head: after, relation };
+  });
+  const packet: ProbeEvidencePacket = { base: o.review.base, head: o.review.head, probes, observations: 'executor-owned',
+    limitations: ['Exit comparisons do not establish the cause of a failure. Output hashes cover captured output, which may be truncated; outputTail is not the complete output. Checks share a writable workspace within each revision.'] };
+  const packetPath = join(o.output, 'probe-evidence.json');
+  save(packetPath, packet);
+  save(join(o.output, 'status.json'), { state: 'accepted', packetSha256: digest(JSON.stringify(packet)) });
+  return packet;
+  } catch (error) {
+    save(join(o.output, 'status.json'), { state: 'error', error: String(error) });
+    throw error;
+  }
+}
 
 /** Source-only diagnostic investigation. This module never executes suggested probes.
  * The output directory must not exist; it holds private inputs and every attempt. */
