@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { runReplay, validateSet } from '../src/replay/replay.ts';
+import { runReplay, validateCases, validateSet } from '../src/replay/replay.ts';
 import { replay } from '../src/commands/replay.ts';
 import type { ReplaySet } from '../src/replay/replay.ts';
 import type { AgentRunner, PreflightReport, SessionResult, SessionRequest } from '../src/runner/agent-runner.ts';
@@ -93,6 +93,88 @@ test('a stop mid-replay means the set is not qualified; malformed sets are rejec
   assert.ok(rep.results.some((x) => x.outcome.startsWith('not-run'))); assert.match(rep.qualification.reasons.join(' '), /stopped/);
   for (const bad of [{}, { name: 'x', cases: [{ id: 'a', kind: 'review', files: [], expect: { clean: true } }] }, { name: 'x', cases: [{ id: 'a', kind: 'triage', expect: {} }] }, { name: 'x', cases: [{ id: 'a', kind: 'zzz' }] }]) assert.ok(validateSet(bad));
   const mm = new Model(smart); await assert.rejects(runReplay({ name: 'x', curatedBy: 'm', cases: [{ id: 'a', kind: 'zzz' } as never] }, o(mm))); assert.equal(mm.calls, 0);
+});
+
+test('malformed expectations and unsafe case identifiers fail structural validation explicitly', () => {
+  const pr = set().cases[0];
+  for (const change of [{ id: '../outside' }, { id: 'bad\0id' }, { title: null }, { base: 42 }, { critical: 'false' }, { expect: {} }, { expect: { mustFind: null } }, { expect: { mustFind: [null] } }, { expect: { clean: true, mustFind: [{ path: 'a', lineMin: 1, lineMax: 1 }] } }, { expect: { clean: true, verifiedReal: [null] } }]) {
+    assert.ok(validateSet({ name: 'invalid', cases: [{ ...pr, ...change }] }));
+  }
+  assert.ok(validateSet({ name: 'invalid', curatedBy: 42, cases: [pr] }));
+  assert.ok(validateSet({ name: 'invalid', synthetic: 'false', cases: [pr] }));
+});
+
+test('case canaries reject unreachable defects and overbroad or invalid triage expectations before running a model', async () => {
+  const s = set(); const pr = s.cases[0];
+  if (pr.kind !== 'review') throw new Error('expected review fixture');
+  const bad: ReplaySet = { ...s, cases: [
+    { ...pr, id: 'missing-defect', critical: true, expect: { mustFind: [{ path: 'src/missing.js', lineMin: 1, lineMax: 1 }] } },
+    { id: 'overbroad', kind: 'triage', title: 't', body: 'b', expect: { kind: ['bug', 'enhancement', 'feature', 'question', 'other'], outcome: ['not-actionable', 'needs-info', 'likely-bug', 'feature-proposal', 'escalate'] } },
+    { id: 'invalid-kind', kind: 'triage', title: 't', body: 'b', expect: { kind: 'not-a-kind', outcome: 'needs-info' } },
+    s.cases[2],
+  ] };
+  const model = new Model(smart); const rep = await runReplay(bad, o(model));
+  assert.deepEqual(rep.rejected.map((x) => x.id), ['missing-defect', 'overbroad', 'invalid-kind']);
+  assert.equal(rep.rejected[0].checks.find((x) => x.check === 'oracle_max')?.status, 'fail');
+  assert.equal(rep.rejected[1].checks.find((x) => x.check === 'canary_floor')?.status, 'fail');
+  assert.equal(rep.rejected[2].checks.find((x) => x.check === 'oracle_max')?.status, 'fail');
+  assert.equal(rep.cases, 1); assert.equal(rep.issues, 1); assert.equal(rep.prs, 0); assert.equal(model.calls, 1);
+  assert.match(rep.qualification.reasons.join(' '), /critical case\(s\) rejected.*missing-defect/);
+});
+
+test('a triage case may score one facet without asserting the other', () => {
+  const allKinds = ['bug', 'enhancement', 'feature', 'question', 'other'];
+  const allOutcomes = ['not-actionable', 'needs-info', 'likely-bug', 'feature-proposal', 'escalate'];
+  const cases: ReplaySet = { name: 'facet controls', curatedBy: 'test', cases: [
+    { id: 'outcome-only', kind: 'triage', title: 't', body: 'b', expect: { kind: allKinds, outcome: 'needs-info' } },
+    { id: 'kind-only', kind: 'triage', title: 't', body: 'b', expect: { kind: 'bug', outcome: allOutcomes } },
+  ] };
+  for (const result of validateCases(cases)) assert.equal(result.checks.find((c) => c.check === 'canary_floor')?.status, 'pass');
+});
+
+test('validate-only reports failing case and check without starting a runner', async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-validation-command-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'set.json'); const s = set();
+  s.cases = [{ id: 'bad-kind', kind: 'triage', title: 't', body: 'b', expect: { kind: 'invalid', outcome: 'needs-info' } }];
+  writeFileSync(file, JSON.stringify(s));
+  const result = await replay({ cwd: dir, env: {}, now: Date.now, flags: { set: file, 'validate-only': true } });
+  assert.equal(result.code, 2);
+  assert.match(result.text, /rejected bad-kind: oracle_max/);
+  writeFileSync(file, JSON.stringify({ name: 'invalid' }));
+  const invalidSplit = await replay({ cwd: dir, env: {}, now: Date.now, flags: { set: file, split: 'dev', 'validate-only': true } });
+  assert.equal(invalidSplit.code, 2);
+  assert.match(invalidSplit.text, /invalid set/);
+});
+
+test('canaries mark inapplicable controls and validate named revisions against the supplied clone', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-case-validation-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', dir]);
+  writeFileSync(join(dir, 'a'), 'content\n'); execFileSync('git', ['-C', dir, 'add', 'a']);
+  execFileSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture']);
+  const sha = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const s = set(); const pr = s.cases[0];
+  if (pr.kind !== 'review') throw new Error('expected review fixture');
+  const cases: ReplaySet = { ...s, cases: [{ ...pr, head: sha }] };
+  const unchecked = validateCases(cases)[0];
+  assert.equal(unchecked.checks.find((x) => x.check === 'canary_floor')?.status, 'not-applicable');
+  assert.equal(unchecked.checks.find((x) => x.check === 'episode_determinism')?.status, 'not-applicable');
+  assert.equal(validateCases(cases, dir)[0].checks.find((x) => x.check === 'episode_determinism')?.status, 'pass');
+  const missing: ReplaySet = { ...cases, cases: [{ ...pr, head: 'f'.repeat(40) }] };
+  assert.equal(validateCases(missing, dir)[0].checks.find((x) => x.check === 'episode_determinism')?.status, 'fail');
+  const model = new Model(smart); const rep = await runReplay(missing, { ...o(model), lookupClone: dir });
+  assert.equal(model.calls, 0); assert.equal(rep.rejected[0].id, pr.id);
+});
+
+test('stopped cases remain in review and triage accuracy denominators', async () => {
+  const rep = await runReplay(set(), { ...o(new Model(smart)), stopped: () => true });
+  assert.deepEqual(rep.metrics.defectRecall, { num: 0, den: 1 });
+  assert.deepEqual(rep.metrics.triageAgreement, { num: 0, den: 2 });
+  assert.match(rep.qualification.reasons.join(' '), /stopped/);
 });
 
 test('a triage expectation may list several acceptable kinds and outcomes; an empty list is rejected', async () => {

@@ -30,7 +30,8 @@ export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
 /** OpenCode's built-in local providers, which discover models on their own default ports. Denied by policy so the configured model is the only one registered. */
 export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
 
-export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string } }
+export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages'; messages: unknown[] };
+export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
 
 export function classifyBaseURL(raw: string): { local: boolean; host: string; port?: number; reason?: string } {
   let u: URL; try { u = new URL(raw); } catch { return { local: false, host: raw, reason: 'unparseable URL' }; }
@@ -117,8 +118,10 @@ export class OpenCodeRunner implements AgentRunner {
   readonly name = 'opencode'; readonly pinnedVersion: string;
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
-  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string } };
+  private trace?: (event: OpenCodeTrace) => void;
+  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string } };
   constructor(o: OpenCodeOptions) {
+    this.trace = o.trace;
     this.o = { bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
       ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
@@ -235,6 +238,7 @@ export class OpenCodeRunner implements AgentRunner {
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };
       const sid = ses.body.data.id as string;
+      this.trace?.({ kind: 'prompt', text: built.text });
       const p = await s.api('POST', `/api/session/${sid}/prompt`, { text: built.text }); if (p.status !== 200) return { outcome: 'failed', reason: `prompt ${p.status}`, usage: usage() };
       let created = (p.body.data.time?.created ?? 0) - 1; let interrupted = false;
       const onAbort = () => { interrupted = true; void s!.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); };
@@ -243,11 +247,12 @@ export class OpenCodeRunner implements AgentRunner {
       // One bounded REPAIR round: a model may end its turn with prose or a tool call that cannot run here (this session has no such tool) instead of the JSON object.
       // It is told once, in the same session, to answer with the object only; the second reply is judged exactly like the first.
       const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c).slice(0, 360) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '').slice(-6000) } : {}) })) }; }) }).slice(0, WARDEN_DEBUG_CAP)}\n`); };
-      let nudged = false; let selfInterrupt = false;
+      let nudged = false; let selfInterrupt = false; let lastTrace = '';
       for (let round = 0; round < 2; round++) {
         let msgs: any[] = []; let idle: any;
         while (!idle) {
           const r = await s.api('GET', `/api/session/${sid}/message`); msgs = (r.body?.data ?? []) as any[];
+          if (this.trace) { const current = JSON.stringify(msgs); if (current !== lastTrace) { this.trace({ kind: 'messages', messages: msgs }); lastTrace = current; } }
           const asst = msgs.filter((m) => m.type === 'assistant'); const tools = asst.flatMap((m) => (m.content ?? []).filter((c: any) => c.type !== 'text' && c.type !== 'reasoning')).length;
           monitor.observe({ toolCalls: Math.max(0, tools - monitor.toolCalls), modelTurns: Math.max(0, asst.length - monitor.modelTurns) });
           // Window guard: with compaction off nothing trims the conversation, so once the last turn's prompt passes a share of the loaded window the session is told, once, to stop reading and answer.
@@ -261,7 +266,9 @@ export class OpenCodeRunner implements AgentRunner {
         signal.removeEventListener('abort', onAbort);
         if (selfInterrupt && idle.outcome === 'interrupted' && !interrupted) {   // our own window-guard interrupt: ask for the answer in the same session, judged like any other reply
           selfInterrupt = false; for (const m of msgs) seen.add(key(m));
-          const np = await s.api('POST', `/api/session/${sid}/prompt`, { text: 'The context window is nearly full. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema, based on what you have already read.' });
+          const text = 'The context window is nearly full. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema, based on what you have already read.';
+          this.trace?.({ kind: 'prompt', text });
+          const np = await s.api('POST', `/api/session/${sid}/prompt`, { text });
           if (np.status !== 200) return { outcome: 'failed', reason: `window-guard prompt ${np.status}`, usage: usage() };
           created = (np.body.data.time?.created ?? 0) - 1; round--; continue;
         }
@@ -275,7 +282,9 @@ export class OpenCodeRunner implements AgentRunner {
         if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
         if (round === 0) {
           for (const m of msgs) seen.add(key(m));
-          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text: repairPrompt(misfit ?? undefined) });
+          const text = repairPrompt(misfit ?? undefined);
+          this.trace?.({ kind: 'prompt', text });
+          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text });
           if (rp.status !== 200) return { outcome: 'failed', reason: `repair prompt ${rp.status}`, usage: usage() };
           created = (rp.body.data.time?.created ?? 0) - 1; if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
           continue;

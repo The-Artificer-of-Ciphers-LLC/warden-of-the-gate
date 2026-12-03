@@ -16,6 +16,17 @@ below are historical, not a claim that all proposals shipped. The
 [harness investigation](../research/AGENT-HARNESS-EVALUATION.md) records why
 correcting tool guidance alone did not recover the traced defect.
 
+**Owner decision, 2026-12-02:** A bare report such as "it does not work"
+receives `needs-info` and precise questions, not a `not-actionable`
+recommendation. Empty or spam content remains distinct. Triage records now
+bind accepted results to the rendered rule table. An absent or different rule
+digest makes a result stale: direct triage and dry-run will re-triage it, and
+the bounded scan revisits it when the issue is eligible for triage. The scan
+does not override state, stop or attempt gates.
+When direct triage detects invalidation, it moves the former marker and card
+into the record's invalidated history before attempting a replacement; a failed
+replacement does not expose them as current.
+
 The 2026-11-28 replay baseline did not qualify: 42% agreement on blocking findings and 44% on triage, against the 90% bar ([REPLAY-QUALIFICATION-2026-11-28](../research/REPLAY-QUALIFICATION-2026-11-28.md)). The owner's view is that prompting and guardrails, not the model, are the problem.
 
 Coyle's argument is that the reliable part of an agent sits outside the model, as rules checked in code: "the model proposes, the constraint layer disposes, and nonsense never scores", every hand-off between steps is "a contract", and the rule is written once so "any engine can enforce it". He names fixing reliability with more natural-language instructions as an anti-pattern.

@@ -27,6 +27,13 @@ test('pure: the pilot gate keeps each number with its denominator and the reason
   assert.equal(budgetsOf(null).tasks.review, null);
 });
 
+test('a historical report cannot qualify without case-validation evidence', () => {
+  const old = REPORT({ qualification: { ...REPORT().qualification, qualified: true, reasons: [] } });
+  const gate = pilotGateOf(old, 'old.json');
+  assert.equal(gate.qualified, false);
+  assert.match(gate.reasons.join(' '), /case-validation evidence is absent/);
+});
+
 test('status shows the pilot gate, the must-be-zero counters and the measured budgets; with nothing recorded it says so and the counters read zero', async () => {
   const e = await cliEnv(); const s = await e.json('status'); assert.equal(s.code, 0, s.out);
   assert.equal(s.data.pilotGate.state, 'no replay report recorded'); assert.equal(s.data.pilotGate.qualified, false); assert.equal(s.data.budgets.tokens, 'not measured'); assert.equal(s.data.budgets.tasks.review, null);

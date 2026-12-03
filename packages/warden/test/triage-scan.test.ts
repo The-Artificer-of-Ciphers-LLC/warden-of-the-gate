@@ -49,3 +49,13 @@ test('triage scan: a stop ends the scan; the wall-time budget leaves the rest pe
   for (let i = 0; i < 3; i++) await r.run(bad, { only: [a] });
   const last = await r.run(new Runner(), { only: [a] }); assert.deepEqual(last.blocked.map((x) => x.item), [a]); assert.match(last.blocked[0].why, /retry budget/);
 });
+
+test('triage scan revisits an eligible issue when its accepted result predates recorded rules', async (t) => {
+  const r = rig(); t.after(r.cleanup); const issue = await r.issue(1);
+  const first = new Runner(); await r.run(first);
+  const record = r.kvs.get(issue)!; delete record!.marker!.rulesDigest;
+  const again = new Runner(); const report = await r.run(again);
+  assert.deepEqual(again.items, [issue]);
+  assert.equal(report.completed[0].outcome, 'accepted');
+  assert.match(report.completed[0].notice, /triage rules changed or were not recorded/);
+});

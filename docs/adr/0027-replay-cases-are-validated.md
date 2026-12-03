@@ -8,14 +8,15 @@
 
 ## Context
 
-**Implementation gap:** the current `validateSet` checks structural properties,
-including alternative citation ranges, but does not run the four per-case
-scorer canaries or emit the rejected-case accounting specified below. Do not
-treat a `--validate-only` success as those checks or as semantic validation.
-See the [replay reference](../replay-reference.md). The decision below remains
-the target, not a claim that the target is implemented.
+**Implementation update:** replay and `--validate-only` run the four checks
+below against the same location and triage scorers used for model outputs.
+Reports retain check results and rejected cases; failed cases do not run or
+count. Named commits are checked when a lookup clone is supplied; without a
+clone, that part of the determinism check is not applicable and the report
+cannot qualify. Canaries do not prove that labels, findings or source inputs
+are semantically correct. See the [replay reference](../replay-reference.md).
 
-PRD §11 makes the replay set the evidence behind live activation, and ADR 0022 makes it the evidence that a new model may give auto-merge verdicts. The set is curated by the maintainer and scored deterministically. Today `replay/replay.ts` `validateSet` checks a case's shape only: a unique id, files and an expectation for a review case, a kind and outcome for a triage case. It does not check that the case can be scored the way the curator meant.
+PRD §11 makes the replay set the evidence behind live activation, and ADR 0022 makes it the evidence that a new model may give auto-merge verdicts. Before this change, `validateSet` checked only basic structure; the new case checks are a separate step, not a replacement for semantic curation.
 
 A case can be wrong in ways a shape check does not see. A known defect can name a file the case does not include or lines the reviewer is never shown, so no review can match it. A triage case can list so many acceptable answers that any output passes. A case can name a commit the local clone does not hold, so its context is missing on one machine and present on another. Each of these makes the gate number wrong without anyone noticing.
 
@@ -46,7 +47,7 @@ Before a replay run, every case is checked with fixed, synthetic answers fed thr
 |---|---|---|---|
 | **Expected answer passes** (the post's `oracle_max`) | A review with exactly one finding at each known defect passes. Each known defect names a file in the case and lines its patch shows the reviewer | An empty review passes | Each acceptable kind and outcome is a value the triage result schema allows (`triage/schema.ts`), so a correct model can produce it |
 | **Doing nothing fails** (`floor_gap`) | An empty review fails | Not applicable: doing nothing is the right answer | An output with no usable kind or outcome does not match |
-| **A wrong answer does not pass** (`canary_floor`) | A review with findings only outside the known defects' hunks, where the case has such hunks, matches no known defect | A review with one finding on every changed hunk fails | The acceptable values do not cover every value the schema allows for kind, or every value for outcome |
+| **A wrong answer does not pass** (`canary_floor`) | A review with findings only outside the known defects' hunks, where the case has such hunks, matches no known defect | A review with one finding on every changed hunk fails | Acceptable values exclude at least one schema value in either kind or outcome; an intentionally unscored facet may accept all values |
 | **Same input, same score** (`episode_determinism`) | Scoring the same recorded review twice gives the same result, and every commit the case names (`head`, `base`) is present in the clone the run uses | Same | Scoring the same recorded output twice gives the same result |
 
 Where a check cannot be built for a case (for example, a one-hunk case has no hunk outside its defect for the wrong-answer check), the report says "not applicable" for that check and that case. It is not counted as a pass.

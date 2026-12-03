@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
+import type { OpenCodeTrace } from '../src/runner/opencode.ts';
 import { BudgetMonitor, NO_BUDGETS } from '../src/runner/agent-runner.ts';
 import type { SessionRequest } from '../src/runner/agent-runner.ts';
 
@@ -35,7 +36,8 @@ test('a tool investigation keeps its final answer separate from intermediate JSO
     if (p.endsWith('/message')) return ok200(prompts === 1 ? messages : [{ id: 'repair-failed', type: 'idle', time: { created: 3 }, outcome: 'failed' }]);
     throw new Error(`unexpected API call ${p}`);
   };
-  const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 128000 });
+  const trace: OpenCodeTrace[] = [];
+  const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 128000, trace: (event) => trace.push(structuredClone(event)) });
   t.mock.method(runner as unknown as { start(): unknown }, 'start', async () => ({ api, stop: async () => {} }));
   t.mock.method(runner as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
   const ac = new AbortController();
@@ -44,12 +46,24 @@ test('a tool investigation keeps its final answer separate from intermediate JSO
   assert.equal(result.outcome, 'completed', result.reason);
   assert.deepEqual(result.structuredOutput, final);
   assert.equal(prompts, 1, 'a correct final answer must not be sent through a format-repair round');
+  assert.equal(trace[0].kind, 'prompt');
+  assert.ok(trace.some((event) => event.kind === 'messages' && JSON.stringify(event.messages).includes(JSON.stringify(final).replaceAll('"', '\\"'))));
   messages[0].content = [{ type: 'reasoning', text: 'no final answer' }];
   messages[1].content = [{ type: 'text', text: JSON.stringify(final) }];
   prompts = 0;
   const second = new AbortController();
   const missing = await runner.run(request, second.signal, new BudgetMonitor(NO_BUDGETS, second));
   assert.equal(missing.outcome, 'failed', 'a prior intermediate JSON object is not a substitute for a missing final answer');
+  assert.ok(trace.some((event) => event.kind === 'prompt' && event.text.includes('Your last reply')));
+  const failingTrace = new OpenCodeRunner({ modelId: 'm', contextLimit: 128000, trace: () => { throw new Error('trace storage failed'); } });
+  t.mock.method(failingTrace as unknown as { start(): unknown }, 'start', async () => ({ api, stop: async () => {} }));
+  t.mock.method(failingTrace as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
+  prompts = 0;
+  const third = new AbortController();
+  const failed = await failingTrace.run(request, third.signal, new BudgetMonitor(NO_BUDGETS, third));
+  assert.equal(failed.outcome, 'failed');
+  assert.match(failed.reason ?? '', /trace storage failed/);
+  assert.equal(prompts, 0, 'a prompt must not be sent if recording it failed');
 });
 
 test('turnShape says what filled a session\'s turns, so a model-turn budget hit in a session with no tools has a visible cause', () => {

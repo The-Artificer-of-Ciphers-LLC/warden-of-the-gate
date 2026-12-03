@@ -10,7 +10,7 @@ export interface PilotGate { reportFile: string; set: string; synthetic: boolean
   qualified: boolean; reasons: string[]; thresholds: { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number } }
 export interface TaskBudget { n: number; medianMs: number; p95Ms: number; maxMs: number }
 export interface Budgets { source: string | null; model: string | null; tasks: Record<'review' | 'triage', TaskBudget | null>; tokens: 'not measured'; memory: 'not measured'; note: string }
-export type StoredReport = ReplayReport & { model?: string; harnessVersion?: string };
+export type StoredReport = Omit<ReplayReport, 'validation' | 'rejected'> & Partial<Pick<ReplayReport, 'validation' | 'rejected'>> & { model?: string; harnessVersion?: string };
 
 /** The newest `report-*.json` in the instance's replay directory (the timestamp in the file name sorts), or null. */
 export function latestReplayFile(dir: string): string | null {
@@ -18,9 +18,10 @@ export function latestReplayFile(dir: string): string | null {
 }
 export function pilotGateOf(rep: StoredReport, reportFile: string): PilotGate {
   const m = rep.metrics; const t = rep.qualification.thresholds;
+  const missingValidation = !rep.validation || !rep.rejected;
   return { reportFile, set: rep.set, synthetic: rep.synthetic, curatedBy: rep.curatedBy, model: rep.model ?? null, harnessVersion: rep.harnessVersion ?? null, prs: rep.prs, issues: rep.issues,
     blockingAgreement: m.blockingAgreement ?? null, triageAgreement: m.triageAgreement ?? null, blockingFindingsAssessed: m.blockingFindingsAssessed ?? 0, criticalDetected: m.criticalDetected ?? { num: 0, den: 0, missed: [] },
-    qualified: rep.qualification.qualified, reasons: rep.qualification.reasons, thresholds: { minPrs: t.minPrs, minIssues: t.minIssues, minBlockingAgreement: t.minBlockingAgreement, minTriageAgreement: t.minTriageAgreement, minBlockingFindings: t.minBlockingFindings } };
+    qualified: rep.qualification.qualified && !missingValidation, reasons: [...rep.qualification.reasons, ...(missingValidation ? ['case-validation evidence is absent from this older report'] : [])], thresholds: { minPrs: t.minPrs, minIssues: t.minIssues, minBlockingAgreement: t.minBlockingAgreement, minTriageAgreement: t.minTriageAgreement, minBlockingFindings: t.minBlockingFindings } };
 }
 const pct = (r: Ratio | null) => (r ? `${r.num}/${r.den} (${Math.round((r.num / r.den) * 1000) / 10}%)` : 'none assessed');
 export function pilotGateLines(g: PilotGate | null): string[] {

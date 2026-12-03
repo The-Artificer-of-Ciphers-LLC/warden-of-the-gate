@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
-import { runTriage } from '../src/triage/slice.ts';
+import { planTriage, runTriage } from '../src/triage/slice.ts';
 import type { TriageKV, TriageRecord } from '../src/triage/slice.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
 import type { AgentRunner, PreflightReport, SessionResult, SessionRequest } from '../src/runner/agent-runner.ts';
@@ -26,7 +26,7 @@ function rig() {
   const dir = mkdtempSync(join(tmpdir(), 'warden-triage-')); let stopped = false;
   const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot: dir };
   const scan = (runner: AgentRunner, o: Partial<Parameters<typeof runTriage>[0]> = {}) => runTriage({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => stopped, ...o });
-  return { world, n, scan, rec: () => rec, setStopped: (v: boolean) => { stopped = v; }, cleanup: () => rmSync(dir, { recursive: true, force: true }), snap: () => JSON.stringify(world.snapshot()) };
+  return { world, n, kv, scan, rec: () => rec, setStopped: (v: boolean) => { stopped = v; }, cleanup: () => rmSync(dir, { recursive: true, force: true }), snap: () => JSON.stringify(world.snapshot()) };
 }
 
 test('triage: an accepted result is a local draft card; nothing is posted, labelled or closed; kind/severity/risk/quickWin stay separate facets', async (t) => {
@@ -75,6 +75,32 @@ test('triage: unchanged revision is reused with no model call; an edited issue i
   r.world.issues.get(r.n)!.body = 'a different report body';
   const stale = new Runner(GOOD, () => { r.world.issues.get(r.n)!.body = 'edited mid-run'; return done(BUG); });
   const s = await r.scan(stale); assert.equal(s.kind, 'rejected'); assert.equal(s.reason, 'revision-moved');
+});
+
+test('triage and dry-run invalidate decisions with missing or changed rule provenance', async (t) => {
+  const r = rig(); t.after(r.cleanup); const runner = new Runner(GOOD, () => done(INFO));
+  assert.equal((await r.scan(runner)).kind, 'accepted');
+  for (const digest of [undefined, 'old-rules']) {
+    const saved = r.rec()!; saved.marker!.rulesDigest = digest; r.kv.write(r.n, saved);
+    const plan = await planTriage(r.world.view('operator'), r.n, r.kv, 3);
+    assert.equal(plan.action, 'run'); assert.match(plan.why, /triage rules changed or were not recorded/);
+    const result = await r.scan(runner);
+    assert.equal(result.kind, 'accepted'); assert.match(result.notice, /triage rules changed or were not recorded/);
+  }
+  assert.equal(runner.calls, 3);
+  assert.equal((await planTriage(r.world.view('operator'), r.n, r.kv, 3)).action, 'reuse');
+});
+
+test('a stale rule-bound result is not returned as current when re-triage fails', async (t) => {
+  const r = rig(); t.after(r.cleanup);
+  assert.equal((await r.scan(new Runner(GOOD, () => done(INFO)))).kind, 'accepted');
+  const old = r.rec()!; delete old.marker!.rulesDigest; r.kv.write(r.n, old);
+  const result = await r.scan(new Runner({ ok: false, failures: ['unavailable'] }, () => done(INFO)));
+  assert.equal(result.kind, 'blocked');
+  assert.equal(result.marker, null); assert.equal(result.card, null);
+  assert.equal(r.rec()!.marker, null); assert.equal(r.rec()!.card, null);
+  assert.deepEqual(r.rec()!.invalidated?.[0].marker, old.marker);
+  assert.match(r.rec()!.invalidated?.[0].reason ?? '', /triage rules changed or were not recorded/);
 });
 
 test('triage: PRs, stop, remote routing and missing isolation are refused before any attempt; a changed policy invalidates the accepted triage', async (t) => {

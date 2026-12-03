@@ -10,17 +10,17 @@ import type { AgentRunner } from '../runner/agent-runner.ts';
 import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import type { ReviewConfig } from '../review/slice.ts';
 import { INTENT_MARK, LEDGER_MARK, RECEIPT_MARK } from '../writer/protocol.ts';
-import { iso } from '../util.ts';
+import { iso, sha256 } from '../util.ts';
 import { incomplete, triageResultSchema } from './schema.ts';
-import { stated } from '../rules/table.ts';
+import { renderRules, stated } from '../rules/table.ts';
 import { TRIAGE_RULES } from './rules.ts';
 import type { TriageOutput } from './schema.ts';
 
 /** P3 Triage (shadow): one local, read-only triage of ONE issue. Same discipline as the review slice: persisted attempts before the session,
  *  whole-result rejection, bound to the issue revision it saw, unchanged revision reuses the accepted result with no model call, nothing is posted,
  *  labelled or closed. The result is a draft proposal card only the maintainer sees. */
-export interface TriageMarker { revision: string; output: TriageOutput; acceptedAt: string; policyDigest?: string; /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). */ provenance?: Provenance }
-export interface TriageRecord { v: 1; item: number; attempts: { used: number }; marker: TriageMarker | null; card: { text: string; posted: false; revision: string } | null; log: Array<{ at: string; event: string; detail?: string }> }
+export interface TriageMarker { revision: string; output: TriageOutput; acceptedAt: string; policyDigest?: string; rulesDigest?: string; /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). */ provenance?: Provenance }
+export interface TriageRecord { v: 1; item: number; attempts: { used: number }; marker: TriageMarker | null; card: { text: string; posted: false; revision: string } | null; invalidated?: Array<{ marker: TriageMarker; card: TriageRecord['card']; reason: string; at: string }>; log: Array<{ at: string; event: string; detail?: string }> }
 export interface TriageKV { read(item: number): TriageRecord | null; write(item: number, r: TriageRecord): void }
 export interface TriageOpts { store: Store; item: number; runner: AgentRunner; kv: TriageKV; cfg: ReviewConfig; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; context?: (dest: string) => void | Promise<void> }
 export type TriageKind = 'reused' | 'accepted' | 'rejected' | 'interrupted' | 'blocked';
@@ -30,6 +30,13 @@ const machinery = (c: Comment) => [INTENT_MARK, RECEIPT_MARK, LEDGER_MARK].some(
 /** Revision = what the model sees: title, body and the human conversation. A changed revision invalidates the accepted triage. */
 export function revisionOf(it: IssueState, comments: Comment[]): string {
   return createHash('sha256').update([it.title, it.body, ...comments.filter((c) => !machinery(c)).map((c) => `${c.id}:${c.updatedAt}`)].join('\u0000')).digest('hex').slice(0, 16);
+}
+export const triageRulesDigest = () => sha256(renderRules(TRIAGE_RULES));
+export function triageInvalidation(marker: TriageMarker, revision: string, policyDigest?: string): string | undefined {
+  if (marker.revision !== revision) return 'the issue changed since it was triaged';
+  if (policyDigest && marker.policyDigest && marker.policyDigest !== policyDigest) return 'approved policy changed';
+  if (marker.rulesDigest !== triageRulesDigest()) return 'triage rules changed or were not recorded';
+  return undefined;
 }
 export function buildTriagePrompt(it: IssueState, comments: Comment[]): string {
   const convo = comments.filter((c) => !machinery(c)).map((c) => `--- comment by ${c.author} at ${c.createdAt} ---\n${c.body}`).join('\n');
@@ -55,8 +62,12 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   if (it.isPr) return blocked(`#${o.item} is a pull request: triage applies to issues (reviews are a separate task).`, 'is-pull-request');
   if (it.state !== 'open') return blocked(`Issue #${o.item} is not open.`, 'not-open');
   const comments = await store.listComments(o.item); const revision = revisionOf(it, comments); const m = rec.marker;
-  const invalidated = m && m.revision === revision && o.policyDigest && m.policyDigest && m.policyDigest !== o.policyDigest ? 'approved policy changed' : m && m.revision !== revision ? 'the issue changed since it was triaged' : undefined;
-  if (invalidated) note('invalidated', invalidated);
+  const invalidated = m ? triageInvalidation(m, revision, o.policyDigest) : undefined;
+  if (m && invalidated) {
+    (rec.invalidated ??= []).push({ marker: m, card: rec.card, reason: invalidated, at: iso(now()) });
+    rec.marker = null; rec.card = null;
+    note('invalidated', invalidated);
+  }
   if (m && m.revision === revision && !invalidated) { note('reused', revision); return out('reused', 'Same issue revision, already triaged: the accepted triage is reused. No model call.'); }
   if (rec.attempts.used >= max) return blocked(`Retry budget used up (${rec.attempts.used} of ${max}). The item waits for a maintainer; restarting does not reset it.`, 'attempts-exhausted');
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] }));
@@ -77,7 +88,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const output = res.output as TriageOutput; const why = incomplete(output); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
   let again: IssueState; let c2: Comment[]; try { again = await store.getIssue(o.item); c2 = await store.listComments(o.item); } catch { return fail('The issue could not be re-read to confirm its revision. Rejected.', 'revision-unconfirmed'); }
   if (revisionOf(again, c2) !== revision || again.state !== 'open') return fail('The issue changed while the triage ran. A triage is bound to the revision it saw, so it is rejected as stale.', 'revision-moved');
-  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name) };
+  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name) };
   const cardText = ((): string => { switch (output.outcome) {
     case 'likely-bug': return `Recommend: treat as a likely ${output.severity} bug (risk ${output.risk}); needs trusted reproduction before it is confirmed.`;
     case 'needs-info': return `Recommend: ask the reporter ${output.questions!.length} precise question(s).`;
@@ -90,12 +101,12 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
 }
 
 /** Dry-run: what a triage WOULD do from persisted state and the current issue revision. No preflight, no model call, no writes. */
-export async function planTriage(store: Store, item: number, kv: TriageKV, maxAttempts: number): Promise<{ action: 'reuse' | 'run' | 'blocked'; why: string; attempts: { used: number; max: number } }> {
+export async function planTriage(store: Store, item: number, kv: TriageKV, maxAttempts: number, policyDigest?: string): Promise<{ action: 'reuse' | 'run' | 'blocked'; why: string; attempts: { used: number; max: number } }> {
   const rec = kv.read(item) ?? fresh(item); const attempts = { used: rec.attempts.used, max: maxAttempts }; const ro = readOnly(store);
   let it: IssueState; try { it = await ro.getIssue(item); } catch { return { action: 'blocked', why: 'issue could not be read', attempts }; }
   if (it.isPr) return { action: 'blocked', why: 'is a pull request (use the review task)', attempts }; if (it.state !== 'open') return { action: 'blocked', why: 'issue is not open', attempts };
   const rev = revisionOf(it, await ro.listComments(item));
-  if (rec.marker?.revision === rev) return { action: 'reuse', why: 'same issue revision: accepted triage reused, no model call', attempts };
+  if (rec.marker && !triageInvalidation(rec.marker, rev, policyDigest)) return { action: 'reuse', why: 'same issue revision and rules: accepted triage reused, no model call', attempts };
   if (rec.attempts.used >= maxAttempts) return { action: 'blocked', why: 'retry budget used up; waits for a maintainer', attempts };
-  return { action: 'run', why: rec.marker ? 'the issue changed since it was triaged: re-triage' : 'not triaged yet', attempts };
+  return { action: 'run', why: rec.marker ? `${triageInvalidation(rec.marker, rev, policyDigest)}: re-triage` : 'not triaged yet', attempts };
 }

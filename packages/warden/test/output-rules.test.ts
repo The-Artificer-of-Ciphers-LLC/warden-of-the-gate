@@ -46,6 +46,15 @@ test('the triage prompt states every rule of its table and no limit', () => {
   assert.deepEqual(statedLimits(prompt), []); assert.doesNotMatch(prompt, /be brief|at most/i);
 });
 
+test('the triage prompt asks for details on a bare failure report rather than treating it as not actionable', () => {
+  const prompt = buildTriagePrompt({ ...issue, body: 'It does not work.' }, []);
+  const noAction = prompt.slice(prompt.indexOf('1. "not-actionable"'), prompt.indexOf('2. "needs-info"'));
+  const needsInfo = prompt.slice(prompt.indexOf('2. "needs-info"'), prompt.indexOf('3. "likely-bug"'));
+  assert.doesNotMatch(noAction, /bare "it does not work"/);
+  assert.match(needsInfo, /bare report such as "it does not work" needs information/);
+  assert.match(needsInfo, /Ask precise, answerable questions/);
+});
+
 test('the review prompt states every rule of its table and no limit', () => {
   const prompt = buildReviewPrompt(pull, 'full', null, []);
   for (const r of REVIEW_RULES) if (r.text !== null) assert.ok(prompt.includes(stated(r)), `prompt lacks rule ${r.id}`);

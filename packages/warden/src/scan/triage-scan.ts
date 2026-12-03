@@ -4,7 +4,7 @@ import { readOnly } from '../github/store.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { Ledger } from '../state/model.ts';
-import { revisionOf, runTriage } from '../triage/slice.ts';
+import { revisionOf, runTriage, triageInvalidation } from '../triage/slice.ts';
 import type { TriageKV, TriageOutcome } from '../triage/slice.ts';
 import type { ReviewConfig } from '../review/slice.ts';
 import { select } from './select.ts';
@@ -17,7 +17,7 @@ import { iso } from '../util.ts';
 export interface TriageScanOpts { maintainers?: readonly string[]; urgentLabel?: string; store: Store; runner: AgentRunner; kvFor: (item: number) => TriageKV; cfg: ReviewConfig; caps: SelectCaps; wallTimeMs: number; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; skip?: Set<number>; only?: number[] }
 export interface TriageScanReport { startedAt: string; finishedAt: string; effectiveMode: 'shadow'; completed: Array<{ item: number; outcome: TriageOutcome['kind']; notice: string }>; pending: Array<{ item: number; why: string }>; blocked: Array<{ item: number; why: string }>; skipped: Array<{ item: number; why: string }>; stoppedEarly?: string }
 
-export async function eligibleIssues(store: Store, o: Pick<TriageScanOpts, 'kvFor' | 'cfg' | 'clock' | 'skip' | 'only'> & { maintainers?: readonly string[]; urgentLabel?: string }): Promise<{ cands: Candidate[]; skipped: TriageScanReport['skipped'] }> {
+export async function eligibleIssues(store: Store, o: Pick<TriageScanOpts, 'kvFor' | 'cfg' | 'clock' | 'skip' | 'only' | 'policyDigest'> & { maintainers?: readonly string[]; urgentLabel?: string }): Promise<{ cands: Candidate[]; skipped: TriageScanReport['skipped'] }> {
   const ro = readOnly(store); const now = (o.clock ?? Date.now)(); const cands: Candidate[] = []; const skipped: TriageScanReport['skipped'] = [];
   for (const it of (await ro.listIssues({ state: 'open' })).filter((i) => !i.isPr && !o.skip?.has(i.number) && (!o.only || o.only.includes(i.number)))) {
     const comments = await ro.listComments(it.number);
@@ -25,7 +25,7 @@ export async function eligibleIssues(store: Store, o: Pick<TriageScanOpts, 'kvFo
     if (!l) { skipped.push({ item: it.number, why: 'no Warden state: run intake or adopt first' }); continue; }
     if (l.state !== 'needs-triage') { skipped.push({ item: it.number, why: `state ${l.state} is not awaiting triage` }); continue; }
     const rec = o.kvFor(it.number).read(it.number);
-    if (rec?.marker && rec.marker.revision === revisionOf(it, comments)) { skipped.push({ item: it.number, why: 'already triaged at this revision' }); continue; }
+    if (rec?.marker && !triageInvalidation(rec.marker, revisionOf(it, comments), o.policyDigest)) { skipped.push({ item: it.number, why: 'already triaged at this revision' }); continue; }
     const exhausted = (rec?.attempts.used ?? 0) >= o.cfg.maxAttempts;
     cands.push({ item: it.number, kind: 'issue', urgent: await authorizedUrgent(readOnly(store), it, { label: o.urgentLabel, maintainers: o.maintainers ?? [] }), ageHours: Math.max(0, (now - Date.parse(it.createdAt)) / 3_600_000), inProgress: (rec?.attempts.used ?? 0) > 0, blockedReason: exhausted ? 'retry budget used up; waits for a maintainer' : undefined });
   }

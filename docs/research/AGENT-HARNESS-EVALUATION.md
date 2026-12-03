@@ -183,6 +183,154 @@ contract and relevant test belong in one investigation. Separate workers for
 
 ## 5. Proposed experiment sequence
 
+### Progress: evaluator canaries
+
+The evaluator now runs the four [ADR 0027](../adr/0027-replay-cases-are-validated.md)
+checks through the same review-location and triage scorers as model output.
+It reports every check and excluded case, blocks qualification for rejected
+critical cases or unverified named revisions, and keeps stopped cases in the
+correctness denominators. Older reports without validation evidence do not
+qualify in status. Focused scripted-model and clone tests exercise the
+implementation; these are not real-model trials or semantic adjudication.
+The Warden suite passed 390 tests after the fixture and investigation changes;
+the fixture is also independently rebuilt and exercised by the test suite.
+Structural validation rejects malformed citation ranges and unsafe case IDs
+before execution, including when a split is requested.
+
+The planned initial development comparison uses three repetitions per case and
+arm, selected as a diagnostic pilot, not a statistical power claim. Freeze the
+schedule, cases and configuration before execution, then assess uncertainty and
+the number of cases needed before any untouched holdout. Public cases and
+original synthetic controls are permitted; a verifiably fixed model is preferred.
+If only an automatically routed broker alias is available, label results as
+system-level rather than claiming the same underlying model.
+
+An original synthetic development fixture now supplies a revision-bound
+cross-file retry regression, a clean documentation change and two issue
+controls. Its own tests pass on the base, fail on the regression and pass on
+the clean revision. Its expected behavior and tests have the same author, so
+these checks are not independent semantic adjudication; it is not a holdout.
+Generation, no-overwrite behavior and replay validation are described in the
+[replay reference](../replay-reference.md). A fresh public/original-synthetic
+holdout and independently adjudicated historical inputs remain open work.
+
+A public-input feasibility check queried GitHub's issue edit-history metadata
+for development candidate `issue-4869`: the response reported zero body edits.
+That is only one part of reconstruction, not a frozen case or proof of historical
+context. Issue-time comments, repository revision, labels and expected outcome
+still need provenance and adjudication. Candidates whose history cannot be
+established must remain unresolved rather than being silently filled from the
+current issue.
+
+The first opt-in handoff building block is implemented: a source-only
+investigator receives a head snapshot and change data, but not the case
+expectation. It saves the initial prompt, each structured attempt and an
+accepted packet whose proposed probes are explicitly unexecuted. The runner
+has only read, glob and grep tools; it cannot run those probes. Focused
+scripted-runner tests cover label separation, retries, preflight failure and
+revision requirements. Its opt-in OpenCode trace retains submitted prompts,
+including repairs, and snapshots of harness-visible messages; it is not raw
+provider traffic and can be incomplete after transport failure. This is not an
+A/B/C experiment: probe vetting and execution, paired reviewers and the trial
+schedule are not implemented yet. No model result from this new building block
+has been measured. The configured local model endpoint was unreachable in a
+readiness check on 2026-12-02; no alternative was silently substituted.
+
+### Interrupted historical diagnostic: 2026-12-02
+
+A frozen eight-case development selection was attempted against the Engage AI
+automatic broker alias. The initial validator rejected two issues because their
+expected kind accepted every schema kind, although their `needs-info` outcome
+still discriminated. This was an evaluator defect, not evidence that the cases
+had no useful signal. After the owner stopped the long-running trial, the canary
+was corrected to allow an unscored facet while rejecting an expectation that
+accepts all values in both facets. All eight now pass the structural canaries;
+that does **not** adjudicate the historical labels or reconstruct missing
+issue-time context.
+
+The interrupted first repetition completed four reviews: `pr-482` missed its
+expected location; `pr-585` matched its expected location and returned two
+findings; `pr-5363` missed its expected location after three sessions; and the
+clean `pr-1546` returned no findings. The remaining cases did not complete and
+there is no complete report or repeated-trial result. Location matches are
+provisional pending causal review. The captured transport recorded 143 requests
+with repository tools and no finite client output cap, 140 completed streams,
+one generic upstream HTTP 400 and one context-length HTTP 400. A `length`
+finish also occurred. The owner stopped the run while it was in progress;
+these upstream restrictions and interruption must not be described as fully
+unconstrained completion. Private progress and transport records are retained
+separately from this note.
+
+### Real-model synthetic baseline: 2026-12-02
+
+The operator requested a real Engage AI trial. After a successful broker
+preflight, three declared repetitions ran the four original synthetic
+development cases, using neutral case IDs, reference file input, repository
+snapshots, a configured 128000-token context window and compaction off. This
+was the current reviewer/triage baseline, not the investigator handoff. The
+frozen set digest was
+`8d4037158411a5e5b53afd30d07ad87ff334080576f0bd952e5b104e6bf7fa78`.
+The private schedule and complete reports are retained locally.
+
+| Case | Results across three repetitions |
+|---|---|
+| Cross-file retry regression | 3/3 expected-location matches. Each finding correctly described the removed `TEMP` retry and its consequence. |
+| Clean documentation control | 3/3 accepted with no findings. |
+| Explicit transient-failure issue | 3/3 matched `bug` / `likely-bug`. |
+| Vague issue | 0/3 matched the recorded `question` / `needs-info` pair. Two returned `bug` / `needs-info`; one returned `other` / `not-actionable`. The distinction between a vague bug report and a question needs independent adjudication; these mismatches do not by themselves establish three incorrect decisions. |
+
+All 12 case runs were accepted in their first session. The report does not
+separately record whether the harness used its internal schema-repair round.
+Across the three broker runs, 77 requests retained the required repository
+tools, none carried a finite client output cap, all 77 streams completed and
+no upstream transport errors were recorded. One response-model label appeared,
+but that label does not prove a fixed underlying model behind the automatic
+alias.
+
+These are repeated observations of four development cases, not twelve
+independent cases, a holdout, an endpoint qualification or evidence that the
+handoff workflow improved performance. The fixture and its expected behavior
+were authored together. In one vague-issue response, the model mentioned a
+possible retry-related cause without evidence that it explained the report;
+the record preserves that uncertainty rather than treating it as a reproduced
+bug.
+
+#### Evaluation and immediate adjustments
+
+The vague-case reference conflicted with the rule in force for this run: that
+rule classified a bare "it does not work" report as `not-actionable`, whereas
+the fixture expected `needs-info`. The first run's outcome followed that
+rule; the other two requested more information. On 2026-12-02 the owner chose
+`needs-info` for such reports. The [triage rule](../../packages/warden/src/triage/rules.ts)
+and newly generated fixture now reflect that decision; the fixture accepts
+all schema kinds because the owner decided the outcome, not the kind. This is a
+new policy and a versioned expectation, not a retroactive
+claim that the first run disobeyed the old rule. Original outputs and labels
+remain unchanged.
+
+The retry finding is causally consistent with the removed source and existing
+test, but the small patch and test name make it an easy control, not evidence
+that the reviewer can reliably trace subtle cross-file failures. Severity also
+varied: one run said `major`, two said `blocker`. The review result schema
+provides severity labels, but the review prompt does not define a severity
+rubric. Evaluate and agree a rubric before treating either label as correct.
+
+Prioritize another real-model diagnostic over expanding scaffolding alone:
+
+1. Apply the owner's vague-control decision without changing the original run;
+   separately report outcome and kind agreement.
+2. Repeat a frozen selection of historical development cases, including
+   `pr-482`, through the same broker settings. Preserve label and historical
+   context limitations, inspect findings causally, and do not treat these
+   previously seen cases as a holdout.
+3. Add independently adjudicated harder controls and clean code changes,
+   including cases without a conveniently named regression test. Freeze a
+   separate untouched holdout only after development choices are settled.
+4. Finish the paired source-only/executor handoff and compare A/B/C with the
+   same investigation packet for B and C. Capture repairs, failures and probe
+   observations; measure cost and latency alongside quality. Defer
+   multi-investigator decomposition until this comparison warrants it.
+
 ### Preconditions: make the comparison interpretable
 
 - Keep `pr-482` as development/debug evidence only. It has been inspected and

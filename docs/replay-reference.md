@@ -7,7 +7,7 @@ authorize live operation or describe the full planned evaluation system.
 
 | Input or option | Current behavior |
 |---|---|
-| `--set FILE` | Required JSON replay set. `--validate-only` checks its supported structural rules without running a model. It does not establish that labels or historical inputs are correct. |
+| `--set FILE` | Required JSON replay set. `--validate-only` checks structural rules and per-case scorer canaries without running a model. Supply `--lookup-clone` to verify named commits. It does not establish that labels or historical inputs are correct. |
 | `--runner opencode` | Runs model-backed cases with OpenCode. `--context-limit` must match the operator-confirmed model context window. |
 | `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot. |
 | `--require-repo-context` | Requires a lookup clone and the necessary review head or issue base revisions; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
@@ -16,6 +16,11 @@ authorize live operation or describe the full planned evaluation system.
 | `--compaction auto\|off` | Defaults to `auto`; `off` disables automatic compaction for the run. |
 | `--split dev\|holdout` | Selects a deterministic half by case ID for tuning or comparison. A previously observed split is not an untouched holdout. |
 | `--inference-backend broker` | Explicit experimental replay-only backend requiring a trusted loopback broker, model ID and upstream configuration. Its result cannot qualify an endpoint or activate live work. |
+
+Case IDs must be unique, nonempty path-segment names, not `.` or `..`.
+Review cases require file paths, statuses and patches, and either `clean: true`
+or a nonempty `mustFind` list with valid positive line ranges. Alternative and
+verified-real citations also require valid ranges.
 
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
@@ -37,6 +42,11 @@ Saved reports include:
   client sampling overrides, retry/repair settings and per-task budgets.
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+- `validation` lists each case's expected-answer, no-op, wrong-answer and
+  determinism checks as pass, fail or not applicable. `rejected` retains failed
+  cases and reasons; rejected cases are not run or counted. A rejected critical
+  case blocks qualification. Named revisions that cannot be checked without a
+  clone are not applicable and block qualification.
 - Qualification and separate per-defect recall and finding-precision metrics.
   A valid result is not necessarily a correct judgment.
 
@@ -50,12 +60,53 @@ citations of that **same** verified defect. These ranges do not add another
 defect to the denominator. Preserve the original set and reports and version
 evidence-backed expectation changes.
 
-The current set validation is structural, including validation of `alsoAt`
-ranges. The four per-case scorer checks and rejected-case accounting described
-in [ADR 0027](adr/0027-replay-cases-are-validated.md) are not implemented by
-`validateSet`. A matching location alone does not establish semantic correctness.
-The public-set builder preserves the complete current issue body, but does not
-reconstruct issue-time discussion or verify labels.
+The scorer checks in [ADR 0027](adr/0027-replay-cases-are-validated.md) use the
+same location and triage scoring as replay, but do not validate semantic
+correctness, data independence or the completeness of historical inputs. A
+matching location alone does not establish a correct causal finding. A stopped
+case remains in correctness denominators as a miss, and the stopped run cannot
+qualify. Older reports without case-validation evidence are not treated as
+qualified by `warden status`. The public-set builder preserves the complete
+current issue body, but does not reconstruct issue-time discussion or verify
+labels.
 
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).
+
+## Synthetic development fixture
+
+`node scripts/build-evaluation-fixtures.ts NEW_DIRECTORY` (from
+`packages/warden`) creates a new local Git repository, replay set and evidence
+record. It refuses to overwrite an existing directory. The fixture verifies a
+cross-file transient-error regression against a passing base, plus a clean
+documentation control and two triage cases. The script runs only its own
+original synthetic tests. It records revisions, exit statuses, captured-output
+hashes and the effective set digest in `evidence.json`.
+
+The fixture is development-only, not an untouched holdout or an independently
+adjudicated reference; its synthetic flag prevents qualification. Model runs
+must use the generated `repo` as `--lookup-clone` and the generated `set.json`
+as `--set`.
+
+## Source-only investigation experiment
+
+From the repository root, an operator with initialized Warden state can run
+`node packages/warden/scripts/investigate-review.ts --set FILE --case ID --clone DIR --out NEW_DIR --context-limit N`.
+The command uses the configured local model, review budgets and local stop
+state. The operator must supply the model's confirmed context window. It
+requires valid base and head commits in the clone and refuses to overwrite the
+output directory.
+
+The private output contains the revision-bound source snapshot, initial
+model prompt, configuration, preflight reports, per-attempt structured results and, on acceptance,
+`investigation.json`. The model prompt and handoff omit the case ID and
+expectation; use a neutral output-directory name as well. For each started
+OpenCode session, the opt-in trace also
+stores submitted prompts, including repairs, and snapshots of messages visible
+through OpenCode. These files can contain source and model output and must be
+kept private. They are not raw provider-transport captures and can be incomplete
+if a session fails before OpenCode returns its messages.
+
+The packet marks every suggested probe unexecuted. No suggested commands are
+executed. These records alone are insufficient for the planned repeated A/B/C
+comparison. This is a development diagnostic, not model qualification.

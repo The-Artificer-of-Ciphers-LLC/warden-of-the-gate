@@ -18,11 +18,14 @@ operator can run and its evidence labels. The
 diagnostic results and unresolved review misses. No phase gate or production
 activation is inferred solely from implemented modules.
 
-Open work directly affecting these phases includes scorer canaries and rejected
-case accounting (P7, [ADR 0027](../adr/0027-replay-cases-are-validated.md)),
-fresh held-out comparisons and semantic adjudication (P3/P7), stronger
+Replay now implements scorer canaries and rejected-case accounting (P7,
+[ADR 0027](../adr/0027-replay-cases-are-validated.md)). Open work directly
+affecting these phases includes fresh held-out comparisons and semantic
+adjudication (P3/P7), repeated-trial qualification, stronger
 executor-grounded handoff experiments (P4), and any graph or MCP comparison
-before adoption. The experimental broker is replay-only; full endpoint
+before adoption. An opt-in source-only investigator can save a proposed
+handoff, but vetted probes and paired-review trials remain unimplemented.
+The experimental broker is replay-only; full endpoint
 integration and qualification remain outstanding. Parallel dependency-aware
 agent scheduling is a research proposal, not an implemented phase exit.
 

@@ -7,8 +7,8 @@ import { readLocalStop } from '../control/stop.ts';
 import { classifyBaseURL, OpenCodeRunner } from '../runner/opencode.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
-import { runReplay, validateSet } from '../replay/replay.ts';
-import type { ReplaySet } from '../replay/replay.ts';
+import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
+import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
 import { DEFAULT_CONTEXT_CHARS } from '../review/context.ts';
 
@@ -32,6 +32,7 @@ export async function replay(c: Ctx): Promise<Result> {
   }
   const file = str(c.flags, 'set'); if (!file || !existsSync(file)) return { code: 2, data: {}, text: 'replay: --set FILE (a replay set JSON) is required' };
   let set: ReplaySet; try { set = JSON.parse(readFileSync(file, 'utf8')) as ReplaySet; } catch (e) { return { code: 2, data: {}, text: `replay: the set is not valid JSON: ${(e as Error).message}` }; }
+  const bad = validateSet(set); if (bad) return { code: 2, data: { problem: bad }, text: `replay: invalid set: ${bad}` };
   // `--split dev|holdout`: a stable half of the cases (by hash of the case id) for TUNING. A half never reaches the qualification size, so it can never qualify: the
   // honest number comes only from the untouched holdout, run once after tuning.
   const split = str(c.flags, 'split');
@@ -40,8 +41,12 @@ export async function replay(c: Ctx): Promise<Result> {
     const half = (id: string) => (createHash('sha256').update(id).digest()[0] & 1) === 0 ? 'dev' : 'holdout';
     set = { ...set, name: `${set.name} [${split}]`, cases: set.cases.filter((x) => half(x.id) === split) };
   }
-  const bad = validateSet(set); if (bad) return { code: 2, data: { problem: bad }, text: `replay: invalid set: ${bad}` };
-  if (c.flags['validate-only']) return { code: 0, data: { name: set.name, cases: set.cases.length, synthetic: !!set.synthetic }, text: `replay: set "${set.name}" is valid (${set.cases.length} case(s))` };
+  if (c.flags['validate-only']) {
+    const validation = validateCases(set, str(c.flags, 'lookup-clone'));
+    const rejected = validation.filter((v) => v.checks.some((check) => check.status === 'fail'));
+    const unverified = validation.filter((v) => v.checks.some((check) => check.check === 'episode_determinism' && check.status === 'not-applicable'));
+    return { code: rejected.length ? 2 : 0, data: { name: set.name, cases: set.cases.length, synthetic: !!set.synthetic, validation, rejected }, text: `replay: set "${set.name}": ${set.cases.length - rejected.length} counted, ${rejected.length} rejected${unverified.length ? `; ${unverified.length} case(s) have unverified named revisions` : ''}${rejectedLines(rejected)}` };
+  }
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'replay: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; let st; try { st = openStorage(c, cfg.repository); } catch (e) { return { code: 4, data: { outcome: 'blocked' }, text: `replay blocked: ${(e as Error).message}` }; }
   const local = readLocalStop(st); if (local.stopped) return { code: 4, data: { outcome: 'blocked', reason: 'local stop in force' }, text: 'replay blocked: local stop in force' };
@@ -71,7 +76,11 @@ export async function replay(c: Ctx): Promise<Result> {
     sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null,
     windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
   mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, execution, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
-  return { code: 0, data: { ...rep, ...harness, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); qualified: ${rep.qualification.qualified}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
+  return { code: 0, data: { ...rep, ...harness, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
+}
+
+function rejectedLines(rejected: CaseValidation[]): string {
+  return rejected.flatMap((v) => v.checks.filter((c) => c.status === 'fail').map((c) => `\n  - rejected ${v.id}: ${c.check}: ${c.reason}`)).join('');
 }
 
 /** The per-defect numbers in words, beside the gate (they do not change whether the set qualifies). */
