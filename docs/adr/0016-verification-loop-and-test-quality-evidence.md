@@ -3,7 +3,7 @@
 - **Status:** Accepted by @trek-e on 2026-11-27 ("Accept, in that order"), proposed 2026-11-25. Build order, decided with it: 0014 (frozen tests), then 0016 (verification loop), then 0015 (contract review). This ADR is built second. The owner rulings below were made before acceptance and stand.
 - **Date:** 2026-11-25
 - **Decided by:** @trek-e (rulings 2026-11-25 and 2026-11-27; accepted 2026-11-27)
-- **Research:** [Review the tests, not the diff](../research/TESTS-OVER-CODE-REVIEW.md)
+- **Research:** [Review the tests, not the diff](../research/TESTS-OVER-CODE-REVIEW.md); [Closing the Agentic Loop](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md)
 
 ## Context
 
@@ -34,6 +34,10 @@ Claude Code's Stop hook is the article's mechanism, but it is not a hard gate (a
   3. **Hidden acceptance checks (pilot).** For an approved feature, a separate holdout session writes a few acceptance checks. It gets the same inputs as the test session (the issue or approved spec and the base code) and never the coding session's context, reasoning or transcript; it checks whether the spec was met, not what the coding session did. A maintainer may add checks of their own. The checks live outside the repository, in the protected operator store. The executor runs them on the candidate; no session, prompt packet, PR body or comment ever sees their content, only pass or fail per check id. The operator store is outside every session's deny-by-default Seatbelt profile, so a session cannot read it. They start as a pilot and become a gate only on the evidence below. Holdouts are one layer, not the wall.
 - **Quiet escapes, expanded.** Gate-weakening detection (PRD §7, `verify/executor.ts`) adds: focused tests (`.only`, `fit`, `fdescribe`), widened numeric tolerances and raised timeouts or retry counts in tests, regenerated or bulk-updated snapshot files, changes to test-runner include/exclude or mutation configuration, and test files moved out of `verification.testPaths`. Where a repository uses ESLint with `@vitest/eslint-plugin`, Warden's starter config recommends `no-disabled-tests`, `no-focused-tests` and `expect-expect` as ordinary lint rules.
 - **Show the proof.** Factory PR descriptions show, from the executor record and never from model prose: each check's command line, exit status and a bounded output tail; the fail-on-base result for frozen tests; the mutation score and survivors; holdout pass/fail by id.
+
+## Proposed follow-up (2026-12-04): test cleanup
+
+The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests distinguishing temporary verification from durable regression coverage. Consider a separate, maintainer-gated cleanup review; absence assertions can guard important behavior and must not be removed merely because they are negative. Any cleanup must preserve the existing frozen-test and pre-existing-test protections. This is a proposal, not an accepted change.
 
 ## Owner rulings (2026-11-25, @trek-e)
 

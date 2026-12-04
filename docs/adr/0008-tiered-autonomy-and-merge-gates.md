@@ -3,6 +3,7 @@
 - **Status:** Draft
 - **Date:** 2026-11-25 (revised from 2026-11-24 and 2026-11-16)
 - **Decided by:** @trek-e
+- **Research:** [Closing the Agentic Loop](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md)
 
 ## Context
 
@@ -30,6 +31,10 @@ Evidence in [`proof/inbox/RESULTS.md`](../../proof/inbox/RESULTS.md). Stop (glob
 
 - The human gate shrinks to escalations; success metrics track auto-merge rate and revert/escape rate on auto-merges to keep the thresholds honest.
 - Contributor PRs: review findings, including failing checks, go back to the author. Warden makes no writes to a contributor's branch, so the fork-push capability tests and the rework accounting for such pushes are no longer needed. Approving a waiting workflow run needs its own capability proof: GitHub documents the approve endpoint for first-time contributors from public forks, and its use with the App's installation token is unproven.
+
+## Proposed follow-up (2026-12-04): deployment and recovery
+
+The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests considering post-deployment reconciliation, recovery evidence for irreversible changes, and collecting workflow friction for Retro. These are proposals, not owner rulings or implemented merge gates. Warden does not currently establish that it deploys every merged change; any future deployment tracking would need an explicit repository integration and must not report a missing or ambiguous observation as success.
 
 ## P1 implementation record (2026-11-18, `CORE-approvals`, `CORE-stop`)
 

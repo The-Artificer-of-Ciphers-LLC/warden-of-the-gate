@@ -3,6 +3,7 @@
 - **Status:** Proposed (post-MVP; numbered after ADRs 0014-0018 proposed in open PRs #47 and #48)
 - **Date:** 2026-11-25
 - **Decided by:** pending @trek-e
+- **Research:** [Closing the Agentic Loop](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md)
 
 ## Context
 
@@ -23,3 +24,7 @@ The owner asked whether a Jev-style decision model could serve as Warden's front
 - No change to merge gates, review requirements or the PRD.
 - Adds a labelled-routing corpus to the replay work.
 - Open: whether the gain (fewer heavy-review passes, better clock decisions) justifies the labelling effort at Warden's PR volume.
+
+## Proposed follow-up (2026-12-04): deterministic workflow steps
+
+The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests using code to determine the next workflow step where possible. Consider testable state transitions for CI and review waits and effect reconciliation, while retaining the existing prohibition on a router authorizing effects or waiving gates. This is a proposal, not an implemented deployment workflow.
