@@ -94,6 +94,8 @@ test('A/B/C reviews isolate the baseline and send the same investigation only to
     async run(req) {
       if (req.task === 'investigate-review') return { outcome: 'completed', structuredOutput: { summary: 'Inspect retry', hypotheses: [], probes: [] }, usage: { modelTurns: 1, toolCalls: 0, wallMs: 1 } };
       prompts.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'));
+      assert.equal(req.repoContext, true);
+      assert.match(readFileSync(join(req.packetDir, 'repo', 'src', 'retry.cjs'), 'utf8'), /return operation\(\)/);
       return { outcome: 'completed', structuredOutput: { verdict: 'no findings', findings: [] }, usage: { modelTurns: 1, toolCalls: 0, wallMs: 1 } };
     },
   };
@@ -103,18 +105,29 @@ test('A/B/C reviews isolate the baseline and send the same investigation only to
   const out = join(dir, 'paired');
   const opts = { review, clone, investigationFile: inv.packetPath, execution: evidence, output: out, order: ['A', 'B', 'C'] as Array<'A' | 'B' | 'C'>, runner, model: 'test', budgets: NO_BUDGETS, configuration: {}, stopped: () => false };
   await runPairedReview(opts);
-  assert.equal(prompts.length, 3);
-  assert.doesNotMatch(prompts[0], /DIAGNOSTIC HANDOFF|Inspect retry|executor-owned/);
-  for (const prompt of prompts.slice(1)) {
-    assert.match(prompt, /Inspect retry/);
-    assert.match(prompt, /"probesExecuted":false/);
-    assert.doesNotMatch(prompt, /"mustFind"/);
+  assert.equal(prompts.length, 6, 'each arm runs independent code and security sessions');
+  for (const [i, arm] of (['A', 'B', 'C'] as const).entries()) {
+    const block = prompts.slice(i * 2, i * 2 + 2);
+    assert.ok(block.some((p) => p.startsWith('CODE REVIEW PASS:')));
+    assert.ok(block.some((p) => p.startsWith('SECURITY REVIEW PASS:')));
+    for (const prompt of block) {
+      assert.doesNotMatch(prompt, /"mustFind"/);
+      if (arm === 'A') assert.doesNotMatch(prompt, /DIAGNOSTIC HANDOFF|Inspect retry|executor-owned/);
+      else {
+        assert.match(prompt, /Inspect retry/);
+        assert.match(prompt, /"probesExecuted":false/);
+        if (arm === 'B') assert.doesNotMatch(prompt, /executor-owned/);
+        else {
+          assert.match(prompt, /executor-owned/);
+          assert.match(prompt, /No probes were approved or executed/);
+        }
+      }
+    }
   }
-  assert.doesNotMatch(prompts[1], /executor-owned/);
-  assert.match(prompts[2], /executor-owned/);
-  assert.match(prompts[2], /No probes were approved or executed/);
-  assert.match(readFileSync(join(out, '002-B', 'attempt-1-prompt.txt'), 'utf8'), /Inspect retry/);
-  assert.match(readFileSync(join(out, '003-C', 'attempt-1-prompt.txt'), 'utf8'), /executor-owned/);
+  for (const session of [1, 2]) {
+    assert.match(readFileSync(join(out, '002-B', `attempt-${session}-prompt.txt`), 'utf8'), /Inspect retry/);
+    assert.match(readFileSync(join(out, '003-C', `attempt-${session}-prompt.txt`), 'utf8'), /executor-owned/);
+  }
   const report = JSON.parse(readFileSync(join(out, '003-C', 'report.json'), 'utf8'));
   assert.equal(report.qualification.qualified, false);
   assert.equal(JSON.parse(readFileSync(join(out, 'status.json'), 'utf8')).state, 'completed');
@@ -124,7 +137,7 @@ test('A/B/C reviews isolate the baseline and send the same investigation only to
   const stoppedOut = join(dir, 'stopped-pair');
   await runPairedReview({ ...opts, output: stoppedOut, stopped: () => true });
   assert.equal(JSON.parse(readFileSync(join(stoppedOut, 'status.json'), 'utf8')).state, 'stopped');
-  assert.equal(prompts.length, 3, 'stop prevents new review sessions');
+  assert.equal(prompts.length, 6, 'stop prevents new review sessions');
   const failedOut = join(dir, 'failed-pair');
   const unavailable: AgentRunner = { name: 'unavailable', pinnedVersion: '1', async preflight() { return { ok: false, failures: ['unavailable'] }; }, async run() { throw new Error('must not run'); } };
   await runPairedReview({ ...opts, output: failedOut, order: ['B', 'C'], runner: unavailable });

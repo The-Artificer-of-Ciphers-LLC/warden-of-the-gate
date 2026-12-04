@@ -35,10 +35,23 @@ test('baseline separation: fail-before/pass-after is `fixed`; a failure present 
   assert.equal(evidenceFor('feature', compare(c, c), []).sufficient, true); assert.equal(evidenceFor('bug', compare(c, b), []).sufficient, false);
 });
 
-test('a timeout is a failure with timedOut recorded, never a pass', async (t) => {
+test('a timeout is recorded and classified as inconclusive, never a pass', async (t) => {
   const d = proj(BUG_TEST); t.after(() => rmSync(d, { recursive: true, force: true }));
   const [r] = await runChecks({ workspace: d, revision: 'x', checks: [{ id: 'hang', kind: 'test', command: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'], timeoutMs: 1500 }] });
-  assert.equal(r.timedOut, true); assert.notEqual(r.code, 0); assert.equal(compare([r], [r])[0].candidate, 'fail');
+  assert.equal(r.timedOut, true); assert.notEqual(r.code, 0); assert.equal(compare([r], [r])[0].candidate, 'inconclusive');
+});
+
+test('timeouts and null exits are inconclusive, never fail-before/pass-after or a regression', () => {
+  const result = (code: number | null, timedOut = false) => ({ id: 'unit', kind: 'test' as const, command: 'test', args: [], code, timedOut, durationMs: 1, outputTail: '', outputSha256: '', revision: 'x', at: '', contained: true as const });
+  const timeout = result(null, true); const nullExit = result(null);
+  const baseTimeout = compare([timeout], [result(0)])[0];
+  assert.equal(baseTimeout.base, 'inconclusive'); assert.equal(baseTimeout.relation, 'inconclusive');
+  const candidateTimeout = compare([result(0)], [timeout])[0];
+  assert.equal(candidateTimeout.candidate, 'inconclusive'); assert.equal(candidateTimeout.relation, 'inconclusive');
+  const nullBase = compare([nullExit], [result(0)])[0];
+  assert.equal(nullBase.relation, 'inconclusive');
+  assert.equal(evidenceFor('bug', [baseTimeout], []).sufficient, false);
+  assert.match(evidenceFor('bug', [candidateTimeout], []).reasons.join('; '), /inconclusive result/);
 });
 
 test('gate-weakening detection flags skipped tests, removed assertions, suppressions, disabled lint rules, lowered strictness and thresholds, changed check scripts, CI edits and deleted tests; ordinary changes pass clean', () => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
 import { newLedger } from '../src/state/model.ts';
@@ -17,14 +17,22 @@ class Runner implements AgentRunner {
   readonly name = 'fake'; readonly pinnedVersion = '0'; items: number[] = []; script: (item: number) => SessionResult;
   constructor(script: (item: number) => SessionResult = () => ok(NA)) { this.script = script; }
   async preflight() { return GOOD; }
-  async run(req: SessionRequest) { this.items.push(req.item); return this.script(req.item); }
+  async run(req: SessionRequest) {
+    const result = this.script(req.item);
+    if (req.task === 'triage-classify') { this.items.push(req.item); return ok({ kind: (result.structuredOutput as { kind: string }).kind, rationale: 'Issue classification' }); }
+    if (req.task === 'triage-investigate-defect') {
+      const unknown = { status: 'unknown', detail: 'Not established', citations: [] };
+      return ok({ diagnosis: { currentBehavior: 'Reported', expectedBehavior: 'Expected', cause: unknown, blastRadius: unknown, limitations: ['Not reproduced'] }, agentBrief: { summary: 'Fix', currentBehavior: 'Reported', desiredBehavior: 'Expected', interfaces: [], acceptance: ['Expected behavior'], outOfScope: [] } });
+    }
+    return result;
+  }
 }
 function rig() {
   const world = new FakeWorld(); const T = Date.parse('2026-11-18T12:00:00Z'); world.clock = T; const writer = world.view('warden-writer');
   const kvs = new Map<number, TriageRecord | null>(); const kvFor = (): TriageKV => ({ read: (n) => kvs.get(n) ?? null, write: (n, r) => { kvs.set(n, JSON.parse(JSON.stringify(r))); } });
   const issue = async (ageDays: number, o: { ledger?: boolean; state?: 'needs-triage' | 'ready' } = {}) => { world.clock = T - ageDays * 86_400_000; const n = world.addIssue({ title: `issue ${ageDays}d`, body: 'something', author: 'reporter' });
     if (o.ledger !== false) await writer.createComment(n, encodeLedger({ ...newLedger('acme/widgets', n, 'issue'), state: o.state ?? 'needs-triage' })); world.clock = T; return n; };
-  const dir = mkdtempSync(join(tmpdir(), 'warden-tscan-'));
+  const dir = join(process.cwd(), `.warden-tscan-test-${randomUUID()}`); mkdirSync(dir);
   const run = (runner: AgentRunner, o: Partial<Parameters<typeof scanTriage>[0]> = {}) => scanTriage({ store: world.view('operator'), runner, kvFor, wallTimeMs: 600_000, stopped: () => false, clock: () => world.now(),
     cfg: { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot: dir },
     caps: { maxItems: 2, starveAfterHours: 168, maxFactoryImplementationPrs: 1, openFactoryImplementationPrs: 0 }, ...o });

@@ -47,7 +47,7 @@ const PASSING_ON_BASE = "const { test } = require('node:test'); const assert = r
 
 async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: Record<string, unknown>; issueState?: boolean } = {}) {
   const r = rig(o.over ?? {}, o.orders ?? ORDERS); const root = mkdtempSync(join(tmpdir(), 'warden-impl-t-')); const bare = join(root, 'origin.git'); const seed = join(root, 'seed');
-  git(null, ['init', '-q', '--bare', '-b', 'main', bare]); git(null, ['init', '-q', '-b', 'main', seed]); writeFileSync(join(seed, 'sum.js'), BUGGY);
+  git(null, ['init', '-q', '--bare', '-b', 'main', bare]); git(null, ['init', '-q', '-b', 'main', seed]); writeFileSync(join(seed, 'sum.js'), BUGGY); writeFileSync(join(seed, 'package.json'), '{"type":"commonjs"}\n');
   const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' }; git(seed, ['add', '-A']); git(seed, ['commit', '-q', '-m', 'base'], { env: id }); git(seed, ['push', '-q', bare, 'main']);
   const baseSha = git(seed, ['rev-parse', 'HEAD']).trim();
   const n = r.world.addIssue({ title: 'sumTo includes n', body: 'sumTo(4) should be 6 (1+2+3) but returns 10.', author: 'reporter' });
@@ -97,6 +97,69 @@ test('a bug fix without a failing-before test is NOT opened: the evidence comes 
   assert.equal(o2.kind, 'insufficient-evidence'); assert.equal(s2.published.length, 0);
 });
 
+test('a timed-out frozen test on the unchanged base is inconclusive, not passing or fail-before evidence', async (t) => {
+  const s = await setup(); t.after(s.cleanup);
+  s.cfg.checks = [{ ...s.cfg.checks[0], timeoutMs: 250 }];
+  const model = new Model((ws, phase) => {
+    if (phase === 'test') {
+      mkdirSync(join(ws, 'test'), { recursive: true });
+      writeFileSync(join(ws, 'test/sum.test.js'), 'setInterval(() => {}, 1000);\n');
+    }
+  });
+  const o = await s.run(model);
+  assert.equal(o.kind, 'insufficient-evidence'); assert.match(o.notice, /inconclusive.*unchanged base/i);
+  assert.equal(model.calls, 1, 'a fix session must not start without a conclusive base result');
+  assert.equal(s.published.length, 0);
+});
+
+class BugFixerModel implements AgentRunner {
+  readonly name = 'fake'; readonly pinnedVersion = '0'; readonly implementation = new Model(goodEdit);
+  requests: Array<{ task: string; prompt: string }> = []; private replies: SessionResult[];
+  constructor(replies: SessionResult[]) { this.replies = replies; }
+  async preflight() { return GOOD; }
+  async run(req: SessionRequest, signal: AbortSignal): Promise<SessionResult> {
+    if (!req.task.startsWith('bug-fixer-')) return this.implementation.run(req, signal);
+    assert.equal(req.workspace?.writable, false);
+    assert.deepEqual(req.tools.allow, ['read', 'glob', 'grep']);
+    this.requests.push({ task: req.task, prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') });
+    return this.replies.shift()!;
+  }
+}
+const cleanReview = () => done({ status: 'complete', findings: [], summary: 'No findings' });
+
+test('bug-fixer saves two independent read-only clean reviews and a local handoff without GitHub or publisher writes', async (t) => {
+  const s = await setup(); t.after(s.cleanup); s.cfg.bugFixer = true;
+  const model = new BugFixerModel([cleanReview(), cleanReview()]);
+  const denied = async () => { throw new Error('external write attempted'); };
+  const o = await s.run(model, { publisher: { open: denied }, intents: { submit: denied, confirmClaim: denied } });
+  assert.equal(o.kind, 'prepared', JSON.stringify(o) + '\n' + model.implementation.sessions.at(-1)?.prompt); assert.match(o.notice, /ship-ready.*no claim, push, pr, ci, merge or github write/i);
+  assert.deepEqual(model.requests.map((r) => r.task), ['bug-fixer-correctness', 'bug-fixer-security']);
+  for (const r of model.requests) { assert.match(r.prompt, /CANDIDATE DIFF:[\s\S]*sum\.js/); assert.match(r.prompt, /TRUSTED CHECKS:[\s\S]*base\+frozen-tests/); }
+  const record = s.rec()!.bugFixer!;
+  assert.equal(record.baseSha, s.cfg.baseSha); assert.match(record.diff, /sum\.js/);
+  assert.equal(record.provenance.model, s.cfg.model); assert.equal(record.provenance.preflight.resolvedModel, GOOD.resolvedModel);
+  assert.deepEqual(record.reviews.map((r) => r.status), ['clean', 'clean']);
+  record.reviews.forEach((r, i) => { assert.ok(r.prompt.startsWith(model.requests[i].prompt)); assert.match(r.prompt, /JSON Schema/); });
+  assert.ok(record.reviews.every((r) => r.result && r.session));
+  assert.equal(s.published.length, 0); assert.equal((await ledgerOf(s.r, s.n)).state, 'ready');
+});
+
+test('bug-fixer findings and incomplete review passes block the handoff and remain explicit', async (t) => {
+  for (const reply of [
+    done({ status: 'complete', findings: [{ path: 'sum.js', description: 'Incorrect boundary' }], summary: 'Defect found' }),
+    { outcome: 'failed', reason: 'reviewer unavailable', usage: { toolCalls: 0, modelTurns: 0, wallMs: 1 } } as SessionResult,
+    done({ status: 'incomplete', findings: [], summary: 'Could not inspect dependency' }),
+  ]) {
+    const s = await setup(); t.after(s.cleanup); s.cfg.bugFixer = true;
+    const model = new BugFixerModel([reply, cleanReview()]); const o = await s.run(model);
+    assert.equal(o.kind, 'insufficient-evidence'); assert.equal(o.reason, 'review-gate'); assert.match(o.notice, /not ship-ready/i);
+    assert.equal(o.evidence?.sufficient, false); assert.equal(o.reviews?.[0].status, reply.outcome === 'completed' && (reply.structuredOutput as { findings: unknown[] }).findings.length ? 'findings' : 'incomplete');
+    assert.equal(o.reviews?.[1].status, 'clean'); assert.equal(model.requests.length, 2);
+    assert.equal(s.rec()!.lastEvidence?.sufficient, false); assert.equal(s.published.length, 0);
+    assert.equal((await ledgerOf(s.r, s.n)).state, 'ready');
+  }
+});
+
 test('weakened gates, edits to authority paths and oversize diffs are refused whole, with no PR', async (t) => {
   const cases: Array<[string, (ws: string, ph: Phase) => void, string]> = [
     ['skipped test', (ws, ph) => { goodEdit(ws, ph); if (ph === 'test') writeFileSync(join(ws, 'test/extra.test.js'), "const { test } = require('node:test'); test.skip('later', () => {});\nit.skip('x', () => {});\n"); }, 'gate-weakening'],
@@ -107,12 +170,28 @@ test('weakened gates, edits to authority paths and oversize diffs are refused wh
   for (const [name, edit, reason] of cases) { const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(edit)); assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, reason, name); assert.equal(s.published.length, 0, name); }
 });
 
-test('the one-way door floor is deterministic: touching a migration forces one-way even if the model says two-way', async (t) => {
+test('one-way candidates are durably blocked until a maintainer supplies a bounded recovery plan', async (t) => {
+  for (const danger of [
+    { door: 'two-way', blastRadius: 'database', why: 'Model-provided bounded recovery plan: restore the table from backup.' },
+    { door: 'one-way', blastRadius: 'database', why: 'This explanation says a migration is safely reversible.' },
+  ] as const) {
+    const s = await setup(); t.after(s.cleanup);
+    const o = await s.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/001.sql'), 'select 1;\n'); } }, GOOD, { ...RESULT, danger }));
+    assert.equal(o.kind, 'blocked', JSON.stringify(o)); assert.equal(o.reason, 'reversibility-plan-required');
+    assert.match(o.notice, /one-way candidate change.*explicit bounded recovery plan supplied by a maintainer/i);
+    assert.match(o.notice, /Model-provided plans, explanations and door classifications do not satisfy/i);
+    assert.equal(s.published.length, 0, 'model-provided risk data cannot authorize opening a one-way PR');
+    const last = s.rec()!.log.at(-1);
+    assert.equal(last?.event, 'blocked', 'the blocked status is persisted');
+    assert.equal(last?.detail, 'reversibility-plan-required', 'the reason is persisted');
+  }
+});
+
+test('model door claims do not change deterministic boundary classification for reversible candidates', async (t) => {
   const s = await setup(); t.after(s.cleanup);
-  const o = await s.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/001.sql'), 'select 1;\n'); } }));
-  assert.equal(o.kind, 'opened'); assert.match(s.published[0].body, /Merge Danger:\*\* one-way door\. Boundary change \(database-schema\)[^\n]*The model said two-way/);
-  const t2 = await setup(); t.after(t2.cleanup); const o2 = await t2.run(new Model((ws, ph) => { goodEdit(ws, ph); }, GOOD, { ...RESULT, danger: { door: 'one-way', blastRadius: 'everything', why: 'scary' } }));
-  assert.equal(o2.kind, 'opened'); assert.match(t2.published[0].body, /Merge Danger:\*\* two-way door\./, 'a model claiming one-way does not set the door: only a configured boundary class does');
+  const o = await s.run(new Model(goodEdit, GOOD, { ...RESULT, danger: { door: 'one-way', blastRadius: 'sumTo only', why: 'A model claim does not set the door.' } }));
+  assert.equal(o.kind, 'opened'); assert.match(s.published[0].body, /Merge Danger:\*\* two-way door\./, 'only a configured boundary class sets the one-way floor');
+  assert.match(s.published[0].body, /unmerged candidate.*does not establish a deployed rollback or production reconciliation path/i);
 });
 
 test('eligibility: no ledger, not ready, owned, no work kind, unapproved feature, standing orders silent or denying, factory cap, stop, remote model and paused scope are all refused before any session', async (t) => {
@@ -248,7 +327,7 @@ test('ADR 0016 hidden checks pilot: a feature gets a holdout session that never 
   const off = await setup(FEATURE); t.after(off.cleanup); const mo = new Model(goodEdit); await off.run(mo); assert.ok(!mo.sessions.some((x) => x.phase === 'holdout'), 'off unless enabled'); assert.doesNotMatch(off.published[0].body, /hidden acceptance checks/);
 });
 
-test('ADR 0015 design card: work the issue says will cross a boundary class waits for the maintainer\'s pick; decline refuses, narrow limits the scope and rejects a change that crosses it anyway, proceed builds', async (t) => {
+test('ADR 0015 design card: work that crosses a boundary waits for the maintainer pick; even proceed cannot bypass the recovery-plan gate', async (t) => {
   const BODY = 'Add a table. Put the migration in migrations/002_add.sql. sumTo(4) should be 6.';
   const ask = async (pick?: string) => { const s = await setup(); t.after(s.cleanup); s.r.world.issues.get(s.n)!.body = BODY;
     if (pick) { const cid = await s.r.comment(OPERATOR, s.n, `/warden design database-schema ${pick}`); await s.r.send({ kind: 'design-decision', item: s.n, itemKind: 'issue', origin: 'maintainer', actor: OPERATOR, payload: { class: 'database-schema', pick }, source: { kind: 'gh-comment', id: String(cid), observedAt: new Date(s.r.world.now()).toISOString() } }); await s.r.writer({ assignable: () => true }).drain(); } return s; };
@@ -257,7 +336,7 @@ test('ADR 0015 design card: work the issue says will cross a boundary class wait
   const nar = await ask('narrow'); const mn = new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/002_add.sql'), 'create table t (id int);\n'); } });
   const on = await nar.run(mn); assert.equal(on.kind, 'rejected'); assert.equal(on.reason, 'narrowed-scope-violated'); assert.match(mn.sessions[0].prompt, /stay out of these boundary classes \(database-schema\)/); assert.equal(nar.published.length, 0);
   const nar2 = await ask('narrow'); assert.equal((await nar2.run(new Model(goodEdit))).kind, 'opened', 'narrowed and the change stays out of it');
-  const go = await ask('proceed'); const og = await go.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/002_add.sql'), 'create table t (id int);\n'); } })); assert.equal(og.kind, 'opened', JSON.stringify(og)); assert.match(go.published[0].body, /one-way door/);
+  const go = await ask('proceed'); const og = await go.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/002_add.sql'), 'create table t (id int);\n'); } })); assert.equal(og.kind, 'blocked', JSON.stringify(og)); assert.equal(og.reason, 'reversibility-plan-required'); assert.equal(go.published.length, 0, 'design approval is not the bounded recovery plan');
 });
 
 test('takeover: abandoned contributor work is read as DATA on top of the trusted base, ported work is credited, the factory branch is separate and the contributor branch is never touched', async (t) => {

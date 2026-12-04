@@ -42,13 +42,27 @@ Saved reports include:
   client sampling overrides, retry/repair settings and per-task budgets.
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+  Attempts count persisted workflow attempts, not model sessions. Independent
+  review passes and triage classification/investigation/final stages are each
+  retained in `sessions` and included in measured session totals.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and
   determinism checks as pass, fail or not applicable. `rejected` retains failed
   cases and reasons; rejected cases are not run or counted. A rejected critical
   case blocks qualification. Named revisions that cannot be checked without a
   clone are not applicable and block qualification.
 - Qualification and separate per-defect recall and finding-precision metrics.
-  A valid result is not necessarily a correct judgment.
+  Per-case `items[].matched` remains available, but a review finding is matched
+  only when an independent causal adjudication links that finding ID to an
+  expected defect. Location matches appear with
+  `items[].scoring.status: "needs-adjudication"` and are counted in
+  `provisionalFindings`, not as hits, false positives, or findings in correctness
+  denominators. Adjudicated items retain their ruling and rationale in
+  `items[].scoring.adjudication`. `assessedFindings` reports the assessed-finding denominator.
+  Unadjudicated expected defects remain in the recall denominator and receive no
+  hit credit. `falsePositiveRate` and `findingPrecision` are null when no findings
+  are assessed; blocking agreement includes only assessed findings and expected
+  defects not credited as hits. A valid result is not necessarily a correct
+  judgment.
 
 In the manifest, a null output or prompt limit means no finite client limit;
 null task budgets mean unbounded. Null sampling means no client override, not a
@@ -57,18 +71,26 @@ The configured model alias does not prove which underlying model a broker routed
 
 A curator may add `alsoAt` ranges to a known review defect for alternative
 citations of that **same** verified defect. These ranges do not add another
-defect to the denominator. Preserve the original set and reports and version
-evidence-backed expectation changes.
+defect to the denominator and only supply location evidence; they do not
+establish that a returned finding describes that cause. To score a particular
+finding, add a `causalAdjudications` entry with its exact `findingId`, outcome
+(`expected-defect`, `verified-real` or `false-positive`), adjudicator and
+rationale. `expected-defect` also needs the zero-based `defectIndex` in
+`expect.mustFind`. Adjudicate independently of the model's location match.
+Unmatched findings retain the existing false-positive treatment. Preserve the
+original set and reports and version evidence-backed expectation or
+adjudication changes; rerunning a revised set writes a new report and does not
+rewrite historical reports.
 
-The scorer checks in [ADR 0027](adr/0027-replay-cases-are-validated.md) use the
-same location and triage scoring as replay, but do not validate semantic
-correctness, data independence or the completeness of historical inputs. A
-matching location alone does not establish a correct causal finding. A stopped
-case remains in correctness denominators as a miss, and the stopped run cannot
-qualify. Older reports without case-validation evidence are not treated as
-qualified by `warden status`. The public-set builder preserves the complete
-current issue body, but does not reconstruct issue-time discussion or verify
-labels.
+The scorer checks in [ADR 0027](adr/0027-replay-cases-are-validated.md) exercise
+the same adjudication-aware scoring as replay, but do not validate that human
+adjudications are independent or that historical inputs are complete. A
+matching line or changed hunk is supporting evidence only, never proof of a
+correct causal finding. A stopped case remains in correctness denominators as a
+miss, and the stopped run cannot qualify. Older reports without case-validation
+evidence are not treated as qualified by `warden status`. The public-set
+builder preserves the complete current issue body, but does not reconstruct
+issue-time discussion or verify labels.
 
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).

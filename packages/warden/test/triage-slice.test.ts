@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
 import { planTriage, runTriage } from '../src/triage/slice.ts';
@@ -14,16 +14,29 @@ const done = (o: unknown): SessionResult => ({ outcome: 'completed', structuredO
 const BUG: TriageOutput = { kind: 'bug', outcome: 'likely-bug', summary: 'Crash on save', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'App exits with code 1 when saving an empty document.' }] };
 const INFO: TriageOutput = { kind: 'question', outcome: 'needs-info', summary: 'Too vague', questions: ['Which version are you running?', 'What are the exact steps?'] };
 const FEATURE: TriageOutput = { kind: 'feature', outcome: 'feature-proposal', summary: 'Dark mode', proposal: { scope: 'Theme toggle in settings', acceptance: ['Toggle persists across restarts'], approach: 'CSS variables', affectedAreas: ['settings', 'styles'], interfaces: 'none', migration: 'none', blastRadius: 'UI only', alternatives: ['Follow system theme only'], unresolved: [] } };
+const UNKNOWN = { status: 'unknown', detail: 'Not established', citations: [] };
+const DEFECT = { diagnosis: { currentBehavior: 'Crash on save', expectedBehavior: 'Save succeeds', cause: UNKNOWN, blastRadius: UNKNOWN, limitations: ['Not reproduced'] }, agentBrief: { summary: 'Save works', currentBehavior: 'Crash', desiredBehavior: 'Save succeeds', interfaces: ['save'], acceptance: ['Saving works'], outOfScope: ['Other operations'] } };
+const REQUEST = { priorDenial: UNKNOWN, shippedBehavior: UNKNOWN, integration: UNKNOWN, blastRadius: UNKNOWN, limitations: ['Not established'] };
 class Runner implements AgentRunner {
   readonly name = 'fake'; readonly pinnedVersion = '0'; calls = 0; pf: PreflightReport; script: (n: number) => SessionResult | Promise<SessionResult>;
+  private next?: SessionResult;
   constructor(pf: PreflightReport, script: (n: number) => SessionResult | Promise<SessionResult>) { this.pf = pf; this.script = script; }
   async preflight() { return this.pf; }
-  async run(_r: SessionRequest) { this.calls++; return this.script(this.calls); }
+  async run(r: SessionRequest) {
+    if (r.task === 'triage-classify') {
+      this.calls++; this.next = await this.script(this.calls);
+      const kind = (this.next.structuredOutput as TriageOutput)?.kind ?? 'other';
+      return done({ kind, rationale: 'Issue classification' });
+    }
+    if (r.task === 'triage-investigate-defect') return done(DEFECT);
+    if (r.task === 'triage-investigate-request') return done(REQUEST);
+    return this.next!;
+  }
 }
 function rig() {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ title: 'Saving crashes the app', body: 'Steps: open, save, crash.', author: 'reporter' });
   let rec: TriageRecord | null = null; const kv: TriageKV = { read: () => (rec ? JSON.parse(JSON.stringify(rec)) : null), write: (_i, r) => { rec = JSON.parse(JSON.stringify(r)); } };
-  const dir = mkdtempSync(join(tmpdir(), 'warden-triage-')); let stopped = false;
+  const dir = join(process.cwd(), `.warden-triage-test-${randomUUID()}`); mkdirSync(dir); let stopped = false;
   const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot: dir };
   const scan = (runner: AgentRunner, o: Partial<Parameters<typeof runTriage>[0]> = {}) => runTriage({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => stopped, ...o });
   return { world, n, kv, scan, rec: () => rec, setStopped: (v: boolean) => { stopped = v; }, cleanup: () => rmSync(dir, { recursive: true, force: true }), snap: () => JSON.stringify(world.snapshot()) };
@@ -38,7 +51,8 @@ test('triage: an accepted result is a local draft card; nothing is posted, label
 
 test('triage uses a supplied repository snapshot with read-only tools, and refuses if it cannot be prepared', async (t) => {
   const r = rig(); t.after(r.cleanup); let seen: SessionRequest | undefined;
-  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = req; assert.equal(readFileSync(join(req.packetDir, 'repo', 'example.txt'), 'utf8'), 'context'); return done(BUG); } };
+  const base = new Runner(GOOD, () => done(BUG));
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = req; assert.equal(readFileSync(join(req.packetDir, 'repo', 'example.txt'), 'utf8'), 'context'); return base.run(req); } };
   const result = await r.scan(runner, { context: (dest) => { mkdirSync(dest, { recursive: true }); writeFileSync(join(dest, 'example.txt'), 'context'); } });
   assert.equal(result.kind, 'accepted'); assert.equal(seen?.repoContext, true); assert.deepEqual(seen?.tools.allow, ['read', 'glob', 'grep']);
   assert.doesNotMatch(readFileSync(join(seen!.packetDir, 'prompt.txt'), 'utf8'), /read, list/);
@@ -112,4 +126,116 @@ test('triage: PRs, stop, remote routing and missing isolation are refused before
   assert.equal(r.rec()!.attempts.used, 0);
   const runner = new Runner(GOOD, () => done(BUG)); await r.scan(runner, { policyDigest: 'aaaaaaaaaa' });
   const p = await r.scan(runner, { policyDigest: 'bbbbbbbbbb' }); assert.equal(p.kind, 'accepted'); assert.match(p.notice, /approved policy changed/); assert.equal(runner.calls, 2);
+});
+
+test('defect classification precedes source-only diagnosis and behavioral handoff, with private durable stage records', async (t) => {
+  const r = rig(); t.after(r.cleanup); const before = r.snap(); const tasks: string[] = [];
+  const diagnosis = { ...DEFECT, diagnosis: { ...DEFECT.diagnosis, cause: { status: 'found', detail: 'The save path returns early', citations: ['example.txt:1'] } } };
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+    tasks.push(req.task); assert.deepEqual(req.tools.allow, ['read', 'glob', 'grep']);
+    const prompt = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8');
+    if (req.task === 'triage-classify') return done({ kind: 'bug', rationale: 'Crash reported' });
+    if (req.task === 'triage-investigate-defect') { assert.match(prompt, /Source-only defect investigation/); return done(diagnosis); }
+    assert.match(prompt, /example\.txt:1/); assert.match(prompt, /HANDOFF/); return done(BUG);
+  } };
+  const result = await r.scan(runner, { context: (dest) => { mkdirSync(dest); writeFileSync(join(dest, 'example.txt'), 'return early\n'); } });
+  assert.equal(result.kind, 'accepted'); assert.equal(r.snap(), before);
+  assert.deepEqual(tasks, ['triage-classify', 'triage-investigate-defect', 'triage']);
+  assert.deepEqual(result.marker?.workflow?.investigation, diagnosis);
+  assert.match(result.marker!.workflow!.limitations.join(' '), /not reproduced/);
+  const attempt = r.rec()!.attempts.history![0];
+  assert.deepEqual(attempt.stages.map((s) => s.name), tasks);
+  for (const stage of attempt.stages) {
+    assert.ok(stage.result?.accepted); assert.equal(stage.provenance.model, 'local-default');
+    assert.equal(readFileSync(join(attempt.packetDir, `${stage.name}-prompt.txt`), 'utf8'), stage.prompt);
+    assert.deepEqual(JSON.parse(readFileSync(join(attempt.packetDir, `${stage.name}-result.json`), 'utf8')), stage.result);
+  }
+});
+
+test('request lanes retain unknown evidence and the maintainer decision; fabricated citations or mismatched classification are rejected', async (t) => {
+  for (const kind of ['enhancement', 'feature'] as const) {
+    const r = rig(); t.after(r.cleanup); const tasks: string[] = [];
+    const output = { ...FEATURE, kind };
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+      tasks.push(req.task);
+      if (req.task === 'triage-classify') return done({ kind, rationale: 'Request' });
+      if (req.task === 'triage-investigate-request') { assert.deepEqual(req.tools.allow, []); return done(REQUEST); }
+      assert.match(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'), /"status":"unknown"/); return done(output);
+    } };
+    const result = await r.scan(runner);
+    assert.equal(result.kind, 'accepted'); assert.deepEqual(tasks, ['triage-classify', 'triage-investigate-request', 'triage']);
+    assert.deepEqual(result.marker?.workflow?.investigation, REQUEST);
+    assert.match(result.marker!.workflow!.limitations.join(' '), /Closed issue prior-denial history/);
+    assert.match(result.card!.text, /nothing is built until scope is approved/);
+    assert.match(result.marker!.output.proposal!.blastRadius, /Unknown/);
+    assert.match(result.marker!.output.proposal!.interfaces, /Unknown/);
+    assert.deepEqual(result.marker!.output.proposal!.affectedAreas, []);
+  }
+  const r = rig(); t.after(r.cleanup); const tasks: string[] = [];
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+    tasks.push(req.task);
+    if (req.task === 'triage-classify') return done({ kind: 'bug', rationale: 'Defect' });
+    return done({ ...DEFECT, diagnosis: { ...DEFECT.diagnosis, cause: { status: 'found', detail: 'Invented', citations: ['fake.ts:1'] } } });
+  } };
+  const result = await r.scan(runner);
+  assert.match(result.reason!, /source finding requires available repository context/);
+  assert.deepEqual(tasks, ['triage-classify', 'triage-investigate-defect']);
+  assert.equal(result.marker, null);
+  const mismatch = rig(); t.after(mismatch.cleanup);
+  const bad: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+    if (req.task === 'triage-classify') return done({ kind: 'feature', rationale: 'Request' });
+    if (req.task === 'triage-investigate-request') return done(REQUEST);
+    return done(BUG);
+  } };
+  assert.equal((await mismatch.scan(bad)).reason, 'classification-mismatch');
+});
+
+test('defect source citations must exist within the snapshot, and a failed investigation is persisted without a final stage', async (t) => {
+  const r = rig(); t.after(r.cleanup); const tasks: string[] = [];
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+    tasks.push(req.task);
+    if (req.task === 'triage-classify') return done({ kind: 'bug', rationale: 'Defect' });
+    return done({ ...DEFECT, diagnosis: { ...DEFECT.diagnosis, cause: { status: 'found', detail: 'Claim', citations: ['example.txt:99'] } } });
+  } };
+  const result = await r.scan(runner, { context: (dest) => { mkdirSync(dest); writeFileSync(join(dest, 'example.txt'), 'one line'); } });
+  assert.match(result.reason!, /line range/);
+  assert.deepEqual(tasks, ['triage-classify', 'triage-investigate-defect']);
+  assert.equal(r.rec()!.attempts.history![0].stages.length, 2);
+});
+
+test('a provisional defect can be reclassified and routed through the request investigation before final triage', async (t) => {
+  const r = rig(); t.after(r.cleanup); const tasks: string[] = [];
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '1', async preflight() { return GOOD; }, async run(req) {
+    tasks.push(req.task);
+    if (req.task === 'triage-classify') return done({ kind: 'bug', rationale: 'Ambiguous' });
+    if (req.task === 'triage-investigate-defect') return done({ ...DEFECT, reclassification: { kind: 'feature', rationale: 'Net-new capability requested' } });
+    if (req.task === 'triage-investigate-request') return done(REQUEST);
+    return done(FEATURE);
+  } };
+  const result = await r.scan(runner);
+  assert.equal(result.kind, 'accepted');
+  assert.deepEqual(tasks, ['triage-classify', 'triage-investigate-defect', 'triage-investigate-request', 'triage']);
+  assert.equal(result.marker?.workflow?.effectiveClassification?.kind, 'feature');
+  assert.deepEqual(result.marker?.workflow?.requestInvestigation, REQUEST);
+  assert.match(result.card!.text, /nothing is built until scope is approved/);
+});
+
+test('conversation and labels are revision-bound, and a mid-stage conversation edit rejects the result', async (t) => {
+  const r = rig(); t.after(r.cleanup); const writer = r.world.view('reporter');
+  await writer.createComment(r.n, 'Additional steps: save twice.');
+  const base = new Runner(GOOD, () => done(BUG)); const prompts: string[] = [];
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) {
+    prompts.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return base.run(req);
+  } };
+  assert.equal((await r.scan(runner)).kind, 'accepted');
+  assert.ok(prompts.every((p) => p.includes('Additional steps: save twice.')));
+  r.world.issues.get(r.n)!.labels.push('enhancement');
+  assert.equal((await r.scan(runner)).kind, 'accepted'); assert.equal(base.calls, 2);
+  r.world.issues.get(r.n)!.body = 'changed for a fresh attempt';
+  const lateBase = new Runner(GOOD, () => done(BUG));
+  const late: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) {
+    if (req.task === 'triage-investigate-defect') await writer.createComment(r.n, 'New evidence');
+    return lateBase.run(req);
+  } };
+  assert.equal((await r.scan(late)).reason, 'revision-moved');
 });

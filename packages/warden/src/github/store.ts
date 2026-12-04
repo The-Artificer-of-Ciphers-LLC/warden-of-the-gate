@@ -7,7 +7,7 @@ export interface IssueEvent { id: number; event: string; actor: string; label?: 
 /** Read-only pull request snapshot input. `head` is the commit the review is bound to; `ci` is a coarse summary of checks on that head. */
 /** `headRef`: the head branch name (read-only), needed to update a factory branch. */
 export interface PullFile { path: string; status: string; patch?: string }
-export interface PullInfo { number: number; headRef?: string; head: string; base: string; title: string; author: string; draft: boolean; state: 'open' | 'closed'; merged: boolean; /** logins whose latest review is an approval */ approvals: string[]; ci: 'passing' | 'failing' | 'pending' | 'none'; files: PullFile[] }
+export interface PullInfo { number: number; headRef?: string; head: string; base: string; title: string; /** Original pull request description, when supplied by the adapter. */ body?: string; author: string; draft: boolean; state: 'open' | 'closed'; merged: boolean; /** logins whose latest review is an approval */ approvals: string[]; ci: 'passing' | 'failing' | 'pending' | 'none'; files: PullFile[] }
 
 export interface PullCommit { sha: string; authorLogin: string; authorName: string; authorEmail: string; subject: string }
 

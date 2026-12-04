@@ -14,9 +14,20 @@ class Model implements AgentRunner {
   async preflight() { return GOOD; }
   async run(r: SessionRequest) { this.calls++; return done(this.fn(r)); }
 }
-const set = (): ReplaySet => JSON.parse(readFileSync(new URL('../fixtures/replay/synthetic.json', import.meta.url), 'utf8'));
+const set = (): ReplaySet => {
+  const s: ReplaySet = JSON.parse(readFileSync(new URL('../fixtures/replay/synthetic.json', import.meta.url), 'utf8'));
+  const review = s.cases.find((c) => c.kind === 'review');
+  if (review?.kind === 'review' && 'mustFind' in review.expect) review.causalAdjudications = [{ findingId: 'f1', outcome: 'expected-defect', defectIndex: 0, adjudicatedBy: 'test-curator', rationale: 'The scripted finding is independently verified to describe the expected cause.' }];
+  return s;
+};
 const o = (m: AgentRunner) => ({ runner: m, localModels: ['local-default'], budgets: { maxToolCalls: 1, maxModelTurns: 1, wallTimeMs: 1000 } });
-const smart = (r: SessionRequest) => r.task === 'review'
+const unknownEvidence = { status: 'unknown', detail: 'Source-only replay without repository evidence.', citations: [] };
+const smart = (r: SessionRequest): unknown => r.task === 'triage-classify'
+  ? { kind: /crash|Exit code/i.test(readPrompt(r)) ? 'bug' : 'question', rationale: 'Classified from the reported symptom.' }
+  : r.task === 'triage-investigate-defect'
+  ? { diagnosis: { currentBehavior: 'Saving crashes', expectedBehavior: 'Saving succeeds', cause: unknownEvidence, blastRadius: unknownEvidence, limitations: ['Not reproduced'] },
+    agentBrief: { summary: 'Restore saving', currentBehavior: 'Saving crashes', desiredBehavior: 'Saving succeeds', interfaces: ['save'], acceptance: ['Saving an empty document succeeds'], outOfScope: ['Other operations'] } }
+  : r.task === 'review'
   ? (r.packetDir && /sum\.js|sumTo/.test(JSON.stringify(readPrompt(r))) ? { verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/sum.js', line: 3, rationale: 'off by one', correction: 'use <=' }] } : { verdict: 'no findings', findings: [] })
   : /crash|Exit code/i.test(JSON.stringify(readPrompt(r))) ? { kind: 'bug', outcome: 'likely-bug', summary: 'crash', severity: 'major', risk: 'low', quickWin: false, evidence: [{ kind: 'reporter-claim', detail: 'Exits with code 1 when saving an empty document.' }] } : { kind: 'question', outcome: 'needs-info', summary: 'vague', questions: ['Which version are you running?', 'What are the exact steps?'] };
 import { readFileSync as rf } from 'node:fs';
@@ -118,7 +129,7 @@ test('case canaries reject unreachable defects and overbroad or invalid triage e
   assert.equal(rep.rejected[0].checks.find((x) => x.check === 'oracle_max')?.status, 'fail');
   assert.equal(rep.rejected[1].checks.find((x) => x.check === 'canary_floor')?.status, 'fail');
   assert.equal(rep.rejected[2].checks.find((x) => x.check === 'oracle_max')?.status, 'fail');
-  assert.equal(rep.cases, 1); assert.equal(rep.issues, 1); assert.equal(rep.prs, 0); assert.equal(model.calls, 1);
+  assert.equal(rep.cases, 1); assert.equal(rep.issues, 1); assert.equal(rep.prs, 0); assert.equal(model.calls, 3, 'classification, defect investigation and final triage all run');
   assert.match(rep.qualification.reasons.join(' '), /critical case\(s\) rejected.*missing-defect/);
 });
 
@@ -220,7 +231,8 @@ test('replay enforces the wall-time budget with a REAL clock (the fake world clo
 test('a finding outside mustFind that evidence showed to be real is counted as a real extra, not a false positive; an unverified extra stays one', async () => {
   const base = set(); const pr = base.cases[0]; assert.equal(pr.kind, 'review');
   const noisy = new Model((r) => r.task === 'review' ? { verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/sum.js', line: 3, rationale: 'x', correction: 'y' }, { id: 'f2', severity: 'minor', path: 'src/sum.js', line: 99, rationale: 'x', correction: 'y' }, { id: 'f3', severity: 'minor', path: 'src/sum.js', line: 98, rationale: 'x', correction: 'y' }] } : smart(r));
-  const withVerdict: ReplaySet = { ...base, cases: [{ ...pr, expect: { ...pr.expect, verifiedReal: [{ path: 'src/sum.js', lineMin: 99, lineMax: 99 }] } } as never] };
+  const withVerdict: ReplaySet = { ...base, cases: [{ ...pr, expect: { ...pr.expect, verifiedReal: [{ path: 'src/sum.js', lineMin: 99, lineMax: 99 }] },
+    causalAdjudications: [...(pr.causalAdjudications ?? []), { findingId: 'f2', outcome: 'verified-real', adjudicatedBy: 'independent-test-curator', rationale: 'The finding describes a separately verified real defect.' }] } as never] };
   const rep = await runReplay(withVerdict, o(noisy)); const r0 = rep.results[0];
   assert.equal(r0.findings, 3); assert.equal(r0.realExtras, 1); assert.equal(r0.falsePositives, 1); assert.ok(Math.abs((rep.metrics.falsePositiveRate ?? 0) - 1 / 3) < 1e-9);
   const without = await runReplay({ ...base, cases: [pr] }, o(noisy)); assert.equal(without.results[0].falsePositives, 2); assert.equal(without.results[0].realExtras, undefined);
@@ -231,7 +243,8 @@ test('one known defect can have curator-approved citations at either the changed
   const base = set(); const pr = base.cases[0]; assert.equal(pr.kind, 'review');
   if (pr.kind !== 'review') throw new Error('expected review fixture');
   const expected = { path: 'src/sum.js', lineMin: 3, lineMax: 3, alsoAt: [{ path: 'src/caller.js', lineMin: 4, lineMax: 4 }] };
-  const cases: ReplaySet = { ...base, cases: [{ ...pr, base: 'a'.repeat(40), expect: { mustFind: [expected] } }] };
+  const cases: ReplaySet = { ...base, cases: [{ ...pr, base: 'a'.repeat(40), expect: { mustFind: [expected] },
+    causalAdjudications: [{ findingId: 'contract', outcome: 'expected-defect', defectIndex: 0, adjudicatedBy: 'independent-test-curator', rationale: 'The caller finding identifies the same broken inclusive-sum contract.' }] }] };
   const caller = new Model(() => ({ verdict: 'changes needed', findings: [{ id: 'contract', severity: 'major', path: 'src/caller.js', line: 4, rationale: 'caller relies on inclusive sum', correction: 'restore the inclusive contract' }] }));
   const rep = await runReplay(cases, { ...o(caller), contextFor: (_rev, dest) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src/caller.js'), '\n\n\nsumTo(3);\n'); } });
   assert.equal(rep.results[0].hits, 1);
@@ -243,7 +256,13 @@ test('one known defect can have curator-approved citations at either the changed
     { id: 'caller', severity: 'major', path: 'src/caller.js', line: 4, rationale: 'caller relies on inclusive sum', correction: 'restore the contract' },
     { id: 'unapproved', severity: 'major', path: 'src/caller.js', line: 5, rationale: 'unrelated claim', correction: 'unrelated edit' },
   ] }));
-  const repeated = await runReplay(cases, { ...o(locations), contextFor: (_rev, dest) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src/caller.js'), '\n\n\nsumTo(3);\n'); } });
+  const repeatedCase = cases.cases[0]!;
+  if (repeatedCase.kind !== 'review') throw new Error('expected review case');
+  const repeatedCases: ReplaySet = { ...cases, cases: [{ ...repeatedCase, causalAdjudications: [
+    { findingId: 'function', outcome: 'expected-defect', defectIndex: 0, adjudicatedBy: 'independent-test-curator', rationale: 'The finding explains the changed inclusive contract.' },
+    { findingId: 'caller', outcome: 'expected-defect', defectIndex: 0, adjudicatedBy: 'independent-test-curator', rationale: 'The caller finding identifies the same broken inclusive-sum contract.' },
+  ] }] };
+  const repeated = await runReplay(repeatedCases, { ...o(locations), contextFor: (_rev, dest) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src/caller.js'), '\n\n\nsumTo(3);\n'); } });
   assert.equal(repeated.results[0].hits, 1, 'two approved citations still describe just one expected defect');
   assert.equal(repeated.results[0].falsePositives, 1, 'an unapproved line on the same caller is not excused');
   assert.deepEqual(repeated.metrics.findingPrecision, { num: 2, den: 3 });
@@ -256,8 +275,9 @@ test('each replay case gets its own packet directory: one case never sees files 
   const seen: string[] = [];
   const spy = new Model((r) => { seen.push(r.packetDir); return r.task === 'review' ? { verdict: 'no findings', findings: [] } : { kind: 'question', outcome: 'needs-info', summary: 's', questions: ['q1?', 'q2?'] }; });
   const s = set(); const prs = s.cases.filter((c) => c.kind === 'review');
-  await runReplay({ ...s, cases: prs }, o(spy));
-  assert.equal(new Set(seen).size, prs.length); assert.ok(prs.length >= 2);
+  const rep = await runReplay({ ...s, cases: prs }, o(spy));
+  assert.equal(new Set(seen).size, prs.length * 2, 'each case has isolated code and security pass directories'); assert.ok(prs.length >= 2);
+  assert.ok(rep.results.every((r) => r.attempts === 1 && r.sessions?.length === 2));
 });
 
 test('a replay case gets the live number of attempts, and every session is measured per task for setting budgets (audit 2026-11-29 items 6 and 7)', async () => {
@@ -270,7 +290,8 @@ test('a replay case gets the live number of attempts, and every session is measu
     } };
   const rep = await runReplay(set(), { ...o(runner), budgets: { maxToolCalls: 50, maxModelTurns: 9, wallTimeMs: 60_000 }, taskBudgets: { review: { maxToolCalls: 50, maxModelTurns: 30, wallTimeMs: 60_000 }, triage: { maxToolCalls: 50, maxModelTurns: 7, wallTimeMs: 60_000 } } });
   const first = rep.results.find((x) => x.kind === 'review')!;
-  assert.equal(first.outcome, 'accepted', 'the retry is accepted, as the next live run would be'); assert.equal(first.attempts, 2); assert.equal(first.sessions?.length, 2);
+  assert.equal(first.outcome, 'accepted', 'the retry is accepted, as the next live run would be'); assert.equal(first.attempts, 2); assert.equal(first.sessions?.length, 4, 'both independent review passes run on each attempt');
+  assert.ok(rep.results.filter((r) => r.kind === 'triage').every((r) => r.attempts === 1 && r.sessions?.length === (r.id === 'issue-crash' ? 3 : 2)));
   assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.turns))], [30]); assert.deepEqual([...new Set(seen.filter((x) => x.task === 'triage').map((x) => x.turns))], [7]);
   const m = rep.metrics.measured!; assert.equal(m.review!.sessions, seen.filter((x) => x.task === 'review').length); assert.deepEqual(m.review!.modelTurns, { median: 2, p95: 2, max: 2 }); assert.deepEqual(m.triage!.toolCalls, { median: 3, p95: 3, max: 3 }); assert.equal(m.review!.budgetHit, 0);
   // Owner ruling 2026-11-29: the prompt's length and the largest input and output per turn are measured where the harness reports them; findings and finding text are measured on accepted reviews.

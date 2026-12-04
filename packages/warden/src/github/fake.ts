@@ -66,7 +66,7 @@ export class FakeStore implements Store {
   async getPull(n: number): Promise<PullInfo> {
     await this.lat(); const i = this.issue(n);
     if (!i.isPr || !i.pull) { const e: Error & { status?: number } = new Error('404 pull ' + n); e.status = 404; throw e; }
-    return { number: n, headRef: i.pull.headRef, title: i.title, author: i.author, draft: !!i.draft, state: i.state, merged: !!i.pull.merged, approvals: [...(i.pull.approvals ?? [])], head: i.pull.head, base: i.pull.base, ci: i.pull.ci, files: i.pull.files.map((f) => ({ ...f })) };
+    return { number: n, headRef: i.pull.headRef, title: i.title, body: i.body, author: i.author, draft: !!i.draft, state: i.state, merged: !!i.pull.merged, approvals: [...(i.pull.approvals ?? [])], head: i.pull.head, base: i.pull.base, ci: i.pull.ci, files: i.pull.files.map((f) => ({ ...f })) };
   }
   async listIssues(o: { state?: 'open' | 'closed' | 'all' } = {}) { await this.lat(); return [...this.w.issues.values()].filter((i) => !o.state || o.state === 'all' || i.state === o.state).map((i) => this.view(i)); }
   async createReview(n: number, o: { commitId: string; body: string; comments: Array<{ path: string; line: number; body: string }> }) { await this.lat(); this.issue(n); const id = this.w.nextId++; this.w.reviews.push({ id, item: n, body: o.body, commitId: o.commitId, author: this.who, comments: o.comments.map((c) => ({ ...c })) }); this.touch(); await this.maybeLost('createReview'); return { id }; }

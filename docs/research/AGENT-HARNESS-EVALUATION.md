@@ -502,11 +502,52 @@ worker count and total effort can change. If it helps, compare sequential versus
 parallel scheduling of the same frozen assignments separately. Do not claim that
 arbitrary chunking is effective because an evidence-assisted session succeeded.
 
+### E3: faithfully implement the working command workflows in OpenCode
+
+The next comparison is not another prompt-arm variation. It ports the pinned
+[`triage-review`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/triage-review.md),
+[`bug-fixer`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/bug-fixer.md)
+and
+[`review-open-prs`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/review-open-prs.md)
+workflow instructions into OpenCode-native sessions, artifacts and Warden
+executor calls. Preserve each
+workflow's stage order, role separation, decision gates, evidence handoffs and
+terminal outcomes. Replace only runtime-specific mechanisms (Claude commands,
+skills, hooks and subagents) with OpenCode/Warden equivalents; do not omit a
+directed step just because the runtime differs.
+
+Keep the three workflows as separate evaluation tracks:
+
+| Workflow | Ported stages that must remain observable | Evaluation boundary |
+|---|---|---|
+| [`triage-review`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/triage-review.md) | Intake the full issue conversation; adjudicate duplicates; classify; route defects through evidence-backed diagnosis and a behavioral agent brief; route enhancements through prior-denial/shipped-behavior checks; route feature requests through integration-cost and blast-radius review; preserve the maintainer decision point. | Issue cases only. Save the diagnosis/report and proposed disposition; do not write labels, comments or tracker state. |
+| [`bug-fixer`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/bug-fixer.md) | Confirmed defect only; diagnosis before edits; failing-first test; freeze the accepted test set; implement/rework against observed results; run contained verification; perform the two independent review passes; produce ship-readiness evidence. | Repair cases only. Run repository code in the trusted executor. Stop at a saved publish/CI/merge handoff; do not push, open a PR or merge during evaluation. |
+| [`review-open-prs`](https://github.com/The-Artificer-of-Ciphers-LLC/skills-from-the-artificer/blob/e0ebc12a512b271a8c819b213879dfb05bff7e87/commands/review-open-prs.md) | One PR per fresh workflow run; use the head-keyed ledger to choose full versus delta review; read follow-ups and relevant conversation; run the independent code, security and adversarial passes plus deterministic and repository-standard checks; take one CI snapshot; synthesize findings and update the local ledger. | PR cases only. Save the proposed verdict and ledger locally; do not post a review, change labels, release CI or merge. |
+
+These are faithful workflow implementations with a deliberately closed external
+write boundary, not executions of Claude Code itself. Every suppressed remote
+action must be represented as pending/blocked in the saved outcome, never as
+completed. Each stage records its input revision, prompt, role, tool/session
+attempts, output, runner/model route identity and handoff provenance. External
+issue, PR and source text remains untrusted data. Do not provide later fixes,
+expected locations or adjudication notes to model-visible stages.
+
+Compare the existing Warden slice with the corresponding workflow port on the
+same frozen cases, keeping issue triage, defect repair and PR review denominators
+separate. Reconstruct original PR bodies and available discussion at the case's
+cutoff revision. Require independent causal adjudication for findings; a
+same-hunk/location overlap is supporting evidence only, not a detected defect.
+For repair, a timed-out or missing baseline result is inconclusive, not proof
+that a regression reproduces. Freeze the complete schedule and configuration
+before the next Engage AI run, label previously seen cases as development
+diagnostics, and do not claim qualification from them.
+
 ### Outcomes and promotion
 
 Report per case and arm:
 
 - accepted/schema-failed/transport-failed/context-failed outcomes;
+- workflow-stage completion, blocked/suppressed terminal steps and handoff losses;
 - verified defect recall and adjudicated finding precision, each with its
   denominator, plus clean-control false findings and unresolved new findings;
 - source-grounded versus executor-reproduced findings, incorrect reproduction
@@ -530,16 +571,22 @@ an endpoint.
 
 ## 6. Implementation order and relationship to the plans
 
-1. **Continue evaluation:** independently adjudicate and freeze harder cases,
-   clean controls and probes; retain investigator packets, executor observations
-   and fresh-reviewer inputs and outputs. The completed A/B/C development
-   diagnostic does not establish a quality gain. Start without a general worker
+1. **Implement the workflow ports:** map the pinned command stages into
+   OpenCode-native triage, repair and per-PR review flows. Keep their cases,
+   stage records and outcome denominators separate; block remote writes at the
+   evaluation boundary.
+2. **Close evidence and scoring gaps:** preserve original PR/issue context with
+   provenance, make timeout/missing execution results inconclusive, and keep
+   location-only overlap out of causal correctness totals. Retain the existing
+   investigator packets, executor observations and fresh-reviewer inputs.
+3. **Freeze and run the workflow comparison:** independently adjudicate harder
+   cases and clean controls, freeze the full schedule/configuration, then run
+   the applicable tracks through Engage AI. The previous A/B/C development
+   diagnostics do not establish a quality gain. Start without a general worker
    scheduler.
-2. **Then fix handoff fidelity:** reuse the typed evidence shape for triage,
-   bug-test and fix/rework, with explicit provenance and retrievable observations.
-   Verify that the recipient actually receives the relevant diagnostic record.
-3. **Only if E2 supports it:** add dependency/coverage-aware workers and
-   cross-boundary synthesis. Do not add a framework merely to launch sessions.
+4. **Only if a separate decomposition experiment supports it:** add
+   dependency/coverage-aware workers and cross-boundary synthesis. Do not add a
+   framework merely to launch sessions.
 
 This builds on the frozen-test and executor separation in
 [ADR 0014](../adr/0014-frozen-acceptance-tests.md) and

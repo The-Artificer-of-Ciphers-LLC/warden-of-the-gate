@@ -102,6 +102,7 @@ export async function run(c: Ctx): Promise<Result> {
     // Publisher selection: the LOCAL outbox is the default. `--publisher github` needs pull-request write permission the issues-only App ceiling does not grant,
     // a store that can create pull requests, and an explicit push remote; there is no publish credential in this release, so a real https push stays blocked.
     const pubr = ((): { publisher?: PrPublisher; refusal?: Result } => {
+      if (task === 'implement' && c.flags['bug-fixer']) return { publisher: { async open() { throw new Error('bug-fixer publishing is disabled'); } } };
       if (str(c.flags, 'publisher') !== 'github') return { publisher: new LocalOutboxPublisher(st.path('outbox.git')) };
       const remote = str(c.flags, 'push-remote');
       if (remote === 'github') {
@@ -138,14 +139,15 @@ export async function run(c: Ctx): Promise<Result> {
       // The result is published to a LOCAL outbox unless a GitHub publisher is explicitly configured; this release never pushes or opens a PR by itself.
       const item = Number(str(c.flags, 'item')); if (!Number.isInteger(item) || item < 1) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task implement requires --item N (one issue per invocation)' };
       if (!cfg.merge.factoryLogins.length) return { code: 4, data: { task, outcome: 'blocked', reason: 'no-factory-identity' }, text: 'run --task implement is blocked: set merge.factoryLogins in warden.yml (the identity that owns factory work)' };
-      mkdirSync(st.path('implement'), { recursive: true, mode: 0o700 });
-      const ikv: ImplKV = { read: (n) => st.readJson(st.path('implement', `${n}.json`)), write: (n, rec) => st.writeJson(st.path('implement', `${n}.json`), rec) };
-      const intents = makeSink();
+      const implDir = c.flags['bug-fixer'] ? 'bug-fixer' : 'implement';
+      mkdirSync(st.path(implDir), { recursive: true, mode: 0o700 });
+      const ikv: ImplKV = { read: (n) => st.readJson(st.path(implDir, `${n}.json`)), write: (n, rec) => st.writeJson(st.path(implDir, `${n}.json`), rec) };
+      const intents: IntentSink = c.flags['bug-fixer'] ? { async submit() { throw new Error('bug-fixer GitHub writes are disabled'); }, async confirmClaim() { throw new Error('bug-fixer claims are disabled'); } } : makeSink();
       const baseSha = str(c.flags, 'base-sha') ?? (c.flags['dry-run'] ? 'dry-run' : await store.getBranchHead(cfg.defaultBranch).catch(() => ''));
       if (!baseSha) return { code: 2, data: { task, outcome: 'refused' }, text: `run --task implement could not resolve the ${cfg.defaultBranch} tip; pass --base-sha SHA` };
       const implCfg = { repository: cfg.repository, source: str(c.flags, 'source') ?? `https://github.com/${cfg.repository}.git`, baseSha, factoryLogins: cfg.merge.factoryLogins, factoryAuthor: { name: cfg.merge.factoryLogins[0], email: `${cfg.merge.factoryLogins[0]}@users.noreply.invalid` },
         model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, maxAttempts: 3, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries,
-        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
+        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path(implDir, 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes, bugFixer: !!c.flags['bug-fixer'] };
       if (c.flags['dry-run']) { const p = await planImplement({ store, item, policy: pol, cfg: implCfg, kv: ikv, stopped: () => ctl.stopped || local.stopped, intents }); return { code: p.eligible ? 0 : 4, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task implement (dry-run) #${item}: ${p.eligible ? `eligible (${p.kind}${p.resume ? ', resuming own claim' : ''})` : `blocked: ${p.notice}`}; no claim, no session, no repository mutation` }; }
       const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: cfg.runtime.modelPool[0], baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...modelLimits(c.flags), sampling: cfg.runtime.sampling[cfg.runtime.modelPool[0]], maxPromptChars: promptChars(c.flags) }) : new NotReadyRunner();
       const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal });

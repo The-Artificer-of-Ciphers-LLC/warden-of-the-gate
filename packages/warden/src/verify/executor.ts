@@ -32,13 +32,13 @@ export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   return out;
 }
 
-export type Relation = 'passes-both' | 'fixed' | 'regression' | 'baseline-failure-persists' | 'baseline-missing';
+export type Relation = 'passes-both' | 'fixed' | 'regression' | 'baseline-failure-persists' | 'baseline-missing' | 'inconclusive';
 /** Baseline separation: what the candidate changed relative to the base, per check. A failure that also fails on the base is a baseline failure, never
- *  blamed on the candidate; `fixed` is the fail-before/pass-after evidence a bug fix needs. */
-export function compare(base: CheckResult[], cand: CheckResult[]): Array<{ id: string; kind: Check['kind']; base: 'pass' | 'fail' | 'missing'; candidate: 'pass' | 'fail'; relation: Relation }> {
-  const ok = (r?: CheckResult) => (r ? (r.code === 0 && !r.timedOut ? 'pass' as const : 'fail' as const) : 'missing' as const);
-  return cand.map((c) => { const b = ok(base.find((x) => x.id === c.id)); const n = ok(c) as 'pass' | 'fail';
-    const relation: Relation = b === 'missing' ? 'baseline-missing' : b === 'pass' && n === 'pass' ? 'passes-both' : b === 'fail' && n === 'pass' ? 'fixed' : b === 'pass' && n === 'fail' ? 'regression' : 'baseline-failure-persists';
+ *  blamed on the candidate; timeout or a missing exit status is inconclusive, not fail-before/pass-after evidence. */
+export function compare(base: CheckResult[], cand: CheckResult[]): Array<{ id: string; kind: Check['kind']; base: 'pass' | 'fail' | 'missing' | 'inconclusive'; candidate: 'pass' | 'fail' | 'inconclusive'; relation: Relation }> {
+  const status = (r?: CheckResult) => (r ? (r.timedOut || r.code === null ? 'inconclusive' as const : r.code === 0 ? 'pass' as const : 'fail' as const) : 'missing' as const);
+  return cand.map((c) => { const b = status(base.find((x) => x.id === c.id)); const n = status(c) as 'pass' | 'fail' | 'inconclusive';
+    const relation: Relation = b === 'missing' ? 'baseline-missing' : b === 'inconclusive' || n === 'inconclusive' ? 'inconclusive' : b === 'pass' && n === 'pass' ? 'passes-both' : b === 'fail' && n === 'pass' ? 'fixed' : b === 'pass' && n === 'fail' ? 'regression' : 'baseline-failure-persists';
     return { id: c.id, kind: c.kind, base: b, candidate: n, relation }; });
 }
 
@@ -81,6 +81,7 @@ export function evidenceFor(kind: 'bug' | 'feature', cmp: ReturnType<typeof comp
   const reasons: string[] = [];
   if (weak.length) reasons.push(`${weak.length} possible gate weakening finding(s) need review`);
   const regress = cmp.filter((c) => c.relation === 'regression'); if (regress.length) reasons.push(`regression in ${regress.map((c) => c.id).join(', ')}`);
+  const inconclusive = cmp.filter((c) => c.relation === 'inconclusive'); if (inconclusive.length) reasons.push(`inconclusive result for ${inconclusive.map((c) => c.id).join(', ')}`);
   if (kind === 'bug' && !cmp.some((c) => c.kind === 'test' && c.relation === 'fixed')) reasons.push('no test went from failing on the base to passing on the candidate (fail-before/pass-after evidence is required for a bug)');
   if (kind === 'feature' && !cmp.some((c) => c.kind === 'test' && c.candidate === 'pass')) reasons.push('no passing test evidence against the acceptance criteria');
   if (cmp.some((c) => c.relation === 'baseline-missing')) reasons.push('a check has no baseline result');

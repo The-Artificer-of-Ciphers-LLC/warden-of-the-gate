@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { snapshotFromClone } from '../src/lookup/checkout.ts';
+import { checkoutInto, snapshotFromClone } from '../src/lookup/checkout.ts';
 import { CodeLookup } from '../src/lookup/service.ts';
 import { lookupProvider } from '../src/lookup/provider.ts';
 import { buildContext, parsePatch, renderContext, tokens } from '../src/review/context.ts';
@@ -111,7 +111,7 @@ class Scripted implements AgentRunner {
 function pr(head: string) {
   const w = new FakeWorld(); const n = w.addIssue({ isPr: true, title: 't', author: 'c' });
   w.issues.get(n)!.pull = { head, base: 'b'.repeat(40), ci: 'passing', files: [{ path: 'src/ratchet.ts', status: 'modified', patch: "@@ -4,2 +4,2 @@\n   const v = readCount(raw);\n+  return typeof v === 'number' ? Math.max(v, cur) : cur;\n" }] };
-  return { store: w.view('operator'), n };
+  return { store: w.view('operator'), n, world: w };
 }
 const kv = () => { let r: ReviewRecord | null = null; return { read: () => r, write: (_i: number, x: ReviewRecord) => { r = JSON.parse(JSON.stringify(x)); } }; };
 
@@ -127,6 +127,38 @@ test('review: the pack reaches the prompt and the packet; a finding on a context
     const { store: s2, n: n2 } = pr(fx.head); const r2 = await runReview({ store: s2, item: n2, runner: off, kv: kv(), cfg, stopped: () => false });
     assert.equal(r2.kind, 'accepted'); assert.equal(r2.dropped, 1); assert.match(r2.card?.text ?? '', /1 finding\(s\) left out/);
     assert.deepEqual(r2.marker?.findings.map((f) => [f.path, f.inline]), [['src/parse.ts', false]], 'kept, and shown in the review body, not inline');
+  } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }
+});
+
+test('every required pass receives the same lookup pack, head checkout, and untrusted source context', async () => {
+  const fx = fixture(); const root = mkdtempSync(join(tmpdir(), 'warden-ctx-passes-'));
+  try {
+    const { store, n, world } = pr(fx.head);
+    const issue = world.addIssue({ title: 'Bug context', body: 'Preserve the count contract.', labels: ['confirmed-bug'] });
+    world.issues.get(n)!.body = `Fixes #${issue}`;
+    const cfg: ReviewConfig = { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: root, context: lookupProvider(fx.repo, { root }) };
+    const seen: Array<{ prompt: string; pack: string; source: string; repoContext: boolean; tools: string[] }> = [];
+    const runner = new Scripted({ verdict: 'no findings', findings: [] });
+    const run = runner.run.bind(runner);
+    runner.run = async (req) => {
+      seen.push({ prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'), pack: readFileSync(join(req.packetDir, 'context.json'), 'utf8'),
+        source: readFileSync(join(req.packetDir, 'repo', 'src', 'parse.ts'), 'utf8'), repoContext: !!req.repoContext, tools: req.tools.allow });
+      return run(req);
+    };
+    const result = await runReview({ store, item: n, runner, kv: kv(), cfg, stopped: () => false, context: (dest) => { checkoutInto(fx.repo, fx.head, dest); }, requireContext: true });
+    assert.equal(result.kind, 'accepted', result.reason);
+    assert.equal(seen.length, 3);
+    assert.deepEqual(new Set(seen.map((s) => s.prompt.split(':')[0])), new Set(['CODE REVIEW PASS', 'SECURITY REVIEW PASS', 'ADVERSARIAL PASS']));
+    for (const stage of seen) {
+      assert.match(stage.prompt, /REPOSITORY CONTEXT/);
+      assert.match(stage.prompt, /src\/parse\.ts/);
+      assert.match(stage.prompt, /BEGIN UNTRUSTED GITHUB SOURCE DATA/);
+      assert.match(stage.prompt, /Preserve the count contract/);
+      assert.equal(stage.pack, seen[0].pack);
+      assert.match(stage.source, /export function readCount/);
+      assert.equal(stage.repoContext, true);
+      assert.deepEqual(stage.tools, ['read', 'glob', 'grep']);
+    }
   } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }
 });
 
@@ -162,12 +194,12 @@ test('replay: with a lookup clone each review case reports its context; without 
     const peek = new Scripted({ verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/ratchet.ts', line: 5, rationale: 'r', correction: 'c' }] });
     const run0 = peek.run.bind(peek); peek.run = async (req) => { const rd = join(req.packetDir, 'repo'); seen = { repo: existsSync(rd) ? readdirSync(rd).sort() : [], prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') }; return run0(req); };
     const whole = await runReplay(set, { runner: peek, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, lookupClone: fx.repo });
-    assert.equal(whole.results[0].hits, 1); assert.deepEqual(whole.results[0].files, { whole: 1, patch: 0 }); assert.equal(whole.results[0].context, undefined, 'the context pack is off unless asked for');
+    assert.equal(whole.results[0].outcome, 'accepted'); assert.equal(whole.results[0].findings, 1); assert.deepEqual(whole.results[0].files, { whole: 1, patch: 0 }); assert.equal(whole.results[0].context, undefined, 'the context pack is off unless asked for');
     assert.match(seen!.prompt, /src\/ratchet\.ts \(modified; whole file at the head\)/); assert.match(seen!.prompt, /^1 \| import \{ readCount \} from '\.\/parse';$/m, 'the unchanged first line of the file is there, numbered');
     assert.match(seen!.prompt, /AT THE PULL REQUEST HEAD/); assert.ok(seen!.repo.includes('src') && seen!.repo.includes('lib'), 'the whole repository at the head is checked out');
     assert.ok(!seen!.repo.includes('leak.cjs'), 'a committed symlink is not carried into the checkout');
     const withCtx = await runReplay(set, { runner, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 }, lookupClone: fx.repo, contextPack: true });
-    assert.equal(withCtx.results[0].hits, 1); assert.equal(withCtx.results[0].context?.status, 'complete'); assert.ok(typeof withCtx.results[0].wallMs === 'number');
+    assert.equal(withCtx.results[0].outcome, 'accepted'); assert.equal(withCtx.results[0].findings, 1); assert.equal(withCtx.results[0].context?.status, 'complete'); assert.ok(typeof withCtx.results[0].wallMs === 'number');
     const without = await runReplay(set, { runner, localModels: ['m'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 60_000 } });
     assert.equal(without.results[0].context, undefined); assert.doesNotMatch(runner.prompts[runner.prompts.length - 1], /REPOSITORY CONTEXT/);
     assert.deepEqual(without.results[0].files, { whole: 0, patch: 1 }); assert.match(runner.prompts[runner.prompts.length - 1], /patch only: no source for the file at the head was configured/);

@@ -28,7 +28,7 @@ import { CredentialUnavailable } from './credentials/types.ts';
 const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION}, ORDERS.yaml schema v${ORDERS_SCHEMA_VERSION})
   setup [--create-config --repo o/n --maintainers a,b] [--create-orders] [--create-labels] [--approve-ceiling]
   config validate [--show-effective]
-  run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N]
+  run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N] [--bug-fixer]
   status [--json]                           (pilot gate, must-be-zero counters, measured budgets)
   decision-card --item N [--json]           (the card a maintainer reads before deciding on implementation work; read-only, posts nothing)
   design-card --item N [--json]             (the proposed design to answer before work that crosses a boundary class is built; read-only)

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanProvenance, hostPort, provenanceOf, provenanceText } from '../src/runner/provenance.ts';
@@ -48,10 +49,15 @@ test('an accepted review records its provenance in the marker; an unreporting ru
 
 test('an accepted triage records its provenance too', async (t) => {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ title: 'Saving crashes', body: 'Steps: open, save, crash.', author: 'reporter' });
-  const dir = mkdtempSync(join(tmpdir(), 'warden-prov-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = join(process.cwd(), `.warden-triage-provenance-${randomUUID()}`); mkdirSync(dir); t.after(() => rmSync(dir, { recursive: true, force: true }));
   let rec: TriageRecord | null = null; const kv: TriageKV = { read: () => (rec ? JSON.parse(JSON.stringify(rec)) : null), write: (_i, r) => { rec = JSON.parse(JSON.stringify(r)); } };
   const BUG = { kind: 'bug', outcome: 'likely-bug', summary: 'Crash on save', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'App exits with code 1 when saving an empty document.' }] };
-  const o = await runTriage({ store: world.view('operator'), item: n, runner: runner(PF, BUG), kv, cfg: { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: [PF.resolvedModel!], expectedModel: PF.resolvedModel!, packetRoot: dir }, stopped: () => false });
+  const unknown = { status: 'unknown', detail: 'Not established', citations: [] };
+  const triageRunner: AgentRunner = { name: 'opencode', pinnedVersion: '0', preflight: async () => PF, run: async (req) => done(req.task === 'triage-classify' ? { kind: 'bug', rationale: 'Crash reported' } : req.task === 'triage-investigate-defect' ? {
+    diagnosis: { currentBehavior: 'Crash', expectedBehavior: 'Save succeeds', cause: unknown, blastRadius: unknown, limitations: ['Not reproduced'] },
+    agentBrief: { summary: 'Save works', currentBehavior: 'Crash', desiredBehavior: 'Save succeeds', interfaces: ['save'], acceptance: ['Save succeeds'], outOfScope: [] },
+  } : BUG) };
+  const o = await runTriage({ store: world.view('operator'), item: n, runner: triageRunner, kv, cfg: { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: [PF.resolvedModel!], expectedModel: PF.resolvedModel!, packetRoot: dir }, stopped: () => false });
   assert.equal(o.kind, 'accepted'); assert.equal((o.marker as { provenance?: { model: string; tier: string } }).provenance?.model, PF.resolvedModel); assert.equal((rec as TriageRecord | null)?.marker?.provenance?.tier, 'local-unverified');
 });
 

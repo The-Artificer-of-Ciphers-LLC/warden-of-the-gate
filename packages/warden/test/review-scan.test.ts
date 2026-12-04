@@ -41,7 +41,7 @@ test('scan: eligible PRs run serially in priority order within the item budget; 
   const old = await r.pr(10), mid = await r.pr(5), fresh = await r.pr(1); const bare = await r.pr(3, { ledger: false }); const blocked = await r.pr(4, { state: 'blocked' }); const spent = await r.pr(20);
   r.kvs.set(spent, { v: 1, item: spent, attempts: { used: 3 }, marker: null, card: null, log: [] });
   const runner = new Runner(); const rep = await r.base(runner);
-  assert.deepEqual(runner.items, [old, mid].filter((x) => x), 'oldest eligible first, two items per invocation'); assert.equal(rep.completed.length, 2);
+  assert.deepEqual(runner.items, [old, old, mid, mid], 'oldest eligible first, with two independent passes per item'); assert.equal(rep.completed.length, 2);
   assert.deepEqual(rep.pending.map((p) => p.item), [fresh]); assert.match(rep.pending[0].why, /item budget reached/);
   assert.deepEqual(rep.blocked.map((b) => b.item), [spent]);
   assert.deepEqual(rep.skipped.map((s) => s.item).sort(), [bare, blocked].sort()); assert.equal(rep.effectiveMode, 'shadow');
