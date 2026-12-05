@@ -157,7 +157,7 @@ export async function run(c: Ctx): Promise<Result> {
       if (c.flags['dry-run']) { const p = await planImplement({ store, item, policy: pol, cfg: implCfg, kv: ikv, stopped: () => ctl.stopped || local.stopped, intents }); return { code: p.eligible ? 0 : 4, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task implement (dry-run) #${item}: ${p.eligible ? `eligible (${p.kind}${p.resume ? ', resuming own claim' : ''})` : `blocked: ${p.notice}`}; no claim, no session, no repository mutation` }; }
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal });
-      return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
+      return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'owner-decision' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     if (task === 'rework') {
       // P4 Rework: FACTORY branches only, against the named findings of the accepted review of the current head; cycle accounting is writer-owned.

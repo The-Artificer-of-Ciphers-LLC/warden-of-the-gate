@@ -34,17 +34,19 @@ const done = (o: unknown = RESULT): SessionResult => ({ outcome: 'completed', st
 type Phase = 'test' | 'fix' | 'holdout' | 'other';
 const phaseOf = (req: SessionRequest): Phase => { const p = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return /HIDDEN ACCEPTANCE CHECKS/.test(p) ? 'holdout' : /ACCEPTANCE TESTS for ONE change/.test(p) ? 'test' : /are FROZEN/.test(p) ? 'fix' : 'other'; };
 class Model implements AgentRunner {
-  readonly name = 'fake'; readonly pinnedVersion = '0'; calls = 0; pf: PreflightReport; edit: (ws: string, phase: Phase) => void | Promise<void>; result: unknown;
+  readonly name = 'fake'; readonly pinnedVersion = '0'; supportsEffortOverride = false; efforts: Array<string | undefined> = []; calls = 0; pf: PreflightReport; edit: (ws: string, phase: Phase) => void | Promise<void>; result: unknown;
   sessions: Array<{ phase: Phase; deny?: string[]; prompt: string }> = []; fixQueue: unknown[] = [];
   constructor(edit: (ws: string, phase: Phase) => void | Promise<void>, pf: PreflightReport = GOOD, result: unknown = RESULT) { this.edit = edit; this.pf = pf; this.result = result; }
   async preflight() { return this.pf; }
   async run(req: SessionRequest, signal: AbortSignal): Promise<SessionResult> {
-    this.calls++; assert.equal(req.workspace?.writable, true); assert.ok(req.tools.allow.includes('edit') && !req.tools.allow.includes('shell'), 'no shell for the model'); assert.ok(!signal.aborted || true);
+    this.calls++; this.efforts.push(req.effort); assert.equal(req.workspace?.writable, true); assert.ok(req.tools.allow.includes('edit') && !req.tools.allow.includes('shell'), 'no shell for the model'); assert.ok(!signal.aborted || true);
     const phase = phaseOf(req); this.sessions.push({ phase, deny: req.workspace?.denyWrite, prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') });
     await this.edit(req.workspace!.dir, phase); return done(phase === 'test' || phase === 'holdout' ? { summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] } : phase === 'fix' && this.fixQueue.length ? this.fixQueue.shift() : this.result);
   }
 }
 const goodEdit = (ws: string, phase: Phase = 'other') => { if (phase === 'holdout') return; if (phase !== 'fix') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), TEST); } if (phase !== 'test') writeFileSync(join(ws, 'sum.js'), FIXED); };
+/** A wrong fix whose observed failure depends on n, so two different n are two different failures (a model that is still trying). */
+const WRONGN = (n: number) => `exports.sumTo = () => ${900 + n};\n`;
 const PASSING_ON_BASE = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(0) is 0', () => assert.strictEqual(sumTo(0), 0));\n";
 
 async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: Record<string, unknown>; issueState?: boolean } = {}) {
@@ -95,7 +97,7 @@ test('a bug fix without a failing-before test is NOT opened: the evidence comes 
   const o = await s.run(model);
   assert.equal(o.kind, 'rejected'); assert.equal(o.reason, 'tests-pass-on-base'); assert.match(o.notice, /pass on the unchanged base/); assert.equal(model.calls, 1, 'no fix session starts for tests that do not reproduce the bug'); assert.equal(s.published.length, 0); assert.equal(s.rec()!.attempts.completed, 1);
   const s2 = await setup(); t.after(s2.cleanup);   // a fix that does not make the frozen test pass is still not evidence
-  const o2 = await s2.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') writeFileSync(join(ws, 'sum.js'), BUGGY + '// no real change\n'); }));
+  let nth = 0; const o2 = await s2.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') writeFileSync(join(ws, 'sum.js'), BUGGY + `// no real change ${++nth}\n`); }));   // each turn a different tree with the same failure: the model is still trying, so this is not a loop
   assert.equal(o2.kind, 'insufficient-evidence'); assert.equal(s2.published.length, 0);
 });
 
@@ -191,13 +193,67 @@ test('ADR 0014 test-dispute: a frozen test the fix session judges wrong is repor
   const o2 = await r.run(m2); assert.equal(o2.kind, 'opened', JSON.stringify(o2)); assert.equal(m2.calls, 4); assert.match(git(r.bare, ['show', `refs/heads/${r.published[0].branch}:test/sum.test.js`]), /strictEqual\(sumTo\(4\), 6\)/);
 });
 
-test('with no loopTurns limit the fix loop keeps running until the checks pass (the model converges on fix turn 7)', async (t) => {
-  const WRONG = 'exports.sumTo = () => 999;\n';
+test('with no loopTurns limit the fix loop keeps running until the checks pass (the model converges on fix turn 7, its failure changing every turn)', async (t) => {
   const s = await setup(); t.after(s.cleanup); let fixes = 0;
-  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 7 ? WRONG : FIXED); } });
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 7 ? WRONGN(fixes) : FIXED); } });
   const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
   assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 7, 'seven fix sessions, well past the former limit of 3'); assert.equal(m.calls, 8, 'one test session plus seven fix sessions');
   assert.match(s.published[0].body, /fix sessions used: 7 \(no limit set\)/);
+});
+
+/** Loop monitor (src/implement/loop-monitor.ts): repeated state is a loop; slow or long is not. */
+const LOW = { ...GOOD, profile: { reasoning: { effort: 'low' as const, sentVia: 'reasoning_effort' as const } } };
+const stuckModel = (pf: PreflightReport = GOOD) => { const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONGN(0)); }, pf); return m; };
+
+test('loop monitor: a converging fix of 50 turns, its failure changing every turn, is never interrupted (guard against a hidden count limit)', async (t) => {
+  const s = await setup(); t.after(s.cleanup); let fixes = 0;
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 50 ? WRONGN(fixes) : FIXED); } }, LOW); m.supportsEffortOverride = true;
+  const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
+  assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 50); assert.equal(o.loop, undefined, 'no loop was detected'); assert.deepEqual(m.efforts.filter((e) => e !== undefined), [], 'the effort was never touched'); assert.equal(s.rec()!.loops, undefined);
+});
+
+test('loop monitor: the same failure on an unchanged tree twice in a row stops at once when the profile has no effort control; the loop signature is recorded and the offer names only configured models', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const m = stuckModel();
+  const o = await s.run(m, { cfg: { ...s.cfg, localModels: ['local-default', 'bigger-model'], loopTurns: Infinity } });
+  assert.equal(o.kind, 'owner-decision', JSON.stringify(o)); assert.equal(o.reason, 'loop-detected'); assert.equal(m.calls, 3, 'one test session and exactly two fix sessions: the repeat is known after the second'); assert.equal(s.published.length, 0);
+  const ev = o.loop!.events; assert.equal(ev.length, 1); assert.equal(ev[0].action, 'stopped'); assert.equal(ev[0].why, 'no-effort-control'); assert.equal(ev[0].signature.kind, 'no-change'); assert.deepEqual(ev[0].signature.turns, [1, 2]); assert.deepEqual(ev[0].signature.checkIds, ['unit']); assert.equal(ev[0].signature.treeHashes[0], ev[0].signature.treeHashes[1]);
+  assert.deepEqual(s.rec()!.loops, JSON.parse(JSON.stringify(ev)), 'the signature is in the run record'); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-stopped/);
+  assert.match(o.notice, /repeating itself, not because it is slow/); assert.match(o.notice, /fix turns 1 and 2/); assert.match(o.notice, /bigger-model/); assert.match(o.notice, /not ranked/); assert.match(o.notice, /did not change the model/);
+  assert.deepEqual(m.sessions.map((x) => x.phase), ['test', 'fix', 'fix']);
+  const solo = await setup(); t.after(solo.cleanup); const o2 = await solo.run(stuckModel(), { cfg: { ...solo.cfg, loopTurns: Infinity } });
+  assert.equal(o2.kind, 'owner-decision'); assert.match(o2.notice, /No other model is configured/);
+});
+
+test('loop monitor: below the highest effort the next fix session runs one effort word higher, recorded as an override with the profile digest and configuration key; a converging run then opens its PR with the loop in the evidence', async (t) => {
+  const s = await setup(); t.after(s.cleanup); let fixes = 0;
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 3 ? WRONGN(0) : FIXED); } }, LOW); m.supportsEffortOverride = true;
+  const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
+  assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.deepEqual(m.efforts, [undefined, undefined, undefined, 'medium'], 'the first two fix sessions use the profile; the session after the detected loop uses the next word');
+  const ev = s.rec()!.loops!; assert.equal(ev.length, 1); assert.equal(ev[0].action, 'escalated'); assert.equal(ev[0].from, 'low'); assert.equal(ev[0].to, 'medium'); assert.notEqual(ev[0].profile!.digestBefore, ev[0].profile!.digestAfter); assert.match(ev[0].profile!.keyAfter, /^[0-9a-f]{64}$/); assert.match(ev[0].profile!.identityAfter, /^[0-9a-f]{64}$/);
+  assert.match(s.published[0].body, /loop detected, no change: check unit failed with the same output/); assert.match(s.published[0].body, /effort low -> medium \(override recorded: profile digest/); assert.match(s.published[0].body, /configuration key/);
+  assert.equal(o.loop!.events.length, 1);
+});
+
+test('loop monitor: the same loop recurring after the escalation is the stop-and-ask case, not another escalation; the model is never changed', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const m = stuckModel(LOW); m.supportsEffortOverride = true;
+  const o = await s.run(m, { cfg: { ...s.cfg, localModels: ['local-default', 'bigger-model'], loopTurns: Infinity } });
+  assert.equal(o.kind, 'owner-decision', JSON.stringify(o)); assert.equal(m.calls, 4, 'test, fix, fix (loop seen), fix at medium (same loop again)'); assert.deepEqual(m.efforts, [undefined, undefined, undefined, 'medium'], 'raised once, never twice');
+  assert.deepEqual(o.loop!.events.map((e) => e.action), ['escalated', 'stopped']); assert.equal(o.loop!.events[1].why, 'recurred-after-escalation'); assert.deepEqual(o.loop!.events[1].signature.turns, [2, 3]); assert.equal(o.loop!.events[0].signature.key, o.loop!.events[1].signature.key);
+  assert.match(o.notice, /bigger-model/); assert.equal(s.cfg.localModels[0], 'local-default'); assert.equal(s.published.length, 0);
+});
+
+test('loop monitor: effort already at the highest word stops and asks at the first loop; a runner that cannot override effort is treated as having no control (a word never sent is never recorded)', async (t) => {
+  const hi = await setup(); t.after(hi.cleanup); const mh = stuckModel({ ...GOOD, profile: { reasoning: { effort: 'xhigh' as const, sentVia: 'reasoning_effort' as const } } }); mh.supportsEffortOverride = true;
+  const o = await hi.run(mh, { cfg: { ...hi.cfg, loopTurns: Infinity } }); assert.equal(o.kind, 'owner-decision'); assert.equal(o.loop!.events[0].why, 'effort-at-highest'); assert.deepEqual(mh.efforts.filter((e) => e !== undefined), []);
+  const no = await setup(); t.after(no.cleanup); const mn = stuckModel(LOW);   // supportsEffortOverride stays false
+  const o2 = await no.run(mn, { cfg: { ...no.cfg, loopTurns: Infinity } }); assert.equal(o2.kind, 'owner-decision'); assert.equal(o2.loop!.events[0].why, 'no-effort-control'); assert.deepEqual(mn.efforts.filter((e) => e !== undefined), []);
+});
+
+test('loop monitor: oscillation A -> B -> A is detected on the turn the tree returns, with the turns and tree hashes in the signature', async (t) => {
+  const s = await setup(); t.after(s.cleanup); let k = 0; const seq = [WRONGN(1), WRONGN(2), WRONGN(1)];
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), seq[k++] ?? FIXED); });
+  const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } }); assert.equal(o.kind, 'owner-decision', JSON.stringify(o)); assert.equal(m.calls, 4);
+  const sig = o.loop!.events[0].signature; assert.equal(sig.kind, 'oscillation'); assert.deepEqual(sig.turns, [1, 3]); assert.equal(sig.treeHashes.length, 3); assert.equal(sig.treeHashes[0], sig.treeHashes[2]); assert.notEqual(sig.treeHashes[0], sig.treeHashes[1]); assert.match(o.notice, /oscillation/);
 });
 
 test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix session as the executor\'s own output; turns are bounded; a frozen-test change on any turn ends the attempt', async (t) => {
@@ -207,7 +263,7 @@ test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix sessio
   const o = await s.run(m); assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(m.calls, 3, 'test, fix, fix again after the executor saw a failure');
   assert.match(m.sessions[2].prompt, /trusted executor observed these failing checks/); assert.match(m.sessions[2].prompt, /check unit: .*--test test\/sum\.test\.js \(exit 1\)/, 'the executor\'s own command and exit status, not model prose'); assert.deepEqual(m.sessions[2].deny, m.sessions[1].deny, 'the same frozen inputs and write denial on every turn');
   assert.match(s.published[0].body, /fix sessions used: 2 of 3/); assert.match(s.published[0].body, /frozen tests on the unchanged base, check unit: exit 1/); assert.match(s.published[0].body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0/); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-turn/);
-  const e = await setup(); t.after(e.cleanup); const stuck = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONG); });
+  const e = await setup(); t.after(e.cleanup); let k = 0; const stuck = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONGN(++k)); });
   const o2 = await e.run(stuck); assert.equal(o2.kind, 'insufficient-evidence'); assert.equal(stuck.calls, 4, 'one test session and exactly loopTurns (3) fix sessions'); assert.match(o2.notice, /loop limit is 3/); assert.equal(e.published.length, 0); assert.equal(e.rec()!.attempts.completed, 1, 'loop turns are part of one attempt');
   const one = await setup(); t.after(one.cleanup); const single = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONG); });
   const o3 = await one.run(single, { cfg: { ...one.cfg, loopTurns: 1 } }); assert.equal(o3.kind, 'insufficient-evidence'); assert.equal(single.calls, 2, 'loopTurns 1 is the old single-shot behaviour');
