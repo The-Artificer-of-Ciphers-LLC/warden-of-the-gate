@@ -4,6 +4,7 @@ import type { PolicySnapshot } from '../config/snapshot.ts';
 import { evaluate } from '../config/policy.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
+import { planningDocBlocks } from '../review/planning-docs.ts';
 
 /** P4 merge eligibility: a PURE decision from current facts. It never merges anything: it says merge / wait / escalate / block with reasons.
  *  Mandatory rules (not weakenable by configuration): blocker findings always gate; high or uncertain risk, workflow/access/maintainer/standing-order
@@ -15,6 +16,8 @@ export interface MergeInput {
   ledger: Ledger; pull: PullInfo; review: { head: string; policyDigest?: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'> } | null; gates: GatesCfg; policy: PolicySnapshot; rules: BranchRules;
   automationLogins: string[]; hold: boolean; stopped: boolean; now: number; policyDigest: string;
   dependency?: { breakingMajor?: boolean; migration?: boolean; verifiedAdvisory?: boolean };
+  /** PRD section 5 Implement [S]: the issue asked for planning or design documents, so a factory PR adding them is in scope. Absent means it did not. */
+  planningDocsAsked?: boolean;
 }
 export type MergeVerdict = { action: 'merge'; origin: Origin; via: 'standing-order' | 'maintainer-approval'; approvalId?: string } | { action: 'wait' | 'escalate' | 'block'; reasons: string[]; origin: Origin };
 export type Origin = 'contributor' | 'factory' | 'automation';
@@ -50,6 +53,8 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   if (origin === 'automation' && kind === 'dependency' && dep && !dep.verifiedAdvisory && !dep.breakingMajor && !dep.migration) { /* ordinary verified-origin dependency update: standing orders decide */ }
   // ADR 0015: a boundary change floors at a maintainer decision even when every other gate passes. The classes come from approved config; the reason names classes only (no file text).
   const classes = boundaryClassesOf(boundaryHits(pull.files, i.policy.boundaries)); if (classes.length) esc.push(`boundary change (${classes.join(', ')}): a maintainer decision is required`);
+  // PRD section 5 Implement [S] (decided 2026-11-26): a factory PR adds no planning or design documents unless the issue asks; adding them is scope expansion and floors at a maintainer decision.
+  if (origin === 'factory' && !i.planningDocsAsked) esc.push(...planningDocBlocks(pull.files));
   const pol = evaluate(i.policy.orders, { task: 'merge', kind, paths, origin, risk });
   let via: 'standing-order' | 'maintainer-approval' = 'standing-order'; let approvalId: string | undefined;
   if (pol.decision === 'deny') block.push(...pol.reasons);

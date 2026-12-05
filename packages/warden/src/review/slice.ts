@@ -13,6 +13,8 @@ import type { DiagnosticHandoff } from './prompt.ts';
 import { citedPath, reviewChecks, reviewDrops } from './rules.ts';
 import { annotate, expandPatch, numberPatch } from './findings.ts';
 import { isScanFinding, MUTATION_PREFIX, scanFindings } from './test-scan.ts';
+import { specialCaseFindings } from './special-casing.ts';
+import { planningDocFindings } from './planning-docs.ts';
 import type { MutationResult } from '../verify/mutation.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
 import { DEFAULT_CONTEXT_CHARS, renderContext, summarize, unavailable } from './context.ts';
@@ -44,6 +46,8 @@ export interface ReviewConfig { /** ADR 0016 on contributor PRs, opt-in: runs th
   diagnosticEvidence?: DiagnosticHandoff;
   /** A changed file's text at the pull request head (replay and local runs: the operator's clone). Absent: the store's file read, when it has one. */
   fileText?: (pull: PullInfo, path: string) => Promise<string | null>;
+  /** PRD section 5 Implement [S]: logins of the factory identities. A pull request by one that adds a planning or design document gets a finding, unless `planningDocsAsked` says the issue asked for it. Absent: no factory is known and the check is not run. */
+  factoryLogins?: string[]; planningDocsAsked?: (pull: PullInfo) => boolean | Promise<boolean>;
   /** Replay experiment: keep whole files accessible at the head checkout, but send patches as navigation instead of inlining whole files. */
   fileInput?: 'inline' | 'reference' }
 
@@ -214,7 +218,9 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   try { after = await store.getPull(o.item); } catch { return fail('The pull request could not be re-read to confirm the head. Rejected.', 'head-unconfirmed'); }
   if (after.head !== pull.head) return fail(`The contributor pushed ${after.head.slice(0, 8)} while the review ran on ${pull.head.slice(0, 8)}. A review is bound to the code it saw, so it is rejected as stale.`, 'head-moved');
 
-  const scan = scanFindings(pull.files, o.cfg.testPaths);   // ADR 0015: deterministic findings from the test diff, major, recomputed every review
+  // ADR 0015: deterministic findings from the test diff, major, recomputed every review. PRD section 5 Review [S]: a branch on a literal a new test feeds in (special-casing). PRD section 5 Implement [S]: planning documents in a factory PR.
+  const factory = !!o.cfg.factoryLogins?.includes(pull.author); const asked = factory && o.cfg.planningDocsAsked ? await o.cfg.planningDocsAsked(pull) : false;
+  const scan = [...scanFindings(pull.files, o.cfg.testPaths), ...specialCaseFindings(pull.files, o.cfg.testPaths), ...planningDocFindings(pull.files, { factory, asked })];
   // ADR 0016 mutation evidence on a contributor PR (opt-in): a surviving mutant on a changed line is a major finding with its location; unsupported or failed runs are said on the card, never passed silently.
   let mutNote = ''; const mut: Finding[] = [];
   if (o.cfg.mutationCheck) {
