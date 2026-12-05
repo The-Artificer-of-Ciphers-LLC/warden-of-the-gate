@@ -1,16 +1,18 @@
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import { ajv, ajvMessages } from '../config/schemas.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { recordSurface, surfaceProblems } from './tool-surface.ts';
+import type { LiveSurface, McpServerEntry } from './tool-surface.ts';
 
 /** The single thin seam between warden-core and a harness (ADR 0006). No plugin framework, no second adapter in P1. Harness differences
  *  (launching headless sessions, obtaining structured output, pinning tools) live inside an adapter; the core never changes per harness. */
-export interface ToolSurface { allow: string[] }                  // named allows over a deny-all start (P0: unlisted names grant nothing; positive-controlled)
+export interface ToolSurface { allow: string[]; /** MCP servers the session is given (ADR 0030 d1); none is adopted today. */ servers?: McpServerEntry[] }                  // named allows over a deny-all start (P0: unlisted names grant nothing; positive-controlled)
 /** A budget left unset is `Infinity`: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured"). A number here comes from a measured run or an operator's setting. */
 export interface Budgets { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }
 export const NO_BUDGETS: Budgets = { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity };
 /** `workspace`: a directory the session may work in (writable only when asked). Without it the packet directory is the read-only workspace. */
 export interface SessionRequest { task: string; item: number; packetDir: string; tools: ToolSurface; resultSchema: object; budgets: Budgets; expectedModel: string; workspace?: { dir: string; writable: boolean; /** Workspace-relative paths the OS refuses to let the session change (ADR 0014 frozen tests). */ denyWrite?: string[] }; /** The packet holds a read-only snapshot of the repository under ./repo: the session may read and list it, nothing else. */ repoContext?: boolean; /** Set by runValidated: the schema check as a function, so a harness can put the validator's own message back to the model in its one repair round instead of failing a reply that parsed but did not fit the schema. Returns the problem, or null when the value fits. */ check?: (value: unknown) => string | null }
-export interface PreflightReport { ok: boolean; /** The interaction profile the runner actually applied (ADR 0033 d3), for verdict provenance. Absent: none applied. */ profile?: EffectiveProfile; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
+export interface PreflightReport { ok: boolean; /** The interaction profile the runner actually applied (ADR 0033 d3), for verdict provenance. Absent: none applied. */ profile?: EffectiveProfile; /** The tools and servers the live session lists, when the runner can observe them (ADR 0030 d1). Absent: not observed; a listed tool or server off the request's recorded surface fails the run closed. */ surface?: LiveSurface; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
 /** The harness as a run records it: its name plus the version the preflight observed (e.g. "opencode 2.4.1"). A configured label that already
  *  carries a version keeps it only when nothing was observed; an observed version always replaces it. */
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;
@@ -64,6 +66,7 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   if (o.stopped()) return { accepted: false, reason: 'stopped: no new local model work' };
   const pf = await runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
+  const off = surfaceProblems(recordSurface(req.tools.allow, req.tools.servers), pf.surface); if (off.length) return { accepted: false, reason: 'preflight failed: ' + off.join('; ') };   // ADR 0030 d1: fail closed
   let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e).slice(0, 100) }; }
   const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
