@@ -282,6 +282,12 @@
                   "sentVia": {
                     "enum": ["chat-template-kwarg", "reasoning_effort", "enable_thinking", "none"],
                     "description": "How the word is sent. A named effort needs a sentVia other than none."
+                  },
+                  "kwarg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "description": "Name of the chat-template kwarg that carries the effort word (sent as chat_template_kwargs.<kwarg>). Required when sentVia is chat-template-kwarg and only then: which kwarg a server's template reads is that server's fact, so Warden does not pick one."
                   }
                 }
               },

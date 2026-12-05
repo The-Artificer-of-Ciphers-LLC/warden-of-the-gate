@@ -20,7 +20,7 @@ const ok = (runtime: string): WardenConfig => { const r = load(runtime); assert.
 const Q = `  modelPool: [q]
   profiles:
     q:
-      reasoning: {effort: high, sentVia: chat-template-kwarg}
+      reasoning: {effort: high, sentVia: chat-template-kwarg, kwarg: effort_level}
       structuredOutput: {mode: json-schema, target: response_format, tasks: [retro]}
       window: {context: 65536, output: 8192}
       notes: "template default is high"
@@ -38,7 +38,7 @@ test('defaults are inert: no profiles by default, and no profile means no overri
 
 test('a profile loads for a pool id and unset keys stay unset (nothing is sent for them)', () => {
   const w = ok(Q);
-  assert.deepEqual(w.runtime.profiles.q.reasoning, { effort: 'high', sentVia: 'chat-template-kwarg' });
+  assert.deepEqual(w.runtime.profiles.q.reasoning, { effort: 'high', sentVia: 'chat-template-kwarg', kwarg: 'effort_level' });
   const only = ok('  modelPool: [q]\n  profiles:\n    q:\n      notes: x\n');
   assert.deepEqual(effectiveProfile(only, 'q'), null, 'notes alone configure nothing, so there is nothing to send or record');
   const eff = effectiveProfile(ok('  modelPool: [q]\n  profiles:\n    q:\n      window: {context: 4096}\n'), 'q')!;
@@ -91,7 +91,7 @@ test('schema validation: id not in the pool, unknown keys, bad words and bad num
 test('policy: an effort word that is never sent is an error; the word itself is not hard-coded to any model', () => {
   const codes = (cfg: WardenConfig) => validateEffective(cfg, null).filter((f) => f.code.startsWith('profile.')).map((f) => `${f.level}:${f.code}`);
   assert.deepEqual(codes(ok(Q)), []);
-  for (const [e, v] of [['off', 'reasoning_effort'], ['off', 'chat-template-kwarg'], ['off', 'enable_thinking'], ['low', 'reasoning_effort'], ['xhigh', 'chat-template-kwarg']]) assert.deepEqual(codes(ok(`  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: ${e}, sentVia: ${v}}}\n`)), [], `${e} via ${v}`);
+  for (const [e, v] of [['off', 'reasoning_effort'], ['off', 'chat-template-kwarg'], ['off', 'enable_thinking'], ['low', 'reasoning_effort'], ['xhigh', 'chat-template-kwarg']]) assert.deepEqual(codes(ok(`  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: ${e}, sentVia: ${v}${v === 'chat-template-kwarg' ? ', kwarg: effort_level' : ''}}}\n`)), [], `${e} via ${v}`);
   assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: high, sentVia: enable_thinking}}\n')), ['error:profile.effort-channel'], 'enable_thinking only switches thinking off');
   assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {structuredOutput: {mode: json-schema, target: response_format, withTools: json-schema}}\n')), ['warning:profile.schema-with-tools']);
   assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: high}}\n')), ['error:profile.effort-unsent']);
@@ -106,7 +106,7 @@ test('the profile digest is stable under key reordering and changes when the pro
       notes: "template default is high"
       window: {output: 8192, context: 65536}
       structuredOutput: {tasks: [retro], target: response_format, mode: json-schema}
-      reasoning: {sentVia: chat-template-kwarg, effort: high}
+      reasoning: {sentVia: chat-template-kwarg, effort: high, kwarg: effort_level}
   sampling: {q: {topP: 0.95, temperature: 0.6}}
   modelPool: [q]
 `);
@@ -147,7 +147,7 @@ test('provenance round-trips with a profile, and one without profile fields stil
   const pf = { resolvedModel: 'q', harnessVersion: '2.2.7', tier: 'local-unverified' as const, endpoint: '127.0.0.1:11234' };
   const withP = provenanceOf(pf, 'opencode', prof);
   assert.equal(withP.profile?.digest, profileDigest(prof!)); assert.equal(withP.profile?.identity, profileIdentityDigest(prof!));
-  assert.deepEqual(withP.profile?.reasoning, { effort: 'high', sentVia: 'chat-template-kwarg' });
+  assert.deepEqual(withP.profile?.reasoning, { effort: 'high', sentVia: 'chat-template-kwarg', kwarg: 'effort_level' });
   assert.deepEqual(cleanProvenance(JSON.parse(JSON.stringify(withP))), withP, 'survives the intent payload round trip');
   const old = { tier: 'local-unverified', endpoint: '127.0.0.1:11234', model: 'q', harness: 'opencode 2.2.7' };
   assert.deepEqual(cleanProvenance(old), old, 'a record written before profiles parses and gains no profile key');

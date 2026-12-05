@@ -1,16 +1,18 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReplayReport } from '../replay/replay.ts';
+import { configurationKeyText } from '../config/profile.ts';
+import type { ConfigurationKey } from '../config/profile.ts';
 
 /** What `warden status` shows of PRD section 10/11 (owner ruling 2026-11-27): the pilot gate, the must-be-zero counters and the measured budgets. Everything here is read from data Warden
  *  already holds (the newest replay report, the inbox, the ledgers); a figure with no source is reported as "not measured", never estimated. The rest of the section 11 tracking list lives in `warden metrics`. */
 export interface Ratio { num: number; den: number }
-export interface PilotGate { reportFile: string; set: string; synthetic: boolean; curatedBy: string; model: string | null; harnessVersion: string | null; prs: number; issues: number;
+export interface PilotGate { /** The configuration key line (`configurationKeyText`) of the run that made the report, or null for a report written before it was recorded. */ configuration: string | null; reportFile: string; set: string; synthetic: boolean; curatedBy: string; model: string | null; harnessVersion: string | null; prs: number; issues: number;
   blockingAgreement: Ratio | null; triageAgreement: Ratio | null; blockingFindingsAssessed: number; criticalDetected: Ratio & { missed: string[] };
   qualified: boolean; reasons: string[]; thresholds: { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number } }
 export interface TaskBudget { n: number; medianMs: number; p95Ms: number; maxMs: number }
 export interface Budgets { source: string | null; model: string | null; tasks: Record<'review' | 'triage', TaskBudget | null>; tokens: 'not measured'; memory: 'not measured'; note: string }
-export type StoredReport = Omit<ReplayReport, 'validation' | 'rejected'> & Partial<Pick<ReplayReport, 'validation' | 'rejected'>> & { model?: string; harnessVersion?: string };
+export type StoredReport = Omit<ReplayReport, 'validation' | 'rejected'> & Partial<Pick<ReplayReport, 'validation' | 'rejected'>> & { model?: string; harnessVersion?: string; configurationKey?: ConfigurationKey };
 
 /** The newest `report-*.json` in the instance's replay directory (the timestamp in the file name sorts), or null. */
 export function latestReplayFile(dir: string): string | null {
@@ -19,7 +21,7 @@ export function latestReplayFile(dir: string): string | null {
 export function pilotGateOf(rep: StoredReport, reportFile: string): PilotGate {
   const m = rep.metrics; const t = rep.qualification.thresholds;
   const missingValidation = !rep.validation || !rep.rejected;
-  return { reportFile, set: rep.set, synthetic: rep.synthetic, curatedBy: rep.curatedBy, model: rep.model ?? null, harnessVersion: rep.harnessVersion ?? null, prs: rep.prs, issues: rep.issues,
+  return { configuration: rep.configurationKey ? configurationKeyText(rep.configurationKey) : null, reportFile, set: rep.set, synthetic: rep.synthetic, curatedBy: rep.curatedBy, model: rep.model ?? null, harnessVersion: rep.harnessVersion ?? null, prs: rep.prs, issues: rep.issues,
     blockingAgreement: m.blockingAgreement ?? null, triageAgreement: m.triageAgreement ?? null, blockingFindingsAssessed: m.blockingFindingsAssessed ?? 0, criticalDetected: m.criticalDetected ?? { num: 0, den: 0, missed: [] },
     qualified: rep.qualification.qualified && !missingValidation, reasons: [...rep.qualification.reasons, ...(missingValidation ? ['case-validation evidence is absent from this older report'] : [])], thresholds: { minPrs: t.minPrs, minIssues: t.minIssues, minBlockingAgreement: t.minBlockingAgreement, minTriageAgreement: t.minTriageAgreement, minBlockingFindings: t.minBlockingFindings } };
 }
@@ -28,6 +30,7 @@ export function pilotGateLines(g: PilotGate | null): string[] {
   if (!g) return ['pilot gate: no replay report recorded yet (run `warden replay`); the gate is not met'];
   const th = g.thresholds;
   return [`pilot gate (replay "${g.set}"${g.synthetic ? ', SYNTHETIC set' : ''}, ${g.prs} PR and ${g.issues} issue case(s); needs ${th.minPrs} and ${th.minIssues}; model ${g.model ?? 'not recorded'}): ${g.qualified ? 'QUALIFIED' : 'NOT QUALIFIED'}`,
+    `  configuration: ${g.configuration ?? 'not recorded (the report predates the configuration key)'}`,
     `  blocking-finding agreement ${pct(g.blockingAgreement)} (bar ${th.minBlockingAgreement * 100}%); triage agreement ${pct(g.triageAgreement)} (bar ${th.minTriageAgreement * 100}%)`,
     `  blocking findings assessed ${g.blockingFindingsAssessed} (bar ${th.minBlockingFindings}); critical cases detected ${g.criticalDetected.num}/${g.criticalDetected.den}${g.criticalDetected.missed.length ? ` (missed: ${g.criticalDetected.missed.join(', ')})` : ''}`,
     ...(g.qualified ? [] : g.reasons.map((r) => `  - ${r}`))];

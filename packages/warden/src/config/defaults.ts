@@ -11,7 +11,7 @@ export interface Sampling { temperature?: number; topP?: number; topK?: number; 
 /** ADR 0033 (Proposed) per-model interaction profile, keyed by a modelPool id. Every key is optional and an unset key sends nothing (a null limit is unbounded, never a default). `sampling` is not repeated here: it stays in `runtime.sampling` and
  *  is read through `effectiveProfile` (config/profile.ts). `effort` is from a closed set ("default" sends nothing; "off" is rendered per channel); `sentVia` says how the word travels. */
 export interface ModelProfile {
-  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none' };
+  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none'; /** The chat-template kwarg that carries the effort word; only for sentVia chat-template-kwarg. A server fact, so a profile field and not a word in code. */ kwarg?: string };
   /** `mode` is for a request that declares no tools; `withTools` is for one that does (default prompt-only: a server may skip the grammar when tools are declared). */
   structuredOutput?: { mode: 'prompt-only' | 'json-schema'; target?: 'response_format' | 'sdk-format'; withTools?: 'prompt-only' | 'json-schema'; tasks?: string[] };
   window?: { context?: number | null; output?: number | null };
