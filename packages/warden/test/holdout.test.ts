@@ -30,4 +30,11 @@ test('metrics shows the pilot evidence against the owner\'s bar: runs from the t
   const e = await cliEnv(); await e.json('status'); const st = InstanceStorage.open(e.home, 'acme/widgets', { create: false }); for (let k = 0; k < 3; k++) appendTally(st.path('holdouts', 'pilot.json'), { item: k + 1, at: 'x', total: 2, failed: 1 });
   const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.equal(m.data.holdoutPilot.runs, 3); assert.equal(m.data.holdoutPilot.failedChecksRun, 3); assert.equal(m.data.holdoutPilot.barMet, false); assert.deepEqual(m.data.holdoutPilot.bar, { minCatches: 3, minRuns: 60 }); assert.match((await e.run('metrics')).out, /hidden-checks pilot: 3 run\(s\)[^\n]*not met/);
 });
+test('W-33: the pilot shows its cost per item: executor run time per run and per check, tokens said to be not measured, runs recorded before timing existed left out', async () => {
+  const e = await cliEnv(); await e.json('status'); const st = InstanceStorage.open(e.home, 'acme/widgets', { create: false }); const f = st.path('holdouts', 'pilot.json');
+  appendTally(f, { item: 1, at: 'x', total: 2, failed: 0, ms: 4000 }); appendTally(f, { item: 2, at: 'x', total: 4, failed: 1, ms: 8000 }); appendTally(f, { item: 3, at: 'x', total: 1, failed: 0 });
+  const m = await e.json('metrics'); assert.equal(m.code, 0, m.out);
+  assert.deepEqual(m.data.holdoutPilot.cost, { timedRuns: 2, meanMsPerRun: 6000, meanMsPerCheck: 2000, tokens: 'not measured' });
+  assert.match((await e.run('metrics')).out, /cost per run: 6\.0s over 2 timed run\(s\), 2\.0s per check; session tokens not measured/);
+});
 void writeFileSync; void readFileSync;
