@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { branchRulesFromRulesets, evaluateMerge, linkedIssueResolution, bindingFor } from '../src/merge/gates.ts';
+import type { BranchRules, MergeInput } from '../src/merge/gates.ts';
+import { newLedger } from '../src/state/model.ts';
+import { buildPolicy } from '../src/config/snapshot.ts';
+import { wardenCfg, ORDERS, REPO } from './helpers.ts';
+import type { PullInfo } from '../src/github/store.ts';
+
+// W-47 (#107). The input is the `rules` array GitHub returns for a branch (GET /repos/{r}/rules/branches/{branch}) or the `rules` of a ruleset file.
+const RULESET = JSON.parse(readFileSync(new URL('../../../.github/rulesets/main-protection.json', import.meta.url), 'utf8')) as { rules: unknown[] };
+const CHECKS = ['Linux (Node 26)', 'Linux (Node 26.0.0)', 'macOS 27 (full test suite, Seatbelt)', 'Markdown links (local files)', 'Workflow audit (zizmor)', 'Analyze (javascript-typescript)'];
+const who = { approvals: [] as Array<{ login: string }>, appLogin: 'warden-app[bot]', factoryLogins: ['warden-factory'] };
+const pr = (count: number, extra: Record<string, unknown> = {}) => ({ type: 'pull_request', parameters: { required_approving_review_count: count, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false, ...extra } });
+
+test('the repository ruleset yields its six required checks, the strict policy and zero approvals; nothing is unverifiable', () => {
+  const r = branchRulesFromRulesets(RULESET.rules, who);
+  assert.deepEqual([...r.requiredChecks!].sort(), [...CHECKS].sort()); assert.equal(r.strictUpToDate, true); assert.equal(r.requiredApprovals, 0); assert.deepEqual(r.unverifiable, []);
+  assert.equal(r.appLogin, 'warden-app[bot]'); assert.deepEqual(r.factoryLogins, ['warden-factory']);
+});
+test('several rules take the strictest reading: the highest approval count, the union of checks, strict if any rule is strict', () => {
+  const r = branchRulesFromRulesets([pr(1), pr(2), { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: 'a' }] } }, { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'b' }, { context: 'a' }] } }, { type: 'deletion' }], who);
+  assert.equal(r.requiredApprovals, 2); assert.deepEqual([...r.requiredChecks!].sort(), ['a', 'b']); assert.equal(r.strictUpToDate, true);
+});
+test('a requirement Warden cannot observe is listed, never dropped; malformed input throws rather than reading as "no rules"', () => {
+  const r = branchRulesFromRulesets([pr(0, { require_code_owner_review: true, require_last_push_approval: true, required_review_thread_resolution: true })], who);
+  assert.deepEqual([...r.unverifiable!].sort(), ['code owner review', 'last-push approval', 'review thread resolution']);
+  for (const bad of [null, {}, 'x', [null], [{ type: 'pull_request' }], [{ type: 'required_status_checks', parameters: { required_status_checks: 'a' } }]]) assert.throws(() => branchRulesFromRulesets(bad, who), /branch rules/i);
+});
+
+const cfg = wardenCfg(); const policy = buildPolicy(cfg, ORDERS); const NOW = Date.parse('2026-11-18T12:00:00Z');
+const pull = (o: Partial<PullInfo> = {}): PullInfo => ({ merged: false, approvals: [], number: 7, head: 'headaaaa0000', base: 'basebbbb0000', title: 't', author: 'contrib1', draft: false, state: 'open', ci: 'passing', files: [{ path: 'docs/guide.md', status: 'modified' }], ...o });
+const allPass = CHECKS.map((name) => ({ name, state: 'passing' as const }));
+function input(rules: BranchRules, o: Partial<MergeInput> = {}): MergeInput {
+  const l = newLedger(REPO, 7, 'pr'); l.state = 'merge-ready'; l.facets.risk = 'low'; l.facets.workKind = 'documentation'; const p = pull();
+  return { ledger: l, pull: p, review: { head: p.head, severities: [], policyDigest: policy.digest }, gates: { blocker: true, major: true, minor: true, nit: true }, policy, rules, automationLogins: [], hold: false, stopped: false, now: NOW, policyDigest: policy.digest, checks: allPass, behindBase: false, ...o };
+}
+const rules = () => branchRulesFromRulesets(RULESET.rules, who);
+
+test('with every required check passing and the branch current, the PR is eligible', () => { assert.equal(evaluateMerge(input(rules())).action, 'merge'); });
+test('a required check with no result, a failing one or a pending one never reads as eligible, and the reason names the check', () => {
+  const missing = evaluateMerge(input(rules(), { checks: allPass.slice(1) })); assert.equal(missing.action, 'wait'); assert.match((missing as { reasons: string[] }).reasons.join(), /Linux \(Node 26\)/);
+  for (const state of ['failing', 'pending'] as const) { const v = evaluateMerge(input(rules(), { checks: allPass.map((c, i) => (i === 3 ? { ...c, state } : c)) })); assert.equal(v.action, 'wait'); assert.match((v as { reasons: string[] }).reasons.join(), /Markdown links/); }
+});
+test('required checks that were not observed at all wait; an aggregate ci of "passing" does not stand in for named checks', () => {
+  const v = evaluateMerge(input(rules(), { checks: undefined })); assert.equal(v.action, 'wait'); assert.match((v as { reasons: string[] }).reasons.join(), /not observed/);
+});
+test('the strict policy: a branch behind its base, or one whose position is unknown, waits', () => {
+  for (const behindBase of [true, undefined]) { const v = evaluateMerge(input(rules(), { behindBase })); assert.equal(v.action, 'wait'); assert.match((v as { reasons: string[] }).reasons.join(), /up to date/); }
+  assert.equal(evaluateMerge(input({ ...rules(), strictUpToDate: false }, { behindBase: undefined })).action, 'merge');
+});
+test('a required review Warden cannot check (code owner, last push, thread resolution) escalates instead of reading as eligible', () => {
+  const v = evaluateMerge(input(branchRulesFromRulesets([pr(0, { require_code_owner_review: true })], who))); assert.equal(v.action, 'escalate'); assert.match((v as { reasons: string[] }).reasons.join(), /code owner review/);
+});
+test('the approvals the ruleset asks for are enforced from independent humans', () => {
+  const r = branchRulesFromRulesets([pr(1)], { ...who, approvals: [{ login: 'warden-factory' }] }); assert.equal(evaluateMerge(input(r, { checks: undefined })).action, 'escalate');
+  assert.equal(evaluateMerge(input({ ...r, approvals: [{ login: 'maint1' }] }, { checks: undefined })).action, 'merge');
+});
+test('rules without introspection fields behave exactly as before (existing callers keep working)', () => {
+  assert.equal(evaluateMerge(input({ requiredApprovals: 0, approvals: [] }, { checks: undefined, behindBase: undefined })).action, 'merge');
+});
+
+test('a linked issue is resolved only after the merge is confirmed at the head the merge was bound to; a partly merged change leaves it open', () => {
+  const i = input(rules()); const v = evaluateMerge(i); assert.equal(v.action, 'merge'); const b = bindingFor(i, v as Extract<typeof v, { action: 'merge' }>);
+  const ok = linkedIssueResolution([3, 4], { merged: true, head: b.expectedHead }, b); assert.deepEqual(ok.resolve, [3, 4]); assert.deepEqual(ok.keepOpen, []);
+  const notMerged = linkedIssueResolution([3], { merged: false, head: b.expectedHead }, b); assert.deepEqual(notMerged.resolve, []); assert.equal(notMerged.keepOpen[0].issue, 3); assert.match(notMerged.keepOpen[0].reason, /not merged/);
+  const moved = linkedIssueResolution([3], { merged: true, head: 'otherhead000' }, b); assert.deepEqual(moved.resolve, []); assert.match(moved.keepOpen[0].reason, /head/);
+});
