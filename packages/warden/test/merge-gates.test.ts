@@ -93,3 +93,28 @@ test('ADR 0015: a boundary change floors at a maintainer decision even when revi
   assert.equal(evaluateMerge(input({ pull: { files: [{ path: 'src/shared/ui/Button.tsx', status: 'modified' }] }, mutate: (i) => { i.policy = { ...i.policy, boundaries: { 'shared-component': ['src/shared/'] } }; } })).action, 'escalate', 'the repository names its shared components');
   assert.equal(evaluateMerge(input({ pull: { files: [{ path: 'docs/old.md', status: 'removed' }] } })).action, 'escalate'); assert.equal(evaluateMerge(input({ pull: { files: [{ path: 'docs/old.md', status: 'removed' }] }, mutate: (i) => { i.policy = { ...i.policy, boundaries: {} }; } })).action, 'merge', 'an explicitly empty configured set means no boundary classes');
 });
+
+// ADR 0017 (decided 2026-11-26, W-34): editing or deleting a pre-existing test, and a refactor or bug fix with no pre-existing test covering it, floor at a maintainer decision.
+const hunk = (...lines: string[]) => `@@ -1,3 +1,3 @@\n${lines.join('\n')}`;
+const EDIT_TEST = { path: 'test/a.test.ts', status: 'modified', patch: hunk(" test('edited', () => {", '-  assert.equal(c(), 3);', '+  assert.equal(c(), 4);', ' });') };
+const ADD_TEST = { path: 'test/a.test.ts', status: 'modified', patch: hunk("+test('fresh', () => {});") };
+const SRC = { path: 'src/a.ts', status: 'modified', patch: hunk('-a', '+b') };
+// A standing order that covers these kinds and paths, so only the ADR 0017 rules decide the verdict.
+const allow = (i: MergeInput) => { i.policy = { ...i.policy, orders: { schemaVersion: 1, programs: [{ name: 'code', tasks: ['merge'], decision: 'allow', scope: { kinds: ['bug', 'refactor', 'feature', 'documentation'], paths: ['src/**', 'test/**', 'docs/**'] } }] } }; };
+test('ADR 0017: a PR that edits or deletes a pre-existing test escalates, and a maintainer approval clears it; an added test alone does not', () => {
+  const edit = evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, EDIT_TEST] }, mutate: allow })); assert.equal(edit.action, 'escalate'); assert.match((edit as { reasons: string[] }).reasons.join(' '), /pre-existing test.*edited or deleted.*test\/a\.test\.ts: edited/);
+  const gone = evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, { path: 'test/old.test.ts', status: 'removed' }] }, mutate: allow })); assert.equal(gone.action, 'escalate');
+  assert.equal(evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, ADD_TEST] }, mutate: allow })).action, 'merge');
+  const ok = evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, EDIT_TEST] }, mutate: (i) => { allow(i); i.ledger.approvals['apr_1'] = approved(); } })); assert.equal(ok.action, 'merge'); assert.equal((ok as { via: string }).via, 'maintainer-approval');
+  assert.equal(evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, { path: 'src/legacy/x.test.ts', status: 'modified', patch: hunk('-a', '+b') }] }, mutate: (i) => { allow(i); i.testGlobs = ['test/']; } })).action, 'merge', 'configured test paths decide what a test is');
+});
+test('ADR 0017: a bug fix or refactor needs a pre-existing test over the changed code; unknown coverage counts as not covered; features and test-only or docs changes are exempt', () => {
+  for (const kind of ['bug', 'refactor']) {
+    const unknown = evaluateMerge(input({ kind, pull: { files: [SRC, ADD_TEST] }, mutate: allow })); assert.equal(unknown.action, 'escalate', kind); assert.match((unknown as { reasons: string[] }).reasons.join(' '), /no pre-existing test is shown to cover.*src\/a\.ts/);
+    assert.equal(evaluateMerge(input({ kind, pull: { files: [SRC, ADD_TEST] }, mutate: (i) => { allow(i); i.coverage = { covered: [] }; } })).action, 'escalate', 'known and empty');
+    assert.equal(evaluateMerge(input({ kind, pull: { files: [SRC, ADD_TEST] }, mutate: (i) => { allow(i); i.coverage = { covered: ['src/a.ts'] }; } })).action, 'merge', 'covered');
+    assert.equal(evaluateMerge(input({ kind, pull: { files: [{ path: 'docs/a.md', status: 'modified' }] }, mutate: allow })).action, 'merge', 'no code changed');
+  }
+  assert.equal(evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, ADD_TEST] }, mutate: allow })).action, 'merge', 'new behavior has no older test to point at');
+  const part = evaluateMerge(input({ kind: 'bug', pull: { files: [SRC, { path: 'src/b.ts', status: 'modified', patch: hunk('-a', '+b') }] }, mutate: (i) => { allow(i); i.coverage = { covered: ['src/a.ts'] }; } })); assert.match((part as { reasons: string[] }).reasons.join(' '), /src\/b\.ts/); assert.doesNotMatch((part as { reasons: string[] }).reasons.join(' '), /src\/a\.ts/);
+});
