@@ -1,0 +1,52 @@
+# Each pool model has one interaction profile, recorded in qualification and verdict provenance
+
+- **Status:** Proposed (2026-12-04); awaiting owner review. Merging this does not ratify it. Nothing here changes behavior until accepted. ADR 0031 is unused.
+- **Date:** 2026-12-04
+- **Research:** [Qwen4 interaction profile](../research/QWEN4-INTERACTION-PROFILE.md)
+- **Builds on:** [ADR 0006](0006-agentrunner-adapter-seam.md) (AgentRunner seam), [ADR 0007](0007-local-first-model-pool.md) (model pool), [ADR 0010](0010-yaml-business-rules.md) (one home per setting), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (qualification), [ADR 0028](0028-output-rules-written-once-and-checked.md)
+
+## Context
+
+**Current implementation and evidence:** the settings that decide how Warden talks to a model are in four places. `runtime.sampling` in `warden.yml` is keyed by a `modelPool` id and written to the OpenCode model `body`. The context window and output cap are `--context-limit` and `--output-limit` flags typed on each run. ADR 0022 says a qualification covers "thinking or reasoning mode and effort, sampling temperature, and the harness's context compaction setting", but no field stores the first of these. Structured output is prompt-driven everywhere (`outputContract`, then `extractJson`, then Ajv). Known quirks live in research notes.
+
+The smoke run on `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit` found implement and retro replies failing on a missing closing brace, no `response_format` sent although the server lists `json_schema` and documents token-level grammar decoding, and a reasoning effort that was never named (the server applies `high`; observed). Qwen3.8 on the same server defaulted to `low`. Two models on one harness need different words for the same setting (`xhigh/high/low/off` in the template against `xhigh/medium/low`), and a wrong word is refused by the template or silently translated by the server. Verified 2026-12-04 on the live server: the HTTP field takes `none`, not `off`, to turn thinking off (`off` quietly became `high`), so the word the profile stores must be paired with the channel it is sent through (decision 1, `sentVia`).
+
+A second verification pass (research note, "Verified versus claimed") measured `response_format` on this model: it works and the model thinks first, but the token grammar is skipped whenever the request declares `tools`, and 20 long retro-shaped replies (10 prompt-only, 10 with the schema) all came back complete, so the brace failure was not reproduced and the grammar is not yet shown to fix it.
+
+One run's evidence is not a design. This ADR is justified by the gap between ADR 0022's rule and its record, not by the brace failure, whose cause is unproven.
+
+## Proposed decisions
+
+1. **One profile per `modelPool` id**, in `warden.yml` beside `runtime.sampling` (ADR 0010: one home), replacing nothing:
+   - `reasoning`: `{ effort: <the model's own word> | default | off, sentVia: chat-template-kwarg | reasoning_effort | enable_thinking | none }`, so the word is the model's, not Warden's, and "off" is stored as intent and rendered per channel (`none` or `enable_thinking: false` on this server);
+   - `structuredOutput`: `prompt-only` (today) or `json-schema` with the target (`body.response_format` at the model entry, or OpenCode's SDK `format`), and which tasks it applies to (never counted on for a request that carries tools: the server skips the grammar then and only adds a prompt instruction);
+   - `window`: context and output cap, replacing the per-run flags when set; a flag still overrides and the override is recorded;
+   - `sampling`: the existing block, moved or aliased, not duplicated;
+   - `notes`: free text for quirks, each cited and marked verified or claimed.
+   Unset keys send nothing, as sampling does today. A profile for an id not in the pool is refused at load, as sampling is.
+2. **A profile change is a new configuration** under ADR 0022: the reasoning effort, the structured-output method and the sampling are part of the qualification identity; the window and notes are not (they do not change what the model does). A new model still starts paused.
+3. **Provenance records the effective profile.** Each run and each verdict records the profile digest and the values actually sent (and, where the server reports it, the effort it applied), next to the harness version in `runner/provenance.ts`. A verdict made under a profile that differs from the qualified one stays out of auto-merge, the same as any unqualified configuration.
+4. **Structured output is chosen by replay, not preference.** The A/B below runs before `json-schema` becomes a qualified setting for any model. A grammar-constrained reply is validated by Ajv exactly as a prompt-only reply is; the grammar never replaces the check (the server lists only part of JSON Schema and opens its mask on a dead state).
+
+## A/B by replay (ADR 0018)
+
+- **Arms:** `prompt-only` and `json-schema` on the same replay set, model, harness version, effort and sampling; one variable changes.
+- **First step, before any arm:** capture the exact request, reply and finish reason of a failing run and replay that request N times against the server; the direct smoke (10 prompt-only and 10 schema-constrained retro-shaped replies, all complete and valid) did not reproduce the failure, so an A/B on a failure that does not recur measures nothing.
+- **Order:** the tool-less task first (retro, and only if OpenCode sends no `tools` field for a session with none allowed; unchecked), then the final reply of a session that used tools. A tool-carrying request is not a grammar arm: the server skips the mask there (verified), so that arm would test only the prompt instruction (4 of 10 bare JSON after a tool result in the smoke).
+- **Metrics:** first-reply valid-JSON rate, repair-round rate, schema-misfit rate after Ajv, finish reason, tokens and wall time, reported per task. Defect recall and finding precision are reported beside them so a well-formed reply is never counted as a better judgment.
+- **Speculation control:** the server already turns MTP and PLD off under a grammar (source), so the arms differ in speculation as well as in the mask; repeat the prompt-only arm with MTP and PLD off to separate the two.
+- **Verdict:** `json-schema` is adopted for a model and task only when the valid-JSON rate rises and recall and precision do not fall, outside the scorecard's limits. An arm with fewer cases than the set's minimum cannot qualify (ADR 0027).
+
+## Alternatives
+
+- **Keep flags and notes.** Cheapest; leaves ADR 0022's rule with no record and lets a quiet default change (Qwen3.8 `low`, Qwen4 `high`) alter qualified behavior unseen.
+- **A global setting.** Rejected: the effort words differ per model.
+- **Trust the server's capability list.** Rejected: `capabilities` says the server can constrain output, not that Warden's schemas, thinking and tools combine correctly.
+
+## Questions for the owner
+
+1. Is one profile per pool id the right unit, or one per endpoint-and-model pair once the endpoint registry exists (MODEL-CONNECTIONS)?
+2. May the profile replace `--context-limit`, or must the operator keep typing it?
+3. Is "never constrain a request that carries tools until measured" the right starting rule?
+4. Which effort does the Qwen4 qualification use: the server's default `high`, or a lower one chosen from replay?
+5. Is a tool-session final reply worth a different mechanism (a tool-less final request carrying the schema, or OpenCode's `StructuredOutput` tool through the v2 SDK), given the server's grammar does not apply while tools are declared?

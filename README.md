@@ -54,6 +54,7 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0029](docs/adr/0029-graph-lookup-for-triage-review-implement.md) | A read-only graph lookup serves Triage, Review and Implement, and must beat the ADR 0013 pack on replay | Proposed |
 | [ADR 0030](docs/adr/0030-tool-surface-is-configuration-mcp-joins-by-replay.md) | Tool surface provenance and replay for MCP candidates | Proposed |
 | [ADR 0032](docs/adr/0032-repeated-review-comments-become-owned-checks.md) | Repeated review comments become owned repository checks, promoted to deterministic only by agreement (there is no ADR 0031) | Proposed |
+| [ADR 0033](docs/adr/0033-per-model-interaction-profile.md) | Per-model interaction profile (Proposed) |
 
 ## Research
 
@@ -80,6 +81,8 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 - [Friedman "Should This Merge?" talk](docs/research/TALK-FRIEDMAN-SHOULD-THIS-MERGE.md): Qodo's CEO on a separate merge-risk estimate and three approval lanes; mostly confirms Warden's design, flags that the PR card's blast radius is self-reported by the Implement session (proposed amendment to [ADR 0015](docs/adr/0015-contract-review-human-gate.md)).
 - [Jain "Fighting Slop" talk](docs/research/TALK-JAIN-FIGHTING-SLOP.md): Aviator's CEO on turning repeated review comments into owned, checkable rules; mostly confirms Warden's review design, and proposes one new ADR ([ADR 0032](docs/adr/0032-repeated-review-comments-become-owned-checks.md)); outcome numbers are one vendor team's own.
 - [Kumar coding-agent-harness workshop](docs/research/TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md): IBM's Tejas Kumar building a harness from a bare loop; confirms Warden's runner, budget and fresh-session design, and flags that the talk's "29% to 85%" phases claim is a forecast and its fixed caps conflict with the owner's measured-limits rule. No decision changes.
+- [Beads and Dolt graph for Warden](docs/research/BEADS-DOLT-GRAPH-FOR-WARDEN.md): what Beads and Dolt are today, and four possible uses (ledger, decision and replay data, codebase graph, owner tooling) weighed against the serialized writer, retention and injection rules; no ADR, one optional owner-side trial.
+- [Qwen4 interaction profile](docs/research/QWEN4-INTERACTION-PROFILE.md): how Qwen4-35B-A3B on mlx-serve is addressed (effort words, default high, XML tools, grammar-constrained json_schema Warden does not use, sampling), and that the repo has no per-model profile; [ADR 0033](docs/adr/0033-per-model-interaction-profile.md) proposed.
 - [Dodds "Closing the Agentic Loop" talk](docs/research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md): good PR, independent verification and blast-radius limits as an earned autonomy ladder; its deterministic next-action loop and tiered merge risk match Warden's existing rules, so no decision changes. Preliminary review; no transcript copy saved.
 
 The owner confirmed the shared MVP product understanding on November 17, 2026; the PRD review is complete and ready for implementation planning. Its final section names the remaining technical choices and capability proofs. No implementation, local-model benchmark or live activation is claimed by this documentation.

@@ -375,6 +375,14 @@ Workshop on building a coding-agent harness from an empty loop (tools, caps and 
 
 Talk on autonomy as an earned ladder (good PR, independent verification, blast-radius limits) with a deterministic ship loop, read 2026-12-04 from the caption panel; no transcript copy is saved. Full note: [TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md](TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md). Operational numbers are self-reported. Matches ADR 0008, 0012 and 0015 as written; the only unwritten candidate (tested restore or rollback for one-way data operations) rests on one unverified anecdote. No ADR or PRD change.
 
+### Beads and Dolt graph question (owner, 2026-12-04)
+
+Read at source 2026-12-04 (HIGH for what they are; LOW for any benefit to Warden; nothing installed or run). Beads is an agent task tracker on embedded or server Dolt, not a code graph. Ledger use contradicts ADR 0012's inbox, the contents-write ceiling and the no-competing-ledger rule: no. Decision and replay data: not now. Codebase graph: no, ride the ADR 0029 arms first. Owner-side tooling: optional one-week stealth trial. No ADR. Full note: [BEADS-DOLT-GRAPH-FOR-WARDEN.md](BEADS-DOLT-GRAPH-FOR-WARDEN.md).
+
+### Qwen4 interaction profile (owner, 2026-12-04)
+
+Researched 2026-12-04. Qwen4-35B-A3B on mlx-serve: template and effort levels, tool format, server-supported grammar json_schema (unused by Warden), sampling parity; no per-model profile exists in the repo. No inference was run for this note. [QWEN4-INTERACTION-PROFILE.md](QWEN4-INTERACTION-PROFILE.md); [ADR 0033](../adr/0033-per-model-interaction-profile.md) (Proposed).
+
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 
 Multi-source research on agent PR pipelines, AI review and "dark factories", with claims checked by three verifiers each, then compared with the PRD and source on 2026-11-24. Full analysis and proposed (not applied) changes: [FACTORY-CLAIMS-VS-EVIDENCE.md](FACTORY-CLAIMS-VS-EVIDENCE.md). Most evidence is 2026 preprints on one dataset; vendor throughput figures are self-reported and unnormalized.
