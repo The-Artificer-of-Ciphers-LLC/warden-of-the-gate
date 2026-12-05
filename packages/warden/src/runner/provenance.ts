@@ -1,5 +1,7 @@
 import { harnessLabel } from './agent-runner.ts';
 import type { PreflightReport } from './agent-runner.ts';
+import { EFFORT_WORDS, SENT_VIA, profileDigest, profileIdentityDigest } from '../config/profile.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
 
 /** Owner ruling 2026-11-27 (PRD §9, §12): every review and auto-merge verdict records the endpoint tier, the endpoint and the exact model id that produced it, so per-model and per-tier
  *  statistics are possible and a verdict can never be passed off as coming from somewhere it did not. The tier vocabulary is MODEL-CONNECTIONS': only `local-enforced` may say
@@ -7,10 +9,14 @@ import type { PreflightReport } from './agent-runner.ts';
  *  report is recorded as `unknown`, never guessed. The endpoint is host and port only: no scheme path, no userinfo, no query, so nothing secret can ride along. */
 export const TIERS = ['local-enforced', 'local-unverified', 'self-hosted-remote', 'vendor-remote', 'frontier', 'attested-remote', 'unknown'] as const;
 export type Tier = (typeof TIERS)[number];
-export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string }
+/** ADR 0033 d3 (Proposed): the effective interaction profile, with its digest and the digest of its qualification identity (ADR 0022: effort, structured-output method, sampling). Absent when the model has no profile
+ *  and on every record written before profiles existed; a reader treats absent as "no override", never as a guess. */
+export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string };
+export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile }
 
-export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string): Provenance {
-  return { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion) };
+export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profile?: EffectiveProfile | null): Provenance {
+  const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion) } as Provenance;
+  return profile ? { ...base, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile) } } : base;
 }
 /** `127.0.0.1:11234` from a host:port or a URL; anything with userinfo, a path or a query is reduced to host:port, anything unparsable is null. */
 export function hostPort(e?: string): string | null {
@@ -21,6 +27,31 @@ export function cleanProvenance(x: unknown): Provenance | null {
   if (!x || typeof x !== 'object') return null; const p = x as Record<string, unknown>;
   const ok = (v: unknown, n: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\r\n`<>]/.test(v);
   if (!ok(p.tier, 40) || !(TIERS as readonly string[]).includes(p.tier) || !ok(p.endpoint, 120) || !ok(p.model, 200) || !ok(p.harness, 80)) return null;
-  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness };
+  const profile = cleanProfile(p.profile);
+  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}) };
+}
+const MODES = ['prompt-only', 'json-schema']; const TARGETS = ['response_format', 'sdk-format'];
+const SAMPLING_KEYS = ['temperature', 'topP', 'topK', 'minP', 'presencePenalty', 'repetitionPenalty'];
+/** A malformed profile is dropped on its own (the verdict keeps its tier, endpoint, model and harness); a profile that parses is rebuilt field by field, so nothing unvalidated is carried. */
+function cleanProfile(x: unknown): ProvenanceProfile | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null; const p = x as Record<string, unknown>; const out: Record<string, unknown> = {};
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const word = (v: unknown, n: number): v is string => typeof v === 'string' && /^[A-Za-z0-9._-]+$/.test(v) && v.length <= n;
+  const pos = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+  const hex = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+  if (!hex(p.digest) || !hex(p.identity)) return null;
+  if (p.reasoning !== undefined) { const r = p.reasoning; if (!isObj(r)) return null;
+    if ((r.effort !== undefined && !(EFFORT_WORDS as readonly string[]).includes(r.effort as string)) || (r.sentVia !== undefined && !(SENT_VIA as readonly string[]).includes(r.sentVia as string))) return null;
+    out.reasoning = { ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.sentVia !== undefined ? { sentVia: r.sentVia } : {}) }; }
+  if (p.structuredOutput !== undefined) { const s = p.structuredOutput; if (!isObj(s) || !MODES.includes(s.mode as string) || (s.target !== undefined && !TARGETS.includes(s.target as string)) || (s.withTools !== undefined && !MODES.includes(s.withTools as string))) return null;
+    if (s.tasks !== undefined && (!Array.isArray(s.tasks) || s.tasks.length > 20 || !s.tasks.every((t) => word(t, 40)))) return null;
+    out.structuredOutput = { mode: s.mode, ...(s.target !== undefined ? { target: s.target } : {}), ...(s.withTools !== undefined ? { withTools: s.withTools } : {}), ...(s.tasks !== undefined ? { tasks: [...(s.tasks as string[])] } : {}) }; }
+  if (p.window !== undefined) { const w = p.window; if (!isObj(w) || (w.context !== undefined && !pos(w.context)) || (w.output !== undefined && !pos(w.output))) return null;
+    if (w.override !== undefined && (!Array.isArray(w.override) || !w.override.every((o) => o === 'context' || o === 'output'))) return null;
+    out.window = { ...(w.context !== undefined ? { context: w.context } : {}), ...(w.output !== undefined ? { output: w.output } : {}), ...(w.override !== undefined ? { override: [...(w.override as string[])] } : {}) }; }
+  if (p.sampling !== undefined) { const s = p.sampling; if (!isObj(s)) return null; const o: Record<string, number> = {};
+    for (const [k, v] of Object.entries(s)) { if (!SAMPLING_KEYS.includes(k) || typeof v !== 'number' || !Number.isFinite(v)) return null; o[k] = v; }
+    out.sampling = o; }
+  return { ...(out as EffectiveProfile), digest: p.digest, identity: p.identity };
 }
 export const provenanceText = (p: Provenance): string => `${p.model} via ${p.harness} on ${p.tier} endpoint ${p.endpoint}`;

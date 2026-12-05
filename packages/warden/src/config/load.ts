@@ -49,6 +49,9 @@ export function loadWarden(root: string | ConfigSource): Loaded<WardenConfig> {
   // A sampling entry for a model that is not in the pool would be silently unused: refuse it, so a typo in a model id is seen.
   const w = merged as WardenConfig; const stray = Object.keys(w.runtime.sampling).filter((m) => !w.runtime.modelPool.includes(m));
   if (stray.length) return { ok: false, errors: stray.map((m) => `${WARDEN_FILE}: /runtime/sampling has an entry for ${m}, which is not in runtime.modelPool`), file, present: true, raw: y.raw };
+  // The same for a profile (ADR 0033 d1).
+  const strayProfiles = Object.keys(w.runtime.profiles).filter((m) => !w.runtime.modelPool.includes(m));
+  if (strayProfiles.length) return { ok: false, errors: strayProfiles.map((m) => `${WARDEN_FILE}: /runtime/profiles has an entry for ${m}, which is not in runtime.modelPool`), file, present: true, raw: y.raw };
   return { ok: true, value: w, raw: y.raw, errors: [], file, present: true };
 }
 export function loadOrders(root: string | ConfigSource): Loaded<Orders> {
