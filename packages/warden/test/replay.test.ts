@@ -282,3 +282,9 @@ test('a replay case gets the live number of attempts, and every session is measu
   const capped = await runReplay(set(), { ...o(new Model(() => ({ nonsense: true }))), maxAttempts: 1 });
   assert.ok(capped.results.every((x) => x.attempts === 1), 'maxAttempts caps it');
 });
+
+test('triage orientation (ladder arm B) needs the required repository snapshot and is refused without it', async () => {
+  const m = new Model(smart);
+  await assert.rejects(runReplay(set(), { ...o(m), orientation: true }), /orientation needs required repository context/);
+  assert.equal(m.calls, 0);
+});

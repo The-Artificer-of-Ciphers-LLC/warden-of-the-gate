@@ -113,3 +113,43 @@ test('triage: PRs, stop, remote routing and missing isolation are refused before
   const runner = new Runner(GOOD, () => done(BUG)); await r.scan(runner, { policyDigest: 'aaaaaaaaaa' });
   const p = await r.scan(runner, { policyDigest: 'bbbbbbbbbb' }); assert.equal(p.kind, 'accepted'); assert.match(p.notice, /approved policy changed/); assert.equal(runner.calls, 2);
 });
+
+const snapshot = (dest: string) => { mkdirSync(join(dest, 'src'), { recursive: true }); writeFileSync(join(dest, 'src', 'a.ts'), 'one\ntwo\nthree\n'); writeFileSync(join(dest, 'README.md'), '# Demo\n## Usage\n'); writeFileSync(join(dest, 'AGENTS.md'), 'rules'); };
+const cited = (detail: string): TriageOutput => ({ ...BUG, evidence: [{ kind: 'citation', detail }] });
+
+test('triage: a citation must resolve in the snapshot, else the whole result is rejected (ADR 0028 proposal 3)', async (t) => {
+  const bad = rig(); t.after(bad.cleanup);
+  const o = await bad.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9 swallows the error'))), { context: snapshot });
+  assert.equal(o.kind, 'rejected'); assert.match(o.reason!, /^incomplete:.*src\/ghost\.ts is not in the repository snapshot/); assert.equal(bad.rec()!.marker, null);
+  const late = rig(); t.after(late.cleanup);
+  assert.match((await late.scan(new Runner(GOOD, () => done(cited('src/a.ts:4'))), { context: snapshot })).reason!, /past the end of the file/);
+  const ok = rig(); t.after(ok.cleanup);
+  assert.equal((await ok.scan(new Runner(GOOD, () => done(cited('src/a.ts:2 returns early'))), { context: snapshot })).kind, 'accepted');
+  const none = rig(); t.after(none.cleanup);   // no snapshot supplied: nothing to resolve against, so the check does not apply
+  assert.equal((await none.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9'))))).kind, 'accepted');
+});
+
+test('triage: the prompt states the citation rule only when a snapshot exists', async (t) => {
+  const prompts: string[] = [];
+  for (const context of [snapshot, undefined]) {
+    const r = rig(); t.after(r.cleanup);
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { prompts.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return done(BUG); } };
+    await r.scan(runner, { context });
+  }
+  assert.match(prompts[0], /citation.*path.*snapshot/i); assert.doesNotMatch(prompts[1], /in the repository snapshot/);
+});
+
+test('triage orientation (ladder arm B) is off by default and, when on, is built from the snapshot and added to the prompt', async (t) => {
+  const prompts: string[] = [];
+  for (const orientation of [undefined, true]) {
+    const r = rig(); t.after(r.cleanup);
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { prompts.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return done(BUG); } };
+    await r.scan(runner, { context: snapshot, orientation });
+  }
+  assert.doesNotMatch(prompts[0], /REPOSITORY ORIENTATION/);
+  assert.match(prompts[1], /REPOSITORY ORIENTATION/); assert.match(prompts[1], /src\/\n/); assert.match(prompts[1], /## Usage/); assert.match(prompts[1], /AGENTS\.md/);
+  const r = rig(); t.after(r.cleanup);   // orientation without a snapshot has nothing to describe: it is not invented
+  let seen = '';
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return done(BUG); } };
+  await r.scan(runner, { orientation: true }); assert.doesNotMatch(seen, /REPOSITORY ORIENTATION/);
+});
