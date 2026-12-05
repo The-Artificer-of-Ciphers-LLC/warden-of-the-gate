@@ -55,6 +55,22 @@ test('ADR 0016 on a contributor PR (opt-in): a surviving mutant is a major findi
 });
 const require_ = (m: string) => (process as unknown as { getBuiltinModule: (n: string) => typeof import('node:fs') }).getBuiltinModule(m);
 
+test('ADR 0017 (W-35): a new test file for code that already has a test home is a scan finding on the accepted review; the same change with the case in the existing file is clean; an unknown home says nothing', async (t) => {
+  const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });
+  const pr = world.issues.get(n)!; const files = (extra: { path: string; status: string; patch: string }) => [{ path: 'src/a.js', status: 'modified', patch: patch('x') }, extra];
+  const newFile = { path: 'test/a-extra.test.js', status: 'added', patch: patch("import { a } from '../src/a.js';", "test('x', () => {});") };
+  pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: files(newFile) };
+  const dir = mkdtempSync(join(tmpdir(), 'warden-place-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = async (home: string | null | 'throw') => { let s: string | null = null; const kv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
+    const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir, baseFileText: async (_p: unknown, path: string) => { if (home === 'throw') throw new Error('no contents access'); return home && path === home ? 'x' : null; } };
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async () => done({ verdict: 'no findings', findings: [] }) };
+    return runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false }); };
+  const sprawl = await run('test/a.test.js'); assert.equal(sprawl.kind, 'accepted', JSON.stringify(sprawl)); assert.equal(sprawl.marker?.verdict, 'changes needed');
+  assert.deepEqual(sprawl.marker?.findings.map((f) => [f.id, f.path]), [['test-scan-new-test-file-1', 'test/a-extra.test.js']]);
+  assert.equal((await run(null)).marker?.verdict, 'no findings'); assert.equal((await run('throw')).marker?.verdict, 'no findings');
+  pr.pull!.files = files({ path: 'test/a.test.js', status: 'modified', patch: patch("test('a new case', () => {});") }); pr.pull!.head = 'ffff00000000';
+  assert.equal((await run('test/a.test.js')).marker?.verdict, 'no findings', 'the new case went into the existing file');
+});
 test('ADR 0017 (W-34): the accepted review lists the provenance of every test the change touches, on the marker and the card; it is computed from the diff, not asked of the model', async (t) => {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });
   const pr = world.issues.get(n)!; pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [{ path: 'src/a.js', status: 'modified', patch: patch('x') }, { path: 'test/a.test.js', status: 'modified', patch: `@@ -1,3 +1,5 @@\n test('keeps', () => {});\n test('edited', () => {\n-  a();\n+  b();\n });\n+test('fresh', () => {});` }] };

@@ -10,7 +10,8 @@ import type { Ledger } from '../src/state/model.ts';
 import { encodeLedger, parseLedger, LEDGER_MARK } from '../src/writer/protocol.ts';
 import type { IntentCore } from '../src/writer/protocol.ts';
 import { git, pushBranch } from '../src/git/workspace.ts';
-import { runImplement } from '../src/implement/slice.ts';
+import { buildImplementPrompt, runImplement } from '../src/implement/slice.ts';
+import { TEST_PLACEMENT_RULE } from '../src/review/placement.ts';
 import { runRework } from '../src/implement/rework.ts';
 import type { ReworkKV, ReworkRecord } from '../src/implement/rework.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
@@ -348,4 +349,12 @@ test('ADR 0014 rework: a dispute of a frozen test is reported, consumes a cycle 
   const o = await a.rw(dispute); assert.equal(o.kind, 'rejected'); assert.equal(o.reason, 'test-dispute'); assert.match(o.notice, /expects 6 but the issue says 5/); assert.equal((await ledgerOf(a.s.r, a.pr.number)).attempts.reworkCycles, 1);
   const b = await openedPr(t); const cm = (await b.s.r.world.view('x').listComments(b.pr.number)).find((c) => c.body.startsWith(LEDGER_MARK))!; const l = parseLedger(cm.body)!; l.frozen!.files[0].sha256 = 'f'.repeat(64); await b.s.r.world.view(WRITER).updateComment(cm.id, encodeLedger(l));
   const m = reworkModel(REWORK_FIX, ['f1']); const blocked = await b.rw(m); assert.equal(blocked.kind, 'blocked'); assert.equal(blocked.reason, 'frozen-drift'); assert.equal(m.calls, 0, 'no session started'); assert.equal((await ledgerOf(b.s.r, b.pr.number)).attempts.reworkCycles, 0);
+});
+
+test('ADR 0017 (W-35): every implementing prompt that may write tests tells the session where new tests go; the holdout reader, who writes separate hidden checks, is not told', () => {
+  const l = newLedger(REPO, 5, 'issue'); const it = { number: 5, title: 't', body: 'b', author: 'a', labels: [], state: 'open', isPr: false } as never;
+  for (const [name, ph] of [['single session', undefined], ['test phase', { phase: 'test' as const }], ['fix phase', { phase: 'fix' as const, frozen: ['test/a.test.js'] }]] as Array<[string, Parameters<typeof buildImplementPrompt>[5]]>) {
+    for (const kind of ['bug', 'feature'] as const) assert.ok(buildImplementPrompt(it, [], l, kind, undefined, ph).includes(TEST_PLACEMENT_RULE), `${name} ${kind}`);
+  }
+  assert.ok(!buildImplementPrompt(it, [], l, 'feature', undefined, { phase: 'holdout' }).includes(TEST_PLACEMENT_RULE));
 });
