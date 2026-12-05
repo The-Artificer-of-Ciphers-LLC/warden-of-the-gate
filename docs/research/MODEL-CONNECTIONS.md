@@ -173,6 +173,12 @@ The deeper finding is that the old "local-only" guarantee was weaker than it rea
 
 ---
 
+## Per-model interaction records
+
+This note covers connections, not the settings one model needs. Warden has no per-model profile; the only per-model setting is `runtime.sampling`, keyed by `modelPool` id. Interaction facts for the model on the maintainer's server as of 2026-12-04 are in [QWEN4-INTERACTION-PROFILE.md](QWEN4-INTERACTION-PROFILE.md) (`ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit`: effort words `xhigh/high/low/off` in the template, default `high`, and thinking off on the HTTP field is `reasoning_effort: "none"` or `enable_thinking: false` (the word `off` there becomes `high`); XML tool calls; `response_format: json_schema` grammar-constrained on mlx-serve for requests without `tools` only, and unused by Warden; window 1,048,576, server output budget 65,536; each fact marked verified or claimed). A proposed place to keep such records is [ADR 0033](../adr/0033-per-model-interaction-profile.md). Inkling and Qwen3.8 facts remain where they were first recorded (REPLAY-AGREEMENT-CAUSES, ADR 0007).
+
+---
+
 ## Verification notes
 
 - Spot-checked directly on 2026-11-24 from mlx-serve's `docs/cli.md` and `docs/integrations.md` on `main`: default `--host 0.0.0.0 --port 11234` ("set `127.0.0.1` for strictly local"); `--lan-discover` off by default, listing peers as `model@peer` and proxying to them; `/v1/models` rows carry `meta.context_length` and top-level `context_length` / `max_model_len`; its own OpenCode recipe uses `@ai-sdk/openai-compatible` at `http://127.0.0.1:11234/v1` with `limit.context` taken from that row.
