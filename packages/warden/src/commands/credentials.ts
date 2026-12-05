@@ -31,5 +31,12 @@ export async function credentials(c: Ctx, sub: string): Promise<Result> {
     ctl.operatorAcknowledgeRevocation(str(c.flags, 'as') ?? cfg.maintainers[0]);
     return { code: 0, data: {}, text: 'revocation acknowledged (audited). No credential was minted or restored.' };
   }
-  return { code: 2, data: {}, text: 'credentials: configure | status | ack-revocation' };
+  if (sub === 'ack-denied') {
+    if (!c.flags.confirm) return { code: 1, data: {}, text: 'credentials ack-denied: re-run with --confirm. This only clears the stored provider denial locally so the next run checks the credential again; it grants no permission and mints nothing.' };
+    const ceiling = ceilingFor(st, cfg); if (!ceiling) return { code: 1, data: {}, text: 'no operator ceiling present' };
+    const ctl = new CredentialController({ issuer: { issue: async () => { throw new IssuerError('unavailable', 'no issuer wired in P1'); } }, ceiling, stateDir: st.credentialsDir });
+    ctl.operatorAcknowledgeDenied(str(c.flags, 'as') ?? cfg.maintainers[0]);
+    return { code: 0, data: {}, text: 'denial acknowledged (audited). Nothing was minted; the next run checks the credential again.' };
+  }
+  return { code: 2, data: {}, text: 'credentials: configure | status | ack-revocation | ack-denied' };
 }

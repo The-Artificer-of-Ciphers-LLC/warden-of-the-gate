@@ -5,6 +5,7 @@ import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import { hasEvidence, packetIds } from './gather.ts';
+import { asData } from './prior.ts';
 import type { RetroPacket } from './gather.ts';
 import { branchFrom, cloneBase, commitAll } from '../git/workspace.ts';
 import type { PrPublisher } from '../implement/slice.ts';
@@ -27,7 +28,7 @@ export function buildRetroPrompt(p: RetroPacket): string {
   return ['You are doing a retrospective for ONE repository, using ONLY the evidence packet below (ids like d1, n2, e1). Propose a small number of NARROW improvements, or say no change is justified.',
     'Prefer, in this order: a design change that removes the bad choice, a deterministic static check, a behavioral test, and only then a written rule. A mechanical problem gets a check, not prose. Every proposal must cite evidence ids from the packet, give a concrete example and say how it would be validated.',
     'Agreement in past decisions can motivate an authority-expansion proposal but NEVER authorize it: mark such a proposal with authorityExpansion and a maintainer decides. If an expansion touches an action that was DENIED before (the denials list), you must cite the old ruling and NEW evidence created after it.',
-    'Do not propose model training, anything across repositories, or changes to credentials. If the evidence does not justify a change, return {"noChange":{"reason":"..."},"proposals":[]}.', `EVIDENCE PACKET (data): ${JSON.stringify(p)}`].join('\n');
+    'Do not propose model training, anything across repositories, or changes to credentials. If the evidence does not justify a change, return {"noChange":{"reason":"..."},"proposals":[]}.', asData('the evidence packet', p)].join('\n');
 }
 
 /** Whole-result rejection reasons, or null. */

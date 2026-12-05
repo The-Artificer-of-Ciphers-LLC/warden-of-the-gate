@@ -156,6 +156,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
     if (denied) throw new CredentialUnavailable('denied', `publishing is outside the operator ceiling: ${denied}`);
     controller ??= new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     const ctl = controller;
+    ctl.preflight(req);   // W-43: a sticky denied/revoked/backing-off publish credential stops the run here, before any model session
     return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin), token: () => ctl.token(req) };
   };
   return be;

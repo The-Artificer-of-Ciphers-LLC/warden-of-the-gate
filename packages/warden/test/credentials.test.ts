@@ -124,7 +124,7 @@ test('after the operator acknowledges a denied credential the next token() asks 
   assert.equal(await state(c.token(REQ)), 'denied'); assert.equal(await state(c.token(REQ)), 'denied'); assert.equal(issuer.calls, 1);
   const c2 = make(); c2.operatorAcknowledgeDenied('maint1'); assert.equal(issuer.calls, 1, 'acknowledging mints nothing');
   assert.doesNotThrow(() => c2.preflight(REQ)); assert.equal(await state(c2.token(REQ)), 'ok'); assert.equal(issuer.calls, 2);
-  assert.ok(c2.readAudit().some((e) => e.event === 'denial-acknowledged' && /maint1/.test(e.detail ?? '')));
+  assert.ok(c2.readAudit().some((e) => e.event === 'denial-acknowledged' && /maint1/.test(e.outcome)));
 });
 test('acknowledging a denial does not clear a revocation or a backoff', async () => {
   const r = mk([{ fail: 'revoked' }]); await state(r.c.token(REQ)); r.c.operatorAcknowledgeDenied('maint1'); assert.equal(await state(r.c.token(REQ)), 'revoked');
