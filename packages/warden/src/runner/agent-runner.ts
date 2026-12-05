@@ -15,7 +15,7 @@ export interface PreflightReport { ok: boolean; harnessVersion?: string; resolve
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;
 export type SessionOutcome = 'completed' | 'interrupted' | 'budget-exceeded' | 'failed';
 /** `usage`: what the session used. A harness that can see them adds the prompt's length in characters and the largest input and output token counts of any one turn, so the window and the output limit can be set from measured runs. */
-export interface SessionUsage { toolCalls: number; modelTurns: number; wallMs: number; promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number }
+export interface SessionUsage { toolCalls: number; modelTurns: number; wallMs: number; promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number; /** The last assistant turn's finish reason as the harness reported it (e.g. `stop`, `length`), so an output-cap cut is distinguishable from a malformed reply. Never carries reply text. */ finishReason?: string; /** The last assistant turn's token counts, as reported. */ tokens?: { input: number; output: number; reasoning: number } }
 export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: SessionUsage; reason?: string }
 export interface AgentRunner {
   /** `pinnedVersion`: the harness version, or range of versions, the adapter accepts (OpenCode: `>=2.2.7 <3.0.0`, ADR 0004). */
@@ -75,9 +75,9 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
 }
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
-export const repairPrompt = (schemaProblem?: string): string => schemaProblem
+export const repairPrompt = (schemaProblem?: string, parseProblem?: string): string => schemaProblem
   ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem.slice(0, 600)}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
-  : 'Your last reply did not contain the required JSON object. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema.';
+  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem.slice(0, 600)})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
 
 /** P1 has no model-backed task: this adapter is the honest "not ready" implementation. It never fabricates a result. */
 export class NotReadyRunner implements AgentRunner {
