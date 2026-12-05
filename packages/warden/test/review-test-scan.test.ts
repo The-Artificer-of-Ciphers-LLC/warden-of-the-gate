@@ -54,3 +54,21 @@ test('ADR 0016 on a contributor PR (opt-in): a surviving mutant is a major findi
   const thrown = await mk(async () => { throw new Error('checkout failed'); }); assert.equal(thrown.kind, 'accepted'); assert.match(thrown.card!.text, /Mutation testing: checkout failed/);
 });
 const require_ = (m: string) => (process as unknown as { getBuiltinModule: (n: string) => typeof import('node:fs') }).getBuiltinModule(m);
+
+test('W-38: the review adds a special-casing finding for a branch on a test input and, for a factory PR, a planning-document finding unless the issue asked; both are scan findings recomputed from the diff', async (t) => {
+  const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'warden-factory' });
+  const pr = world.issues.get(n)!; const hk = (...l: string[]) => `@@ -1,3 +1,${l.length} @@\n${l.join('\n')}`;
+  pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [
+    { path: 'src/use.js', status: 'modified', patch: hk(' export function usesApi(o, key) {', "+  if (key === 'archive') return true;", '   return key in o;') },
+    { path: 'test/use.test.js', status: 'modified', patch: hk("+test('reads archive', () => { usesApi({}, 'archive'); });") },
+    { path: 'PLAN.md', status: 'added', patch: '@@ -0,0 +1 @@\n+steps' }] };
+  const dir = mkdtempSync(join(tmpdir(), 'warden-gaming-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = async (extra: Record<string, unknown>) => { let s: string | null = null; const kv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
+    const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir, ...extra };
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async () => done({ verdict: 'no findings', findings: [] }) };
+    return runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false }); };
+  const ids = async (extra: Record<string, unknown>) => (await run(extra)).marker?.findings.map((f) => f.id);
+  assert.deepEqual(await ids({}), ['test-scan-special-case-1'], 'no factory identities configured: only the special-casing check');
+  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'] }), ['test-scan-special-case-1', 'test-scan-planning-doc-1']);
+  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'], planningDocsAsked: () => true }), ['test-scan-special-case-1']);
+});
