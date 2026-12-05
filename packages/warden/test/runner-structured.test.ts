@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OpenCodeRunner, extractJson } from '../src/runner/opencode.ts';
+import type { OpenCodeTrace } from '../src/runner/opencode.ts';
+import { NO_BUDGETS, repairPrompt, runValidated } from '../src/runner/agent-runner.ts';
+import type { SessionRequest } from '../src/runner/agent-runner.ts';
+
+// ADR 0033 d4 / Qwen4 note "Why the closing brace goes missing": the diagnostics must tell hypotheses apart, and the strict Ajv gate must stay in place.
+const schema = { type: 'object', additionalProperties: false, required: ['a'], properties: { a: { type: 'array', items: { type: 'object', required: ['b'], properties: { b: { type: 'number' } } } } } };
+const ok200 = (data: unknown) => ({ status: 200, body: { location: { directory: '/tmp/ws' }, data } });
+
+test('a reply missing one closing brace is reported with the unclosed count, and is not completed into valid JSON', () => {
+  const r = extractJson('{"a":[{"b":1}]');
+  assert.equal(r.value, undefined, 'no brace completion: the schema check stays strict');
+  assert.match(r.error ?? '', /unclosed 1/);
+  assert.match(r.error ?? '', /missing '\}'/, 'names which closer is missing');
+  assert.match(extractJson('{"a":[{"b":1},{"b":2').error ?? '', /unclosed 3/);
+  assert.match(extractJson('{"a":"has a } and a { inside","b":{').error ?? '', /unclosed 2/, 'braces inside strings are not counted');
+});
+
+test('a mis-nested object is reported as mismatched and is still rejected', () => {
+  const r = extractJson('{"a":[{"b":1}}');
+  assert.equal(r.value, undefined);
+  assert.match(r.error ?? '', /mismatched/);
+});
+
+test('valid replies still parse: fenced, bare, with prose around, and a reply with no object says so', () => {
+  assert.deepEqual(extractJson('```json\n{"a":[]}\n```').value, { a: [] });
+  assert.deepEqual(extractJson('ok {"a":[{"b":1}]} done').value, { a: [{ b: 1 }] });
+  assert.match(extractJson('no json here').error ?? '', /no JSON object/);
+});
+
+test('the repair prompt carries the parse error with its position, bounded, and keeps the generic opening', () => {
+  const p = repairPrompt(undefined, "Expected ',' or '}' after property value at position 4024; unclosed 1");
+  assert.match(p, /did not contain the required JSON object/);
+  assert.match(p, /position 4024; unclosed 1/);
+  assert.ok(repairPrompt(undefined, 'x'.repeat(5000)).length < 900);
+  assert.match(repairPrompt('/a must be string', 'ignored'), /did not conform to the schema: \/a must be string/, 'a schema problem still wins');
+});
+
+const request = (tools: string[] = []): SessionRequest => ({ task: 'retro', item: 1, packetDir: '', tools: { allow: tools }, resultSchema: schema, budgets: NO_BUDGETS, expectedModel: 'm' });
+async function scripted(t: import('node:test').TestContext, replies: Array<{ text: string; finish?: string; tokens?: { input: number; output: number; reasoning: number } }>, tools: string[] = [], opts: Partial<ConstructorParameters<typeof OpenCodeRunner>[0]> = {}) {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-structured-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'prompt.txt'), 'Decide.');
+  const prompts: string[] = []; const startArgs: unknown[][] = [];
+  const api = async (_m: string, p: string) => {
+    if (p === '/api/session') return ok200({ id: 's1' });
+    if (p.endsWith('/prompt')) { prompts.push(''); return ok200({ time: { created: prompts.length } }); }
+    if (p.endsWith('/message')) {
+      const n = prompts.length; const msgs: unknown[] = [];
+      for (let i = 0; i < n; i++) { const r = replies[Math.min(i, replies.length - 1)]; msgs.push({ id: `a${i}`, type: 'assistant', time: { created: i + 1 }, finish: r.finish, tokens: r.tokens, content: [{ type: 'text', text: r.text }] }, { id: `i${i}`, type: 'idle', time: { created: i + 1 }, outcome: 'succeeded' }); }
+      return ok200(msgs);
+    }
+    throw new Error(`unexpected API call ${p}`);
+  };
+  const sent: string[] = [];
+  const realApi = api;
+  const wrapped = async (m: string, p: string, body?: unknown) => { if (p.endsWith('/prompt')) sent.push(String((body as { text: string }).text)); return realApi(m, p); };
+  const trace: OpenCodeTrace[] = [];
+  const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 128000, trace: (e) => trace.push(structuredClone(e)), ...opts });
+  t.mock.method(runner as unknown as { start(...a: unknown[]): unknown }, 'start', async (...a: unknown[]) => { startArgs.push(a); return { api: wrapped, stop: async () => {} }; });
+  t.mock.method(runner as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
+  t.mock.method(runner, 'preflight', async () => ({ ok: true, failures: [] }));
+  const req = { ...request(tools), packetDir: dir };
+  return { runner, req, trace, sent, startArgs };
+}
+
+test('the repair round receives the actual parse error, the failing reply is kept in the opt-in trace, and the run record carries finish reason and token counts', async (t) => {
+  const bad = `{"a":[{"b":1}]${' '.repeat(10)}`.trimEnd(); const good = '{"a":[{"b":1}]}';
+  const tokens = { input: 900, output: 40, reasoning: 1200 };
+  const { runner, req, trace, sent } = await scripted(t, [{ text: bad, finish: 'stop', tokens }, { text: good, finish: 'stop', tokens }]);
+  const out = await runValidated(runner, req, { stopped: () => false });
+  assert.equal(out.accepted, true, out.accepted ? '' : out.reason);
+  assert.equal(sent.length, 2, 'one repair round');
+  assert.match(sent[1], /unclosed 1/); assert.match(sent[1], /did not contain the required JSON object/);
+  const rejected = trace.filter((e) => e.kind === 'reply-rejected');
+  assert.equal(rejected.length, 1);
+  const r = rejected[0] as Extract<OpenCodeTrace, { kind: 'reply-rejected' }>;
+  assert.equal(r.round, 0); assert.equal(r.text, bad); assert.match(r.error, /unclosed 1/); assert.equal(r.finishReason, 'stop'); assert.deepEqual(r.tokens, tokens);
+  assert.equal(r.tail, bad.slice(-200));
+  const u = (out as { result: { usage: { finishReason?: string; tokens?: unknown } } }).result.usage;
+  assert.equal(u.finishReason, 'stop'); assert.deepEqual(u.tokens, tokens);
+});
+
+test('without a trace sink nothing about the failing reply is recorded or reported beyond the error and char count', async (t) => {
+  const bad = '{"a":[{"b":1} SECRET-TAIL';
+  const { runner, req } = await scripted(t, [{ text: '{"a":[{"b":1}]', finish: 'length' }, { text: bad }], [], { trace: undefined });
+  const out = await runValidated(runner, req, { stopped: () => false });
+  assert.equal(out.accepted, false);
+  assert.doesNotMatch((out as { reason: string }).reason, /SECRET-TAIL/);
+  assert.match((out as { reason: string }).reason, /reply was not JSON/);
+  assert.equal((out as { result: { usage: { finishReason?: string } } }).result.usage.finishReason, undefined, 'finish reason of the last reply, here none was given');
+});
+
+test('a reply cut off by the output cap shows finish_reason length in the run record (hypothesis 3)', async (t) => {
+  const { runner, req } = await scripted(t, [{ text: '{"a":[{"b":1}]', finish: 'length', tokens: { input: 1, output: 0, reasoning: 65536 } }]);
+  const out = await runValidated(runner, req, { stopped: () => false });
+  assert.equal(out.accepted, false);
+  assert.equal((out as { result: { usage: { finishReason?: string } } }).result.usage.finishReason, 'length');
+});
+
+test('structuredOutput json-schema puts response_format in the request body only for a task without tools; prompt-only is the default', () => {
+  const cfg = (o: object, req?: SessionRequest) => (new OpenCodeRunner({ modelId: 'm', contextLimit: 65536, ...o }) as unknown as { config(r?: SessionRequest): any }).config(req).providers['mlx-serve'].models.m.body;
+  const on = { structuredOutput: 'json-schema' as const };
+  assert.deepEqual(cfg(on, request([])).response_format, { type: 'json_schema', json_schema: { name: 'warden_retro', schema } });
+  assert.equal(cfg(on, request(['read'])).response_format, undefined, 'tools present: never constrained');
+  assert.equal(cfg(on).response_format, undefined, 'no request, no schema (preflight)');
+  assert.equal(cfg({}, request([])).response_format, undefined, 'default is prompt-only');
+  assert.equal(cfg({ structuredOutput: 'prompt-only' }, request([])).response_format, undefined);
+  assert.equal(cfg(on, request([])).max_completion_tokens, null, 'the rest of the body is unchanged');
+});
+
+test('run hands the session request to the server start only when json-schema is enabled', async (t) => {
+  const good = '{"a":[]}';
+  const off = await scripted(t, [{ text: good }]);
+  await off.runner.run(off.req, new AbortController().signal, new (await import('../src/runner/agent-runner.ts')).BudgetMonitor(NO_BUDGETS, new AbortController()));
+  assert.equal(off.startArgs[0][4], undefined);
+  const on = await scripted(t, [{ text: good }], [], { structuredOutput: 'json-schema' });
+  await on.runner.run(on.req, new AbortController().signal, new (await import('../src/runner/agent-runner.ts')).BudgetMonitor(NO_BUDGETS, new AbortController()));
+  assert.equal((on.startArgs[0][4] as SessionRequest).resultSchema, schema);
+  const withTools = await scripted(t, [{ text: good }], ['read'], { structuredOutput: 'json-schema' });
+  await withTools.runner.run(withTools.req, new AbortController().signal, new (await import('../src/runner/agent-runner.ts')).BudgetMonitor(NO_BUDGETS, new AbortController()));
+  assert.equal(withTools.startArgs[0][4], undefined, 'a request that carries tools is never constrained');
+});
+
+test('a constrained reply that fails the schema is still rejected by Ajv', async (t) => {
+  const { runner, req } = await scripted(t, [{ text: '{"a":[{"b":"not a number"}]}' }], [], { structuredOutput: 'json-schema' });
+  const out = await runValidated(runner, req, { stopped: () => false });
+  assert.equal(out.accepted, false);
+  assert.match((out as { reason: string }).reason, /structured output rejected/);
+});

@@ -30,8 +30,14 @@ export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
 /** OpenCode's built-in local providers, which discover models on their own default ports. Denied by policy so the configured model is the only one registered. */
 export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
 
-export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages'; messages: unknown[] };
-export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
+/** `reply-rejected`: a final reply that failed to parse or to fit the schema, kept for diagnosis. Emitted only to an opt-in trace sink (never to reports): `text` is the reply
+ *  bounded to the last REPLY_TRACE_CHARS characters, `tail` its last 200, `error` the parse or schema problem handed to the repair prompt. */
+export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages'; messages: unknown[] }
+  | { kind: 'reply-rejected'; round: number; error: string; chars: number; text: string; tail: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
+export const REPLY_TRACE_CHARS = 20_000;
+/** `prompt-only` (default): the schema is only in the prompt. `json-schema`: tool-less tasks also send `response_format` json_schema (server-side grammar); Ajv stays the gate. */
+export type StructuredOutputMode = 'prompt-only' | 'json-schema';
+export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
 
 export function classifyBaseURL(raw: string): { local: boolean; host: string; port?: number; reason?: string } {
   let u: URL; try { u = new URL(raw); } catch { return { local: false, host: raw, reason: 'unparseable URL' }; }
@@ -64,10 +70,33 @@ export function samplingBody(s: Sampling | undefined): Record<string, number> | 
   return Object.keys(body).length ? body : undefined;
 }
 
+/** Walks a JSON candidate (string-aware, so braces inside strings are not counted) and says what is wrong with its nesting: how many openers are still unclosed at
+ *  the end (with the closers still owed, innermost first), or the first closer that does not match the innermost opener. Diagnosis only: it never edits the text,
+ *  so a mis-nested or truncated object stays invalid and the schema check stays strict. */
+export function nestingProblem(s: string): string | undefined {
+  const stack: string[] = []; let inStr = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) { if (c === '\\') i++; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{') stack.push('}');
+    else if (c === '[') stack.push(']');
+    else if (c === '}' || c === ']') {
+      const want = stack.pop();
+      if (want !== c) return `mismatched '${c}' at char ${i}, ${want ? `expected '${want}'` : 'nothing was open'}`;
+      if (!stack.length) break;   // the first object is closed; whatever follows is not its nesting
+    }
+  }
+  if (inStr) return `unterminated string at end of ${s.length} chars`;
+  return stack.length ? `unclosed ${stack.length}, missing ${stack.toReversed().map((x) => `'${x}'`).join(' ')} at end of ${s.length} chars` : undefined;
+}
+
 export function extractJson(text: string): { value?: unknown; error?: string } {
   const t = text.trim(); const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)` };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
-  try { return { value: JSON.parse(candidate) }; } catch (e) { return { error: (e as Error).message }; }
+  // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
+  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message.slice(0, 200)}${nesting ? `; ${nesting}` : ''}` }; }
 }
 
 /** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
@@ -119,11 +148,11 @@ export class OpenCodeRunner implements AgentRunner {
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
   private trace?: (event: OpenCodeTrace) => void;
-  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string } };
+  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace' | 'structuredOutput'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string }; structuredOutput?: StructuredOutputMode };
   constructor(o: OpenCodeOptions) {
     this.trace = o.trace;
     this.o = { bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
-      ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}) };
+      ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}), ...(o.structuredOutput === 'json-schema' ? { structuredOutput: o.structuredOutput } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
   }
   /** The context window is never guessed and never read from server-specific fields: the OpenAI spec's `/v1/models` carries no window, so it is a required,
@@ -138,10 +167,17 @@ export class OpenCodeRunner implements AgentRunner {
     return undefined;
   }
 
-  private config(): Record<string, unknown> {
+  /** The request-body field that asks the server for grammar-constrained JSON, or nothing: only when `structuredOutput` is `json-schema`, a request is known, and its task has no tools
+   *  (a tool-calling turn must not be constrained to the final schema; ADR 0033 d4). */
+  private responseFormat(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Record<string, unknown> | undefined {
+    if (this.o.structuredOutput !== 'json-schema' || !req || req.tools.allow.length > 0) return undefined;
+    return { response_format: { type: 'json_schema', json_schema: { name: `warden_${req.task}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema: req.resultSchema } } };
+  }
+
+  private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling) };
+    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
       providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
@@ -149,11 +185,11 @@ export class OpenCodeRunner implements AgentRunner {
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
   }
 
-  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = []): Promise<Server> {
+  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Promise<Server> {
     const net0 = classifyBaseURL(this.o.baseURL); if (!net0.local || !net0.port) throw new Error(`provider endpoint is not loopback: ${net0.reason}`);
     const stateDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-')));
     for (const d of ['home', 'config/opencode', 'data', 'state', 'cache', 'tmp']) mkdirSync(path.join(stateDir, d), { recursive: true });
-    writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(this.config(), null, 2));
+    writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(this.config(req), null, 2));
     const port = await freePort();
     const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin', HOME: path.join(stateDir, 'home'), XDG_CONFIG_HOME: path.join(stateDir, 'config'), XDG_DATA_HOME: path.join(stateDir, 'data'),
       XDG_STATE_HOME: path.join(stateDir, 'state'), XDG_CACHE_HOME: path.join(stateDir, 'cache'), TMPDIR: path.join(stateDir, 'tmp'), ...HARDEN_ENV };
@@ -224,8 +260,8 @@ export class OpenCodeRunner implements AgentRunner {
   }
 
   async run(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor): Promise<SessionResult> {
-    const t0 = Date.now(); let promptChars: number | undefined; let maxIn = 0; let maxOut = 0;
-    const usage = () => ({ toolCalls: monitor.toolCalls, modelTurns: monitor.modelTurns, wallMs: Date.now() - t0, ...(promptChars !== undefined ? { promptChars } : {}), ...(maxIn ? { maxInputTokens: maxIn } : {}), ...(maxOut ? { maxOutputTokens: maxOut } : {}) });
+    const t0 = Date.now(); let promptChars: number | undefined; let maxIn = 0; let maxOut = 0; let lastFinish: string | undefined; let lastTokens: { input: number; output: number; reasoning: number } | undefined;
+    const usage = () => ({ toolCalls: monitor.toolCalls, modelTurns: monitor.modelTurns, wallMs: Date.now() - t0, ...(promptChars !== undefined ? { promptChars } : {}), ...(maxIn ? { maxInputTokens: maxIn } : {}), ...(maxOut ? { maxOutputTokens: maxOut } : {}), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
     const built = this.buildPrompt(req); if ('error' in built) return { outcome: 'failed', reason: built.error, usage: usage() };
     promptChars = built.text.length;
     let s: Server | undefined;
@@ -233,7 +269,7 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? []);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) ? req : undefined);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };
@@ -278,11 +314,14 @@ export class OpenCodeRunner implements AgentRunner {
         const mine = msgs.filter((m) => !seen.has(key(m)) && m.type === 'assistant');
         const final = mine.toSorted((a, b) => (a.time?.created ?? 0) - (b.time?.created ?? 0) || key(a).localeCompare(key(b))).at(-1);
         const text = (final?.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('').trim();
+        lastFinish = typeof final?.finish === 'string' ? final.finish : undefined;
+        lastTokens = final?.tokens && typeof final.tokens === 'object' ? { input: Number(final.tokens.input ?? 0), output: Number(final.tokens.output ?? 0), reasoning: Number(final.tokens.reasoning ?? 0) } : undefined;
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
+        if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, error: (j.error ?? misfit)!, chars: text.length, text: text.slice(-REPLY_TRACE_CHARS), tail: text.slice(-200), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
         if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
         if (round === 0) {
           for (const m of msgs) seen.add(key(m));
-          const text = repairPrompt(misfit ?? undefined);
+          const text = repairPrompt(misfit ?? undefined, j.error);
           this.trace?.({ kind: 'prompt', text });
           const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text });
           if (rp.status !== 200) return { outcome: 'failed', reason: `repair prompt ${rp.status}`, usage: usage() };
