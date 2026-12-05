@@ -1,6 +1,6 @@
 # Output rules are written once, and each is checked or marked as judgment
 
-- **Status:** Proposed (2026-11-28). Merging the PR that adds it is the owner's yes to the three proposals below.
+- **Status:** Proposed working draft; implemented and under test (first proposed 2026-11-28). Proposals 1 to 3 are built (see Context); the 2026-11-30 tool-boundary amendment is not. Under the alpha rule (owner, 2026-12-05) merging a PR is review, not ratification, and no step waits for an owner accept.
 - **Date:** 2026-11-28
 - **Research:** [Frank Coyle, "Ontologies as Guardrails for AI"](../research/TALK-COYLE-ONTOLOGIES-AS-GUARDRAILS.md), with his World's Fair talk and essay
 - **Builds on:** PRD §5 Triage and Review, PRD §11 (replay, dev and holdout), [ADR 0013](0013-code-lookup.md) (code lookup), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (qualification)
@@ -10,8 +10,10 @@
 **Current implementation and evidence:** repository-enabled Review and Triage
 use `read`, `glob` and `grep`; `read` handles directories, not a separate `list`
 tool. Triage receives a snapshot when context is supplied, and required-context
-replay refuses missing snapshots. Citation-to-snapshot validation and automatic
-orientation are not implemented. The original context and proposed decisions
+replay refuses missing snapshots. Citation-to-snapshot validation is built
+(rule `citation-in-snapshot`, PR 224). The orientation block is built behind the
+replay flag `--orientation` (ladder arm B), off by default and unmeasured; it is
+not automatic. The original context and proposed decisions
 below are historical, not a claim that all proposals shipped. The
 [harness investigation](../research/AGENT-HARNESS-EVALUATION.md) records why
 correcting tool guidance alone did not recover the traced defect.
@@ -33,16 +35,7 @@ Coyle's argument is that the reliable part of an agent sits outside the model, a
 
 Warden already follows the outer shape: Ajv checks the reply's shape, then deterministic code rejects the whole result for semantic faults (a finding outside the PR, a verdict that contradicts its findings, duplicate ids, an incomplete triage outcome). Two things on `main` do not follow it.
 
-**The rules exist in two copies that disagree.** The prompts state limits and rules in English, and the schemas and checks state them again in code:
-
-| Rule | Prompt says | Code enforces |
-|---|---|---|
-| Triage summary length | 400 characters (`triage/slice.ts`) | 600 (`triage/schema.ts`) |
-| Other triage text fields | 400 characters | 1,500 |
-| Review rationale and correction | 600 characters each (`review/prompt.ts`) | 2,000 (`review/schema.ts`) |
-| Findings per review | at most 5 | schema 50; poster shows 10 (`review/findings.ts`) |
-
-Some of the tighter prompt numbers may be deliberate headroom, but nothing says which, and two copies drift.
+**The rules exist in two copies that disagree.** The prompts state limits and rules in English, and the schemas and checks state them again in code. The disagreements this originally listed (prompt limits of 400, 600 and 5 against schema limits of 600, 1,500, 2,000 and 50) no longer exist: see the 2026-11-29 updates below, which removed every unmeasured limit and generate the prompt from the rule table.
 
 **Triage is asked to judge what it cannot see.** The triage prompt's first rule picks `not-actionable` for an issue that is "a duplicate or already fixed or already implemented, ... answered by existing behaviour or docs, describes intended behaviour". The session gets only the issue and its comments (`tools: { allow: [] }`, no repository). PRD §5 Triage already says to investigate "against current code". The baseline's commonest triage miss was 8 issues labelled `not-actionable` or `needs-info` that the model called actionable. The prompt also offers a `citation` evidence item ("code you can cite") that a session with no code cannot produce honestly.
 
@@ -75,7 +68,7 @@ The prompt's rules section, the schema's limits and the post-schema checks are a
 
 By replay, as ADR 0018 and PRD §11 require: a full run before and after on the same cases, comparisons on the cases both configurations scored, and the dev and holdout split once it exists. A change that does not move the numbers is still kept if it removes a disagreement between two copies of a rule, because that is a defect path on its own.
 
-**Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run Triage replay with the read-only snapshot and its `read`, `glob` and `grep` tools, then with the same plus an orientation block that Warden builds without a model: the repository's top-level layout, README headings, and paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser's analytics findings do not establish a code-triage gain. Compare both configurations on the same cases; orientation remains unimplemented.
+**Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run Triage replay with the read-only snapshot and its `read`, `glob` and `grep` tools, then with the same plus an orientation block that Warden builds without a model: the repository's top-level layout, README headings, and paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser's analytics findings do not establish a code-triage gain. Compare both configurations on the same cases. The orientation block is built (PR 224, `--orientation`, off by default); the comparison has not been run.
 
 **Extended 2026-12-04 (proposed; a measurement, not a decision; from the "Would a codebase database help?" section of the [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md)).** The two-arm comparison becomes a short ladder, run on the dev half only, with the same model, harness version and settings, scored on the cases every arm scored. **No persistent store, index or database is proposed**; each arm below is built per case from the repository and the ledger and is thrown away.
 
@@ -129,9 +122,9 @@ Acceptance evidence: a controlled tool spy observes zero invocations for an othe
 
 ## Owner decision
 
-Pending. Merging the PR is the owner's yes to proposals 1, 2 and 3 as written.
+No owner accept is pending. Proposals 1, 2 and 3 are implemented and under test as a proposed working draft; merging PRs is review, not ratification (alpha rule, owner 2026-12-05). Each is amended or dropped by the replay result that tests it.
 
-The 2026-11-30 tool-boundary amendment is a separate proposal awaiting owner review.
+The 2026-11-30 tool-boundary amendment is a separate proposal and is not implemented.
 
 ## Related
 
