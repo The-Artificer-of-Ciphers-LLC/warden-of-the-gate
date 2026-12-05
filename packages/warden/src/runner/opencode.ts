@@ -160,7 +160,7 @@ export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: strin
 /** The window rules, one home (shared with the endpoint conformance preflight, W-6): 0 means "not configured". */
 export function contextWindowProblem(c: number, out?: number): string | undefined {
   if (c === 0) return 'context window not confirmed: pass --context-limit with the window the model is loaded with on the server (Warden no longer guesses one)';
-  if (!Number.isInteger(c) || c < 4096) return `context window ${String(c)} is not a whole number of at least 4096 tokens`;
+  if (!Number.isInteger(c) || c < 1) return `context window ${String(c)} is not a positive whole number`;
   if (out !== undefined && (!Number.isInteger(out) || out < 1)) return `output limit ${String(out)} is not a positive whole number`;
   if (out !== undefined && out >= c) return `output limit ${out} must be smaller than the context window ${c}`;
   return undefined;

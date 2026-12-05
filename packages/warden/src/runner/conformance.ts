@@ -12,10 +12,10 @@ export interface ConformanceCheck { name: CheckName; status: 'pass' | 'fail' | '
 export interface ConformanceReport { endpoint: string; apiStyle: ApiStyle; model: string; ok: boolean; kind: 'conforming' | 'non-conforming' | 'outage'; reason?: string; checks: ConformanceCheck[]; usableFor: ApiStyle[]; at: string; anthropicVersion?: string }
 export interface ConformanceInput {
   endpoint: Endpoint; model: string; fetch: typeof fetch; key?: string;
-  /** The confirmed window (flag or profile): required; the same rules as the runner's own check. */
+  /** The confirmed window (flag or profile): required; the same rules as the runner's own check. `outputLimit` is the profile's output limit: sent as the output cap when set, never invented. */
   contextLimit?: number; outputLimit?: number;
   /** True when the profile asks for server-side structured output (`structuredOutput.mode: json-schema`): then it is probed and must work. Otherwise it is recorded as not required. */
-  structured?: boolean; now?: () => number; timeoutMs?: number;
+  structured?: boolean; now?: () => number; /** No timeout unless the caller supplies one: no limit exists unless the model in use defines it. */ timeoutMs?: number;
 }
 
 type Http = { status: number; json: any } | { down: string };
@@ -31,7 +31,7 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
   const headers: Record<string, string> = { 'content-type': 'application/json', ...(style === 'anthropic-messages' ? { 'anthropic-version': ANTHROPIC_VERSION, ...(o.key ? { 'x-api-key': o.key } : {}) } : o.key ? { authorization: `Bearer ${o.key}` } : {}) };
   const http = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<Http> => {
     try {
-      const r = await o.fetch(base + path, { method, headers, signal: AbortSignal.timeout(o.timeoutMs ?? 60_000), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+      const r = await o.fetch(base + path, { method, headers, ...(o.timeoutMs !== undefined ? { signal: AbortSignal.timeout(o.timeoutMs) } : {}), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
       return { status: r.status, json: await r.json().catch(() => undefined) };
     } catch (err) { return { down: String((err as Error)?.name ?? 'error') }; }
   };
@@ -56,18 +56,20 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
   checks.push({ name: 'models', status: 'pass' });
 
   const p = PATHS[style];
-  const mini = await http('POST', p.path, p.minimal(o.model)); { const b = bad('minimal-request', mini); if (b) return b; }
+  // The Messages API requires max_tokens and defines no default. Warden does not invent one: the profile's output limit is used, and without it the check refuses by name.
+  if (style === 'anthropic-messages' && o.outputLimit === undefined) return stop('minimal-request', 'fail', 'the Messages API requires max_tokens and no output limit is configured (set --output-limit or the profile window.output); Warden does not pick a number');
+  const mini = await http('POST', p.path, p.minimal(o.model, o.outputLimit)); { const b = bad('minimal-request', mini); if (b) return b; }
   const miniProblem = p.wellFormed((mini as { json: any }).json); if (miniProblem) return stop('minimal-request', 'fail', miniProblem);
   checks.push({ name: 'minimal-request', status: 'pass' });
 
-  const tool = await http('POST', p.path, p.tool(o.model)); { const b = bad('tool-call', tool); if (b) return b; }
+  const tool = await http('POST', p.path, p.tool(o.model, o.outputLimit)); { const b = bad('tool-call', tool); if (b) return b; }
   const toolProblem = p.toolCall((tool as { json: any }).json); if (toolProblem) return stop('tool-call', 'fail', toolProblem);
   checks.push({ name: 'tool-call', status: 'pass' });
 
   if (!o.structured) checks.push({ name: 'structured-output', status: 'skipped', detail: 'not required: the profile does not ask for json-schema' });
   else if (!p.structured) checks.push({ name: 'structured-output', status: 'skipped', detail: 'not probed for this style: tool use is the structured channel checked above' });
   else {
-    const so = await http('POST', p.path, p.structured.request(o.model)); { const b = bad('structured-output', so); if (b) return b; }
+    const so = await http('POST', p.path, p.structured.request(o.model, o.outputLimit)); { const b = bad('structured-output', so); if (b) return b; }
     const problem = p.structured.check((so as { json: any }).json); if (problem) return stop('structured-output', 'fail', problem);
     checks.push({ name: 'structured-output', status: 'pass' });
   }
@@ -75,38 +77,39 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
 }
 
 interface StyleProbe {
-  path: string; minimal(model: string): unknown; wellFormed(j: any): string | undefined; tool(model: string): unknown; toolCall(j: any): string | undefined;
-  structured?: { request(model: string): unknown; check(j: any): string | undefined };
+  path: string; minimal(model: string, cap?: number): unknown; wellFormed(j: any): string | undefined; tool(model: string, cap?: number): unknown; toolCall(j: any): string | undefined;
+  structured?: { request(model: string, cap?: number): unknown; check(j: any): string | undefined };
 }
+const capOf = (field: string, cap?: number): Record<string, number> => (cap === undefined ? {} : { [field]: cap });
 const argsOk = (a: unknown) => (isObj(a) ? a : parseObj(a));
 const PATHS: Record<ApiStyle, StyleProbe> = {
   'openai-chat-completions': {
     path: '/chat/completions',
-    minimal: (model) => ({ model, messages: [{ role: 'user', content: ASK }], max_tokens: 64, stream: false }),
+    minimal: (model, cap) => ({ model, messages: [{ role: 'user', content: ASK }], ...capOf('max_tokens', cap), stream: false }),
     wellFormed: (j) => (Array.isArray(j?.choices) && j.choices.length > 0 && j.choices[0]?.message?.role === 'assistant' ? undefined : 'the reply has no choices[0].message from the assistant'),
-    tool: (model) => ({ model, messages: [{ role: 'user', content: 'Call the tool with value "x".' }], max_tokens: 256, stream: false,
+    tool: (model, cap) => ({ model, messages: [{ role: 'user', content: 'Call the tool with value "x".' }], ...capOf('max_tokens', cap), stream: false,
       tools: [{ type: 'function', function: { name: PROBE, description: 'Probe tool.', parameters: probeSchema } }], tool_choice: { type: 'function', function: { name: PROBE } } }),
     toolCall: (j) => { const c = j?.choices?.[0]?.message?.tool_calls?.[0]; return c?.function?.name === PROBE && argsOk(c.function.arguments) ? undefined : `no tool call to ${PROBE} with JSON arguments in the reply`; },
     structured: {
-      request: (model) => ({ model, messages: [{ role: 'user', content: 'Answer with {"answer":"ok"}.' }], max_tokens: 256, stream: false, response_format: { type: 'json_schema', json_schema: { name: 'warden_probe_answer', strict: true, schema: answerSchema } } }),
+      request: (model, cap) => ({ model, messages: [{ role: 'user', content: 'Answer with {"answer":"ok"}.' }], ...capOf('max_tokens', cap), stream: false, response_format: { type: 'json_schema', json_schema: { name: 'warden_probe_answer', strict: true, schema: answerSchema } } }),
       check: (j) => { const o = parseObj(j?.choices?.[0]?.message?.content); return o && typeof o.answer === 'string' ? undefined : 'the reply content is not a JSON object with a string "answer"'; } },
   },
   'openai-responses': {
     path: '/responses',
-    minimal: (model) => ({ model, input: ASK, max_output_tokens: 64, store: false }),
+    minimal: (model, cap) => ({ model, input: ASK, ...capOf('max_output_tokens', cap), store: false }),
     wellFormed: (j) => (j?.object === 'response' && Array.isArray(j.output) && typeof j.status === 'string' ? undefined : 'the reply is not a response object with a status and an output array'),
-    tool: (model) => ({ model, input: 'Call the tool with value "x".', max_output_tokens: 256, store: false,
+    tool: (model, cap) => ({ model, input: 'Call the tool with value "x".', ...capOf('max_output_tokens', cap), store: false,
       tools: [{ type: 'function', name: PROBE, description: 'Probe tool.', parameters: probeSchema }], tool_choice: { type: 'function', name: PROBE } }),
     toolCall: (j) => { const it = (Array.isArray(j?.output) ? j.output : []).find((x: any) => x?.type === 'function_call'); return it?.name === PROBE && argsOk(it.arguments) ? undefined : `no function_call item for ${PROBE} with JSON arguments in the output`; },
     structured: {
-      request: (model) => ({ model, input: 'Answer with {"answer":"ok"}.', max_output_tokens: 256, store: false, text: { format: { type: 'json_schema', name: 'warden_probe_answer', strict: true, schema: answerSchema } } }),
+      request: (model, cap) => ({ model, input: 'Answer with {"answer":"ok"}.', ...capOf('max_output_tokens', cap), store: false, text: { format: { type: 'json_schema', name: 'warden_probe_answer', strict: true, schema: answerSchema } } }),
       check: (j) => { const m = (Array.isArray(j?.output) ? j.output : []).find((x: any) => x?.type === 'message'); const t = (Array.isArray(m?.content) ? m.content : []).find((x: any) => x?.type === 'output_text'); const o = parseObj(t?.text); return o && typeof o.answer === 'string' ? undefined : 'the output text is not a JSON object with a string "answer"'; } },
   },
   'anthropic-messages': {
     path: '/messages',
-    minimal: (model) => ({ model, max_tokens: 64, messages: [{ role: 'user', content: ASK }] }),
+    minimal: (model, cap) => ({ model, max_tokens: cap, messages: [{ role: 'user', content: ASK }] }),
     wellFormed: (j) => (j?.type === 'message' && j.role === 'assistant' && Array.isArray(j.content) ? undefined : 'the reply is not a message from the assistant with a content array'),
-    tool: (model) => ({ model, max_tokens: 256, messages: [{ role: 'user', content: 'Call the tool with value "x".' }],
+    tool: (model, cap) => ({ model, max_tokens: cap, messages: [{ role: 'user', content: 'Call the tool with value "x".' }],
       tools: [{ name: PROBE, description: 'Probe tool.', input_schema: probeSchema }], tool_choice: { type: 'tool', name: PROBE } }),
     toolCall: (j) => { const b = (Array.isArray(j?.content) ? j.content : []).find((x: any) => x?.type === 'tool_use'); return b?.name === PROBE && isObj(b.input) ? undefined : `no tool_use block for ${PROBE} with an object input in the content`; },
   },
