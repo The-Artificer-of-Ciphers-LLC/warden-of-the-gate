@@ -27,6 +27,7 @@ import { iso } from '../util.ts';
 import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, MAX_FROZEN_FILES, propertyTests } from '../verify/frozen.ts';
 import type { FrozenSet } from '../verify/frozen.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
+import type { BoundaryHit } from '../verify/boundary.ts';
 import { likelyClasses } from '../factory/design-card.ts';
 import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
 import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
@@ -69,7 +70,7 @@ type FixOutput = Partial<ImplOutput> & { summary: string; testDispute?: { path: 
 /** The door floor is deterministic: the model may say two-way, but touching schema, migration, auth, secrets or deletions makes it one-way. */
 export const ONE_WAY = /(^|\/)(migrations?|schema|auth|secrets?|credentials?)(\/|\.|$)|\.sql$|(^|\/)db\//i;
 /** ADR 0015: a change is a one-way door exactly when it touches a configured boundary class; the model's own claim is recorded in the PR text but never sets the door. */
-export const doorFor = (files: Change[], claimed: Door, classes?: Record<string, readonly string[]>): { door: Door; floor: boolean; classes: string[] } => { const cl = boundaryClassesOf(boundaryHits(files, classes)); return cl.length ? { door: 'one-way', floor: true, classes: cl } : { door: 'two-way', floor: false, classes: [] }; };
+export const doorFor = (files: Change[], claimed: Door, classes?: Record<string, readonly string[]>): { door: Door; floor: boolean; classes: string[]; hits: BoundaryHit[] } => { const hits = boundaryHits(files, classes); const cl = boundaryClassesOf(hits); return cl.length ? { door: 'one-way', floor: true, classes: cl, hits } : { door: 'two-way', floor: false, classes: [], hits: [] }; };
 
 const machinery = (c: Comment) => c.body.startsWith('<!--');
 export interface Abandoned { pr: number; author: string; patches: string; commits: PullCommit[] }
@@ -276,7 +277,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       .concat(c.holdouts?.enabled && kind === 'feature' ? [hold ? `hidden acceptance checks (pilot, not a gate): ${hold.length} run, ${hold.filter((r) => r.pass).length} passed${hold.some((r) => !r.pass) ? `; FAILED ${hold.filter((r) => !r.pass).map((r) => r.id).join(', ')}: the maintainer judges each as a real defect or a wrong check (/warden holdout <id> defect|wrong-check)` : ''}` : `hidden acceptance checks (pilot): not run: ${holdNote || 'no checks'}`] : [])
       .concat([`fix sessions used: ${turn} of ${maxTurns} allowed (verify-and-continue)`]);
     const body = renderPrBody({ scope: `${kind === 'bug' ? 'Fix' : 'Implement'} #${o.item}: ${it.title.slice(0, 120)}`, approach: fin.approach + (fin.interpretation ? `\n\nHow ambiguous requirements were read: ${fin.interpretation}` : ''), evidence,
-      attribution: { aiAssisted: true, model: c.model, harness: harnessLabel(c.harness, (pf as PreflightReport).harnessVersion), credited: ab && credited.length ? [...new Set(ab.commits.filter((x) => (fin.portedCommits ?? []).includes(x.sha)).map((x) => x.authorLogin).filter((x) => !/\[bot\]$/.test(x)))] : undefined }, danger: { door: door.door, blastRadius: fin.danger.blastRadius, why: door.floor ? `Boundary change (${door.classes.join(', ')}): this is a one-way door and comes to the maintainer as a decision. The model said ${fin.danger.door}: ${fin.danger.why}` : fin.danger.why }, closes: [o.item], frozenTests: frozen.files.map((f) => f.path), unreviewedTests: ch.filter((x) => isTestPath(x.path, globs) && !fp.has(x.path)).map((x) => x.path) });
+      attribution: { aiAssisted: true, model: c.model, harness: harnessLabel(c.harness, (pf as PreflightReport).harnessVersion), credited: ab && credited.length ? [...new Set(ab.commits.filter((x) => (fin.portedCommits ?? []).includes(x.sha)).map((x) => x.authorLogin).filter((x) => !/\[bot\]$/.test(x)))] : undefined }, danger: { door: door.door, blastRadius: fin.danger.blastRadius, why: door.floor ? `Boundary change (${door.classes.join(', ')}): this is a one-way door and comes to the maintainer as a decision. The model said ${fin.danger.door}: ${fin.danger.why}` : `The model session's reason (a claim): ${fin.danger.why}`, reach: { classes: door.classes, hits: door.hits } }, closes: [o.item], frozenTests: frozen.files.map((f) => f.path), unreviewedTests: ch.filter((x) => isTestPath(x.path, globs) && !fp.has(x.path)).map((x) => x.path) });
     const sha = commitAll(ws, `${kind === 'bug' ? 'Fix' : 'Implement'} #${o.item}: ${fin.summary}`, c.factoryAuthor, credited);
     const pr = await o.publisher.open({ branch, sha, title: `${kind === 'bug' ? 'Fix' : 'Implement'} #${o.item}: ${it.title.slice(0, 80)}`, body, workspace: ws, baseSha: c.baseSha }); if (pr.number === null) { note('prepared', pr.url); return out('prepared', `Prepared branch ${branch} (${door.door} door) locally at ${pr.url}. Nothing was published: opening a PR needs write credentials the current ceiling does not grant.`, { pr, evidence: ev }); }
     rec.pr = pr.number;
