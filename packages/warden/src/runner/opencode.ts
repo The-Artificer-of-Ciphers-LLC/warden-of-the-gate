@@ -166,6 +166,8 @@ export function contextWindowProblem(c: number, out?: number): string | undefine
 
 export class OpenCodeRunner implements AgentRunner {
   readonly name = 'opencode'; readonly pinnedVersion: string;
+  /** An effort override reaches the server only through a channel that can carry a word: `reasoning_effort`, or a template kwarg the profile names. `enable_thinking` can only switch thinking off and `none` carries nothing. */
+  get supportsEffortOverride(): boolean { const r = this.o.reasoning; return !!r && (r.sentVia === 'reasoning_effort' || (r.sentVia === 'chat-template-kwarg' && !!r.kwarg)); }
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
   private trace?: (event: OpenCodeTrace) => void;
@@ -194,10 +196,10 @@ export class OpenCodeRunner implements AgentRunner {
     return { response_format: { type: 'json_schema', json_schema: { name: `warden_${req.task}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema: req.resultSchema } } };
   }
 
-  private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Record<string, unknown> {
+  private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(this.o.reasoning), ...this.responseFormat(req) };
+    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(req?.effort !== undefined && this.o.reasoning ? { ...this.o.reasoning, effort: req.effort as NonNullable<EffectiveProfile['reasoning']>['effort'] } : this.o.reasoning), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
       providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
@@ -205,7 +207,7 @@ export class OpenCodeRunner implements AgentRunner {
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
   }
 
-  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Promise<Server> {
+  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Promise<Server> {
     const net0 = classifyBaseURL(this.o.baseURL); if (!net0.local || !net0.port) throw new Error(`provider endpoint is not loopback: ${net0.reason}`);
     const stateDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-')));
     for (const d of ['home', 'config/opencode', 'data', 'state', 'cache', 'tmp']) mkdirSync(path.join(stateDir, d), { recursive: true });
@@ -291,7 +293,7 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) ? req : undefined);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined ? req : undefined);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };

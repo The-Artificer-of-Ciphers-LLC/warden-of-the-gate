@@ -129,3 +129,18 @@ test('provenance records the configuration key and takes the profile from the pr
   assert.equal(old.configuration, null); assert.ok(pilotGateLines(old).some((l) => /configuration: not recorded/.test(l)), 'an older report says so; nothing is guessed');
   void t;
 });
+
+test('loop monitor: a per-session effort override reaches the request body for that session only, through the profile\'s channel; only a channel that can carry a word supports an override', () => {
+  const p = (r: object) => ({ ...base, profile: { reasoning: r } as any });
+  const withEffort = (o: ConstructorParameters<typeof OpenCodeRunner>[0], effort?: string) => body(o, { ...tools([]), ...(effort ? { effort } : {}) } as any);
+  assert.equal(withEffort(p({ effort: 'low', sentVia: 'reasoning_effort' }), 'medium').body.reasoning_effort, 'medium', 'the override replaces the profile word in this session');
+  assert.equal(withEffort(p({ effort: 'low', sentVia: 'reasoning_effort' })).body.reasoning_effort, 'low', 'no override: the profile word, unchanged');
+  assert.deepEqual(withEffort(p({ effort: 'low', sentVia: 'chat-template-kwarg', kwarg: 'effort_level' }), 'high').body.chat_template_kwargs, { effort_level: 'high' });
+  const supports = (r?: object) => new OpenCodeRunner(r ? p(r) : { ...base }).supportsEffortOverride;
+  assert.equal(supports({ effort: 'low', sentVia: 'reasoning_effort' }), true);
+  assert.equal(supports({ effort: 'low', sentVia: 'chat-template-kwarg', kwarg: 'effort_level' }), true);
+  assert.equal(supports({ effort: 'low', sentVia: 'chat-template-kwarg' }), false, 'a kwarg channel with no kwarg name sends nothing');
+  assert.equal(supports({ effort: 'off', sentVia: 'enable_thinking' }), false, 'enable_thinking can only switch thinking off');
+  assert.equal(supports({ effort: 'high', sentVia: 'none' }), false);
+  assert.equal(supports(), false, 'no profile: nothing to override');
+});
