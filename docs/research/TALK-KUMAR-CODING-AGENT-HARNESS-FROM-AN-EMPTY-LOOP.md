@@ -98,7 +98,7 @@ For `docs/research/SUMMARY.md` (a talk-note entry in the style of the Fraser one
 
 For `README.md`:
 
-> - [Kumar coding-agent-harness workshop](docs/research/TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md): IBM's Tejas Kumar building a harness from a bare loop; confirms Warden's runner, budget and fresh-session design, and flags that the talk's "29% to 85%" phases claim is a forecast and its fixed caps conflict with the owner's measured-limits rule. No decision changes.
+> - [Kumar coding-agent-harness workshop](TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md): IBM's Tejas Kumar building a harness from a bare loop; confirms Warden's runner, budget and fresh-session design, and flags that the talk's "29% to 85%" phases claim is a forecast and its fixed caps conflict with the owner's measured-limits rule. No decision changes.
 
 ## Validation 2026-12-04
 
