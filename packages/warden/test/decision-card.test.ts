@@ -4,6 +4,7 @@ import { criteriaOf, renderDecisionCard } from '../src/factory/decision-card.ts'
 import { newLedger } from '../src/state/model.ts';
 import type { PullInfo, IssueState } from '../src/github/store.ts';
 import { cliEnv } from './cli-env.ts';
+import { DEFAULT_BOUNDARY_CLASSES } from '../src/verify/boundary.ts';
 
 /** ADR 0015: the decision card shows the contract first, then the test-diff scan, then risk and evidence; the implementation is linked, inlined only for boundary files. */
 const pull = (files: PullInfo['files']): PullInfo => ({ number: 7, head: 'headaaaa0000', base: 'basebbbb0000', title: 'Fix sumTo', author: 'warden-factory', draft: false, state: 'open', merged: false, approvals: [], ci: 'passing', files });
@@ -42,4 +43,20 @@ test('untrusted text cannot break out of its fence, and a stale review is flagge
 test('decision-card is read-only and refuses what is not a pull request with Warden state', async () => {
   const e = await cliEnv(); const none = await e.json('decision-card'); assert.equal(none.code, 2);
   const n = Number((await e.sim('sim', 'issue', '--title', 'plain issue')).out.match(/created #(\d+)/)![1]); const r = await e.run('decision-card', '--item', String(n)); assert.equal(r.code, 4); assert.match(r.out + r.err, /^decision-card: /m, 'refused with a reason, nothing written');
+});
+
+test('W-30: a change in each default boundary class produces a one-way-door card naming that class', () => {
+  const dep = '@@ -1,1 +1,2 @@\n x\n+    "left-pad": "^1.3.0",';
+  const rep: Record<string, PullInfo['files'][number]> = {
+    'public-interface': { path: 'types/index.d.ts', status: 'modified', patch: '@@ -1 +1 @@\n+x' }, 'database-schema': { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+x' },
+    'auth-secrets': { path: 'src/auth/login.js', status: 'modified', patch: '@@ -1 +1 @@\n+x' }, dependency: { path: 'package.json', status: 'modified', patch: dep },
+    'verification-ci': { path: 'jest.config.js', status: 'modified', patch: '@@ -1 +1 @@\n+x' }, 'external-effect': { path: 'Dockerfile', status: 'modified', patch: '@@ -1 +1 @@\n+x' },
+    'file-removal': { path: 'src/old.js', status: 'removed', patch: '' },
+  };
+  const withGlobs = Object.entries(DEFAULT_BOUNDARY_CLASSES).filter(([, g]) => g.length).map(([k]) => k);
+  assert.deepEqual(Object.keys(rep).sort(), withGlobs.sort(), 'a new default class needs a case here');
+  for (const [cls, file] of Object.entries(rep)) {
+    const t = renderDecisionCard({ repo: 'acme/widgets', pr: pull([file]), ledger: ledger(), issue: issue('x') });
+    assert.match(t, new RegExp(`One-way door\\.[^\\n]*${cls}`), cls); assert.match(t, new RegExp(`\\(${cls}: `), `${cls}: the file that makes it a boundary change is shown`);
+  }
 });

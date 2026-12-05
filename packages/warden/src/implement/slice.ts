@@ -264,7 +264,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
           if (!hr.accepted) holdNote = `the holdout session did not complete (${hr.reason.slice(0, 80)})`;
           else { const hch = changes(hws, c.baseSha).filter((x) => x.status !== 'D'); if (!hch.length || nonTestChanges(hch, globs).length || hch.length > 6) holdNote = 'the holdout session wrote no usable checks (tests only, at most 6 files)'; else { saveHoldouts(hdir, hch.map((x) => ({ path: x.path, content: readFileSync(join(hws, x.path), 'utf8') }))); checks = loadHoldouts(hdir); } }
         }
-        if (checks.length) { hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
+        if (checks.length) { const t0 = now(); hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length, ms: Math.max(0, now() - t0) }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
       } catch (e) { holdNote = `the pilot could not run (${String((e as Error).message).slice(0, 80)})`; }
     }
     const door = doorFor(ch, fin.danger.door, c.boundaries);

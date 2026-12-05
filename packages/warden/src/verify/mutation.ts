@@ -16,7 +16,7 @@ export interface Survivor { id: string; path: string; line: number; mutator: str
 export type MutationResult =
   | { status: 'unsupported'; note: string }
   | { status: 'failed-to-run'; note: string }
-  | { status: 'ok'; total: number; killed: number; invalid: number; score: number | null; survivors: Survivor[]; cleared: Survivor[]; note: string };
+  | { status: 'ok'; total: number; killed: number; invalid: number; score: number | null; survivors: Survivor[]; cleared: Survivor[]; note: string; /** W-32: how long the tool ran and the limit that bounded it (absent for a report judged without a run). */ durationMs?: number; limitMs?: number };
 
 /** Changed (added) lines of the non-test files a change touches: the only code the mutation check judges. */
 export function changedLines(changes: readonly Change[], testGlobs?: readonly string[]): Map<string, number[]> {
@@ -60,5 +60,8 @@ export async function runMutation(o: { workspace: string; changes: readonly Chan
   if (res.timedOut || !existsSync(file)) return { status: 'failed-to-run', note: `the mutation tool ${res.timedOut ? 'timed out' : `wrote no report at ${o.cfg.reportPath}`} (exit ${res.code}): ${res.outputTail.trim().split('\n').slice(-2).join(' | ').slice(0, 200)}` };
   let report: unknown; try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { return { status: 'failed-to-run', note: 'the mutation report is not valid JSON' }; }
   const text = (p: string, line: number) => { try { return readFileSync(join(o.workspace, p), 'utf8').split('\n')[line - 1] ?? ''; } catch { return ''; } };
-  return evaluateReport(report, changed, text, o.cleared);
+  const r = evaluateReport(report, changed, text, o.cleared);
+  if (r.status !== 'ok') return r;
+  const sec = (ms: number) => `${Math.round(ms / 100) / 10}s`;
+  return { ...r, durationMs: res.durationMs, limitMs: o.cfg.timeoutMs, note: `${r.note}, run time ${sec(res.durationMs)} (limit ${sec(o.cfg.timeoutMs)})` };
 }

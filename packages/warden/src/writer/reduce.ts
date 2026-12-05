@@ -398,7 +398,8 @@ function reviewPost(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const gates = c.policy.merge?.gates; const sevs = fs.map((f) => String(f.severity));
   const gated = (s: string) => s === 'blocker' || (gates ? gates[s as 'major' | 'minor' | 'nit'] : true);   // same gates the merge decision uses
   const conclusion = !fs.length ? 'success' as const : sevs.some(gated) ? 'action_required' as const : 'neutral' as const;
-  const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
+  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; return u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number' ? `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it. ` : ''; };
+  const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${unconfirmed(f)}${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
   const inline = fs.filter((f) => f.inline === true).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
   const rest = fs.filter((f) => f.inline !== true).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
   const omitted = Number.isInteger(pl.omitted) && Number(pl.omitted) > 0 ? Number(pl.omitted) : 0;
