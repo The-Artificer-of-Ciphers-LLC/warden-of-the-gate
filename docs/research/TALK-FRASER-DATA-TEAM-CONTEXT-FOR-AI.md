@@ -8,7 +8,7 @@
 **Researched:** 2026-12-01.
 **Confidence:** HIGH for what the talk claims (full transcript read; captions are auto-generated, one copy only). MEDIUM for how the lessons carry to Warden: the talk is about analytics agents answering questions over a data warehouse, not about code review or issue triage, and its evidence is one five-hour demo plus other companies' blog posts. It reports no accuracy numbers of its own.
 
-> **Status: PROPOSED.** Nothing here changes code. One measurement variant is added to [ADR 0028](../adr/0028-output-rules-written-once-and-checked.md) (marked there); no PRD text changes.
+> **Status: PROPOSED.** Nothing here changes code. One measurement variant is added to [ADR 0028](../adr/0028-output-rules-written-once-and-checked.md) (marked there). Since the validation pass of 2026-12-04 the ADR 0028 variant is a four-arm ladder and PRD §11 carries a replay leakage rule (**[D]**), both proposed; see "Validation 2026-12-04" at the end of this note.
 
 ---
 
@@ -108,20 +108,20 @@ This costs a few hundred characters of prompt and one more replay run, and it is
 **Question (owner, 2026-12-01):** beyond [ADR 0013](../adr/0013-code-lookup.md) code lookup and the ADR 0028 proposal 3 orientation block, would a maintained store that Warden builds and keeps current (symbols, call edges, ownership, change history, decisions, issue-to-code links, past triage and review outcomes) help?
 **Researched:** 2026-12-01. **Confidence:** MEDIUM that the store is not worth building now; LOW on every estimate of how much it would help, because no experiment in this repository or in the sources read measures it for triage or review.
 
-> **Status: PROPOSED.** Nothing here changes code, ADRs or the PRD. Proposed text changes are listed at the end of this section and are not applied.
+> **Status: PROPOSED.** Nothing here changes code. The text changes listed at the end of this section were applied on 2026-12-04 as proposals awaiting owner review (reshaped; see "Validation 2026-12-04").
 
 ### Verdict
 
 | Task | Verdict | Why |
 |---|---|---|
 | Triage, "already fixed / already implemented / intended behaviour" | **Maybe, but not a database.** Measure the snapshot and orientation block first, then a small per-case history block computed from git | The 8 baseline misses of this kind came from a session with no repository at all. The cause is unmeasured fix, not a missing index |
-| Review, missed known defect (5 of 14 review misses, plus 1 more with false findings) | **Maybe, as extra items in the ADR 0013 pack, not a store** | ADR 0013's pack has never been run through a model. The baseline ran without it ([REPLAY-QUALIFICATION-2026-11-28](REPLAY-QUALIFICATION-2026-11-28.md) §1) |
+| Review, missed known defect (5 of 14 review misses, plus 1 more with false findings) | **Maybe, as extra items in the ADR 0013 pack, not a store** | The first baseline ran without the ADR 0013 pack ([REPLAY-QUALIFICATION-2026-11-28](REPLAY-QUALIFICATION-2026-11-28.md) §1). **Corrected 2026-12-04:** the pack was run through a model the next day and made the reviewer worse (2 of 14 known defects with it, 6 of 14 without; [REPLAY-AGREEMENT-CAUSES](REPLAY-AGREEMENT-CAUSES-2026-11-28.md#measured-the-context-pack-2026-11-28-evening), ADR 0013, ADR 0029), so the pack is no longer a baseline arm |
 | Review, false findings and over-flagging; triage, wrong label with the code in view; format rejections | **No** | These are calibration and schema faults. More facts do not obviously fix them, and extra context can add noise (AGENTS.md study below) |
 | Duplicate detection | **No** | Stays with Intake (PRD §5 Intake) |
 | Feeding Warden's own past triage and review outcomes back to the model | **No, for now** | A feedback and injection risk with no evidence it helps (below) |
 | A persistent graph or semantic index as a product of Warden | **No until an ablation says a specific fact class moves a specific miss class** | Staleness, security and local-footprint costs are certain; the benefit is not measured |
 
-The honest summary is that nobody has measured this question for Warden's two tasks. The replay set has never been run with the context Warden already built. A third layer cannot be judged before the first two have a number.
+The honest summary is that nobody has measured this question for Warden's two tasks. The one pack run on replay was negative, and the repository-enabled runs since 2026-11-30 are diagnostics on small selected sets, not a controlled comparison ([AGENT-HARNESS-EVALUATION](AGENT-HARNESS-EVALUATION.md)). A third layer cannot be judged before the first two have a number.
 
 ### What the talk and its sources actually say
 
@@ -167,8 +167,8 @@ Run on the **dev half** only, same model, harness version and settings, scored o
 
 | Arm | Triage | Review |
 |---|---|---|
-| A. Baseline | no repository (as now) | patch only |
-| B. Planned context | ADR 0028 proposal 3 snapshot and tools, and the orientation variant | ADR 0013 pack (`--lookup-clone`) |
+| A. Baseline | no repository (as on the first baseline; **since 2026-11-30 define A as the configuration on `main` at the time of the run**) | patch only (same caveat: Review now gets whole changed files and the head checkout) |
+| B. Planned context | ADR 0028 proposal 3 snapshot and tools, and the orientation variant | the ADR 0013 pack (`--context-pack`), **which measured worse than none on 2026-11-28 and is dropped from B in the ADR 0028 ladder** |
 | C. B plus history facts | B, plus per-case cited-path history and maintainer-confirmed prior outcomes, as of the base commit | B, plus last-touch commits and co-change files for changed hunks |
 | O. Oracle (diagnostic) | hand-written best possible context for the cases A got wrong | same |
 
@@ -177,7 +177,7 @@ Run on the **dev half** only, same model, harness version and settings, scored o
 3. **Run C only for the miss classes where B left a gap and O showed context can close it.** C is built from git and the ledger per case, with no persistent index, so the experiment costs a script, not an architecture.
 4. Record per ADR 0018: agreement counts with denominators, session time, tokens, and (new) what each context item cost against the 16,000-character budget.
 
-**Read as:** a fact class (symbols and callers, history, prior outcomes) is kept only if it moves a named miss class by more than noise, judged with the ADR 0022 rule: improved only when the 95% interval on the paired difference is above zero, degraded if it rules in a drop over 5 points.
+**Read as:** a fact class (symbols and callers, history, prior outcomes) is kept only if it moves a named miss class by more than noise, judged with ADR 0022's definitions: improved when the whole 95% interval of the paired difference is above zero, and degraded unless the interval rules out a drop of more than 5 points (this note first paraphrased the second half wrongly).
 
 **What would falsify "a database helps":**
 - O does not improve the miss class (context is not the limit).
@@ -192,7 +192,7 @@ If C wins, the next step is still not a database: it is making that per-case que
 ### Proposed changes (not applied)
 
 - **ADR 0028, Measurement:** extend the proposal 3 variant from two arms to the A, B, C, O ladder above, with the oracle arm and the date-cut rule for history. State that no persistent store is proposed.
-- **ADR 0013, Consequences:** a line that history and co-change items are candidates for the pack only after arm C shows a gain, and that any persisted context must be keyed to a commit sha and carry provenance.
+- **ADR 0013, Consequences** (applied to ADR 0029 instead, see below): a line that history and co-change items are candidates for the pack only after arm C shows a gain, and that any persisted context must be keyed to a commit sha and carry provenance.
 - **PRD §11:** add the leakage rule to the replay set description: any context built for a replay case is limited to what existed at the case's base commit.
 - **CODE-INTELLIGENCE-OPTIONS §5:** note that the 65-case lookup protocol measures lookup correctness, not triage or review outcomes, so it cannot by itself justify a graph for Warden's tasks.
 
@@ -201,3 +201,13 @@ If C wins, the next step is still not a database: it is making that per-case que
 - Agents Schema SPEC.md; the full texts of LocAgent, RepoGraph and AGENTS.md papers (abstract or search-summary level only); the CodeGraph benchmark method beyond the project page.
 - Memtrace, Sourcegraph and tree-sitter claims; any study of graph context for issue triage or review accuracy.
 - Whether the owner's local model can use more structured context at all: nothing here is measured on the pool's model, and the baseline's format rejections show it already struggles with structure.
+
+## Validation 2026-12-04
+
+Checked against the ADRs, the PRD and the replay notes on `main`; changes are proposals awaiting owner review.
+
+- **Applied, reshaped:** the A/B/C/O ladder is in [ADR 0028](../adr/0028-output-rules-written-once-and-checked.md) and says no persistent store is proposed. Reshaped because two premises had gone stale: the ADR 0013 pack was run on 2026-11-29 and was worse than none, and Triage has had a repository-enabled mode since 2026-11-30. Arm A is now "the configuration on `main` when the run starts", the pack is out of every arm, and arm B is Triage-only.
+- **Applied:** the history and co-change rule and the commit-sha-and-provenance rule for any persisted context went to [ADR 0029](../adr/0029-graph-lookup-for-triage-review-implement.md) (Consequences), not ADR 0013: ADR 0029 is the lookup ADR that owns the revision-binding rule, and ADR 0013 is the pack it must beat.
+- **Applied:** PRD §11 **[D]**: context built for a replay case is limited to what existed at the case's base commit.
+- **Applied:** the scope note in [CODE-INTELLIGENCE-OPTIONS](CODE-INTELLIGENCE-OPTIONS.md) §5 (the 65 cases measure lookup, not triage or review outcomes).
+- **Corrected in this note:** the claim that the pack "has never been run through a model", and the paraphrase of ADR 0022's degradation rule.

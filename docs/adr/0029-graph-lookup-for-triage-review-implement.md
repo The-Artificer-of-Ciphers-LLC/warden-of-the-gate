@@ -72,6 +72,8 @@ Not taken forward: SCIP (exact, but we would write the whole query layer, and it
 - The Markdown/YAML/JSON reference extractor is common work under every option. It can be built into the ADR 0013 pack first and measured there.
 - Repository-enabled Triage has been exercised in replay; graph lookup and its Triage comparison remain unimplemented.
 - Implement's proposed SDK check depends on gsd-atlas's SDK pack (option C) or an equivalent. The proposed graph lookup is not yet available to Implement.
+- History and co-change items (last commits and authors of the changed lines, files that changed together, earlier issues that cited the same paths) are candidates for the pack only after arm C of the [ADR 0028 ladder](0028-output-rules-written-once-and-checked.md) shows a gain on a named miss class. They are computed per case from git and the ledger, as of the case's base commit.
+- Any context Warden persists between sessions, if ever, is keyed to a commit sha and carries provenance per fact, as the revision-bound rule in the Decision already requires. A store that keeps text derived from issues, comments or diffs and serves it to later sessions would be a stored prompt-injection channel; it needs a trust label so an author-controlled string is never shown as a maintainer decision, and is not proposed here ([Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md), "Would a codebase database help?").
 - Nothing here sends code off the machine. Option A's telemetry must be off by configuration Warden sets, not by trust.
 
 ## Proposed amendment (2026-11-30): relationship provenance is context, not authority

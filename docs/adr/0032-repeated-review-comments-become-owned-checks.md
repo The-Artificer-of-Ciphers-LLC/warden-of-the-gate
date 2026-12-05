@@ -1,0 +1,69 @@
+# Repeated review comments become owned repository checks, promoted to deterministic only by agreement
+
+- **Status:** Proposed (2026-12-04); awaiting owner review. Merging this research does not ratify the proposals. Nothing here changes behavior until accepted.
+- **Date:** 2026-12-04
+- **Research:** [Jain, "Fighting Slop"](../research/TALK-JAIN-FIGHTING-SLOP.md) (Aviator, AI Engineer Code Summit 2026), with the speaker's article and the Aviator Verify documentation
+- **Builds on:** [ADR 0010](0010-yaml-business-rules.md) (declarative policy, one home per setting), [ADR 0016](0016-verification-loop-and-test-quality-evidence.md) (promotion of a pilot check by counted evidence), [ADR 0018](0018-measured-not-estimated.md), [ADR 0023](0023-promise-checks.md) (per-repository checks), [ADR 0028](0028-output-rules-written-once-and-checked.md) (each rule is checked or marked as judgment)
+
+## Context
+
+A repository's maintainers say the same things in review again and again: every outbound call needs a timeout, user-facing text goes through the message helper, values read from the URL are validated. Warden has two places this could land today and neither fits. Promise checks (ADR 0023) are numeric measures a maintainer declares by hand. ADR 0028 governs Warden's own output rules, not a repository's. A dismissed finding keeps a free-text reason and nothing else (`dismiss-finding`, `packages/warden/src/writer/protocol.ts:12`; `src/state/model.ts:92-93`), and Retro reads decisions, denials and escapes, not the repository's own comment history (`src/retro/gather.ts:10-20`).
+
+Ankit Jain (Aviator) describes the mechanism. His team mined a year of review comments into candidate rules, kept 64 as invariants, and recorded for each a scope, how it is verified, where it came from, and a named owner ("if you don't have an owner for a rule, this rule will become stale"). An agent then wrote deterministic scripts for the rules that allowed it and ran them in shadow beside the model before promoting them: 19 of 64 reached that point. The numbers are self-reported by a vendor team of nine and carry no baseline, so they are evidence that the mechanism is buildable, not that it pays. The talk does not say what agreement was required before promotion; one commenter on his article noted that agreement on historical pull requests flatters and the signal that matters is disagreement on new ones.
+
+This ADR keeps the part that is Warden's kind of rule (a named owner, a stated way to check, no model in the gate) and drops the parts that are not (a model choosing which rules apply, a model's confidence as a verdict, "stop reading the diff").
+
+## Decision (proposed)
+
+### 1. Retro lists candidate checks; it never activates one
+
+Retro may read the repository's recurring maintainer review comments over a window, and the dismissed-finding reasons in the ledger, and list candidate repository checks in its scan report. A candidate is a draft. It has:
+
+- the rule, in one sentence stating one requirement;
+- a **scope** that is a path glob or language only, never a model's judgment of relevance;
+- a **verifier**: a repository command or pattern check the executor can run (a trusted command from the base revision, as in ADR 0023), or the explicit mark `judgment` (ADR 0028);
+- **provenance**: links to the comments or ledger entries it came from;
+- an **owner**: a named maintainer. A candidate with no owner cannot be activated.
+
+Retro only proposes (PRD §5 Retro). A maintainer activates a candidate by changing `.github/warden.yml` or `.github/ORDERS.yaml`, which is a configuration change that gets the ordinary review and maintainer decision (as for a promise, ADR 0023). The home (warden.yml or ORDERS) is for the owner to choose, as in ADR 0023.
+
+### 2. A check with a verifier runs as evidence; a `judgment` check is a Review prompt, not a gate
+
+A check whose verifier is a command runs in the executor and its output is evidence, like a promise check. A `judgment` check is passed to Review as a rule to apply, which can raise a finding like any other, and no `judgment` check can by itself block a merge beyond the findings rules already in ADR 0008. An unsupported check is reported as unsupported, never as a pass (ADR 0016, 0017).
+
+### 3. A judgment check becomes a command only by replay agreement
+
+When a `judgment` check is rewritten as a command, both run side by side in shadow and nothing is gated. The command replaces the judgment only when, on the repository's merged and closed pull requests held out from the ones the command was written from (the dev and holdout split of PRD §11, ADR 0027):
+
+- the command and the judgment disagree on no case a maintainer judges the command got wrong, and
+- the same holds over a fixed window of new pull requests after activation, with the count of disagreements reported.
+
+The exact counts follow the shape of ADR 0016's pilot gate (confirmed catches, a minimum number of runs with no wrong result) and are for the owner to set; this ADR proposes the shape, not the numbers. Agreement measured only on the pull requests the rule was mined from proves nothing, for the reason ADR 0018 already gives.
+
+### What this does not change
+
+- No model decides which checks apply, whether a check held, or whether a merge is allowed (ADR 0008).
+- Warden does not read maintainers' comments as authority. A recurring comment becomes a candidate; only a maintainer's configuration change makes it a check.
+- Triage, Review and Implement are unchanged until a check is activated. A repository that declares none sees no difference.
+- Content from comments is untrusted text (ADR 0004). A candidate quotes comments by link and excerpt, and the command in a verifier is written by a maintainer, never copied from a comment.
+
+## Consequences
+
+- A repository's recurring review feedback gets a path to a check without the maintainer remembering to write it; the cost is one more Retro section and maintainer attention to approve or drop candidates.
+- An owner field on every check makes staleness visible: Retro can list checks whose owner has not touched them, or that no longer match any file, as proposed retirements.
+- Each activated command adds executor runs under the existing run budget (ADR 0023).
+- The evidence base is thin: one vendor's account. The first build should be Retro's candidate list alone (read-only, no activation), so the owner can judge from real candidates whether the yield justifies steps 2 and 3.
+- Dismissed-finding reasons are free text today. A closed set (Aviator's are false positive, does not apply, flaky, accepted risk, fix in follow-up) would make the counts in step 1 reliable; that is a separate small decision below.
+
+## Questions for the owner
+
+1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
+2. Home for activated checks: `.github/warden.yml` (with promises) or `.github/ORDERS.yaml` (with other gates)?
+3. Should `/warden dismiss` take a closed reason (for example false positive, does not apply, accepted risk, fix in follow-up) plus optional text, so Retro can count overrides by cause? The names are Aviator's and untested here.
+4. Promotion counts for step 3: reuse ADR 0016's shape (a minimum number of confirmed disagreements resolved and runs with no wrong result), and at what numbers?
+
+## Related
+
+- [ADR 0015](0015-contract-review-human-gate.md) and [ADR 0020](0020-review-attention-and-maintainer-understanding.md): the talk's "stop reading the diff" is not adopted; boundary and attention classes keep a human on the code that matters
+- [ADR 0021](0021-cross-family-review-panel.md): the talk's "Argue" step is covered by the opt-in review panel
+- [TALK-SLOP](../research/TALK-SLOP.md): the same conclusion (a repeated correction belongs in an executable check), reached from the author side

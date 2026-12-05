@@ -77,6 +77,17 @@ By replay, as ADR 0018 and PRD §11 require: a full run before and after on the 
 
 **Variant to measure for proposal 3 (added 2026-12-01 from [Fraser, "The New Job of the Data Team Is Providing Context to AI"](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md); a measurement, not a decision).** Run Triage replay with the read-only snapshot and its `read`, `glob` and `grep` tools, then with the same plus an orientation block that Warden builds without a model: the repository's top-level layout, README headings, and paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md` and the docs index where they exist. Fraser's analytics findings do not establish a code-triage gain. Compare both configurations on the same cases; orientation remains unimplemented.
 
+**Extended 2026-12-04 (proposed; a measurement, not a decision; from the "Would a codebase database help?" section of the [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md)).** The two-arm comparison becomes a short ladder, run on the dev half only, with the same model, harness version and settings, scored on the cases every arm scored. **No persistent store, index or database is proposed**; each arm below is built per case from the repository and the ledger and is thrown away.
+
+| Arm | What it is |
+| --- | --- |
+| A. Current | The configuration on `main` when the run starts, recorded by flag: Triage with the snapshot and its `read`, `glob` and `grep` tools where context is supplied, Review with the whole changed files and the head checkout. The ADR 0013 pack stays out of every arm because it measured worse than none (ADR 0029, Consequences) |
+| B. Orientation (Triage only) | A plus the orientation block above |
+| C. History facts | The better of A and B, plus per-case history that Warden computes: for Triage, earlier issues and pull requests that cite the same paths, with the **maintainer's** recorded outcome only (never Warden's own earlier labels); for Review, the last commits and authors that touched the changed lines and the files that changed with them |
+| O. Oracle (diagnostic) | Hand-written best-possible context for the cases A got wrong. Not a candidate, an upper bound |
+
+Order: A against B first; O on the cases A and B still get wrong; C only for a miss class where O shows context can close the gap. A fact class is kept only if it improves that miss class under ADR 0022's definition (the whole 95% interval of the paired difference above zero) and does not degrade the cases A already got right, with added prompt size, session time and tokens reported per ADR 0018. **Date cut:** any context built for a replay case is limited to what existed at that case's base commit; a history block that includes the fix gives the model the answer and voids the run. If O does not move a miss class, context is not the limit for it and no store can help; if C wins, the next step is still a named step in the context pack, not a database.
+
 ### What this does not change
 
 - No ontology language (RDF, OWL, SHACL) is added. JSON Schema and TypeScript checks already express allowed values, single-value and disjointness rules; a second rule language would be a second copy of every rule.
@@ -126,5 +137,5 @@ The 2026-11-30 tool-boundary amendment is a separate proposal awaiting owner rev
 
 - PRD §5 Triage, §5 Review, §11
 - ADR 0013 (code lookup), ADR 0018 (measured), ADR 0022 (qualification), ADR 0027 (replay cases are checked)
-- [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): context as a maintained map, and why Triage may need one
+- [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): context as a maintained map, why Triage may need one, and the measurement ladder above (its "Would a codebase database help?" section)
 - [Maddalone note](../research/TALK-MADDALONE-SOFTWARE-FACTORIES.md): the owner's position that duplicated logic means duplicated defect paths

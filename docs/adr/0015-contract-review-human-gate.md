@@ -40,9 +40,24 @@ A second model reading the diff is one useful layer, but not an independent one.
 - Model-family recording, and so the review statistics, depends on the endpoint registry (design ruled 2026-11-24) and verdict provenance (ruled 2026-11-27: every verdict records its tier, endpoint and exact model id), both in [MODEL-CONNECTIONS](../research/MODEL-CONNECTIONS.md) and neither built yet.
 - Boundary design cards are a new card kind and a new Warden job (the design survey), with its own budget.
 
+## Proposed amendment (2026-12-04): the author's blast radius is a claim, not evidence
+
+Research: [Friedman, "Should This Merge?"](../research/TALK-FRIEDMAN-SHOULD-THIS-MERGE.md). This amendment is proposed and awaits owner review; the accepted decisions above are unchanged.
+
+The door type is already set by code, never by the model (`doorFor` in `implement/slice.ts`, from the configured boundary classes). The blast-radius text next to it is not. The `Merge Danger` line of the factory PR body (`factory/pr-body.ts`) prints `blastRadius` exactly as the Implement session wrote it (`implement/slice.ts`, the `danger` object of the result schema), and Triage's proposal carries a model-written `blastRadius` the same way. A session describing the reach of its own change is the self-grading shape the talk warns about. It cannot loosen any gate today, but a maintainer reading the card can take the author's reassurance for a measurement.
+
+- A blast radius, and a reason for a door type, that a model session wrote is labelled on the card and in the PR body as that session's claim.
+- Beside it the card shows the reach Warden derives itself: the changed paths grouped by the configured boundary classes and the shared-component paths they touch, which `doorFor` already computes. When a graph lookup is adopted under [ADR 0029](0029-graph-lookup-for-triage-review-implement.md), the callers of the changed symbols join that block, labelled with the lookup's revision and tier (precise, inferred or text) as ADR 0013 and 0029 require.
+- Neither the claim nor the derived reach sets the door, a gate or an eligibility. A missing derived reach is shown as unavailable, never as "none".
+
+Not taken from the talk: a model-rated Low, Medium or High lane (ADR 0008 and this ADR rule it out); a second model's estimate from the fresh Review session (another unmeasured model claim, and the talk reports no accuracy for any such estimate); a reviewer suggestion of a narrower, more reversible change (a presentation idea with no evidence of need here).
+
+Acceptance evidence: a test that the rendered PR body and card mark the model-written text as a claim and carry the derived boundary reach; a test that a card with no derived reach says so.
+
 ## Related
 
 - [ADR 0008](0008-tiered-autonomy-and-merge-gates.md): merge gates, risk separate from severity
 - [ADR 0010](0010-yaml-business-rules.md): standing orders hold the boundary paths
 - [ADR 0014](0014-frozen-acceptance-tests.md): the frozen tests are the contract
 - [ADR 0016](0016-verification-loop-and-test-quality-evidence.md): test-quality evidence that lets the diff go unread
+- [ADR 0029](0029-graph-lookup-for-triage-review-implement.md): the lookup that could supply caller reach (proposed amendment, 2026-12-04)
