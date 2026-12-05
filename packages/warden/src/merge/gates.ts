@@ -4,6 +4,7 @@ import type { PolicySnapshot } from '../config/snapshot.ts';
 import { evaluate } from '../config/policy.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
+import { planningDocBlocks } from '../review/planning-docs.ts';
 import { changedCode, provenanceBlocks, testProvenance } from '../review/provenance.ts';
 
 /** P4 merge eligibility: a PURE decision from current facts. It never merges anything: it says merge / wait / escalate / block with reasons.
@@ -16,6 +17,8 @@ export interface MergeInput {
   ledger: Ledger; pull: PullInfo; review: { head: string; policyDigest?: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'> } | null; gates: GatesCfg; policy: PolicySnapshot; rules: BranchRules;
   automationLogins: string[]; hold: boolean; stopped: boolean; now: number; policyDigest: string;
   dependency?: { breakingMajor?: boolean; migration?: boolean; verifiedAdvisory?: boolean };
+  /** PRD section 5 Implement [S]: the issue asked for planning or design documents, so a factory PR adding them is in scope. Absent means it did not. */
+  planningDocsAsked?: boolean;
   /** `verification.testPaths`: which paths are tests (defaults when unset). */
   testGlobs?: readonly string[];
   /** ADR 0017: the changed source files a pre-existing test exercises, as the executor measured them. Absent means coverage is unknown, and unknown counts as not covered. */
@@ -55,6 +58,8 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   if (origin === 'automation' && kind === 'dependency' && dep && !dep.verifiedAdvisory && !dep.breakingMajor && !dep.migration) { /* ordinary verified-origin dependency update: standing orders decide */ }
   // ADR 0015: a boundary change floors at a maintainer decision even when every other gate passes. The classes come from approved config; the reason names classes only (no file text).
   const classes = boundaryClassesOf(boundaryHits(pull.files, i.policy.boundaries)); if (classes.length) esc.push(`boundary change (${classes.join(', ')}): a maintainer decision is required`);
+  // PRD section 5 Implement [S] (decided 2026-11-26): a factory PR adds no planning or design documents unless the issue asks; adding them is scope expansion and floors at a maintainer decision.
+  if (origin === 'factory' && !i.planningDocsAsked) esc.push(...planningDocBlocks(pull.files));
   // ADR 0017 (decided 2026-11-26): editing or deleting a pre-existing test, and a bug fix or refactor with no pre-existing test over the changed code, floor at a maintainer decision. Provenance is computed
   // from the diff (review/provenance.ts), never from the model. Features are exempt from the coverage rule: no older test can exist for new behavior.
   esc.push(...provenanceBlocks(testProvenance(pull.files, i.testGlobs)));

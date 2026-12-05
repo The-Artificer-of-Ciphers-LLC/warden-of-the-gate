@@ -38,7 +38,7 @@ export function buildReviewPrompt(pull: PullInfo, mode: 'full' | 'delta', since:
   const r = (id: string) => stated(REVIEW_RULES.find((x) => x.id === id)!);   // every rule sentence below is read from the table (ADR 0028)
   return [
     r('reviewer-role'), r('real-defects'), r('cite-path-and-line'),
-    `${r('method')} ${r('finding-order')}`,
+    `${r('method')} ${r('special-casing')} ${r('finding-order')}`,
     ...(at === 'head' ? ['The whole repository AT THE PULL REQUEST HEAD, with this change applied, is under ./repo (read-only). Use read (files and directories), glob (find files by name) and grep (search file text) there to look at whatever the change touches: callers, callees, tests, the definitions it relies on, configuration and docs, then answer. A defect the change causes in another file is reported on that file and line. GitHub\'s patches are also in ./patches.'] : []),
     ...(at === 'base' ? ['The repository as it was BEFORE this change is under ./repo (read-only). Use read (files and directories), glob (find files by name) and grep (search file text) there to look at the code around each change: callers, callees, tests, the definitions it relies on, then answer. The patches are also in ./patches. A file marked (added) in the packet is NEW in this change, so it is not in ./repo; never say an added file already exists, is duplicated, or conflicts with the base unless you have just listed its directory under ./repo and seen that exact path there.'] : []),
     `Rules: ${r('line-in-new-file')}. ${r('verdict-matches-findings')} ${r('unique-ids')}`,

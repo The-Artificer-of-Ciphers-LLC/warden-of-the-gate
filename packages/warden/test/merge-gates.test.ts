@@ -94,6 +94,15 @@ test('ADR 0015: a boundary change floors at a maintainer decision even when revi
   assert.equal(evaluateMerge(input({ pull: { files: [{ path: 'docs/old.md', status: 'removed' }] } })).action, 'escalate'); assert.equal(evaluateMerge(input({ pull: { files: [{ path: 'docs/old.md', status: 'removed' }] }, mutate: (i) => { i.policy = { ...i.policy, boundaries: {} }; } })).action, 'merge', 'an explicitly empty configured set means no boundary classes');
 });
 
+// PRD section 5 Implement [S] (decided 2026-11-26, W-38): factory PRs add no planning or design documents unless the issue asks for them; adding them is scope expansion, so it floors at a maintainer decision.
+test('a factory PR that adds a planning or design document escalates unless the issue asked for it; an approval clears it; contributor and automation PRs are not held to it', () => {
+  const doc = (path: string) => [{ path, status: 'added', patch: '@@ -0,0 +1 @@\n+text' }];
+  assert.equal(evaluateMerge(input({ pull: { author: 'warden-factory', files: doc('docs/usage.md') } })).action, 'merge', 'an ordinary new doc is fine');
+  const v = evaluateMerge(input({ pull: { author: 'warden-factory', files: doc('docs/plans/auth.md') } })); assert.equal(v.action, 'escalate'); assert.match((v as { reasons: string[] }).reasons.join(' '), /factory pull request adds planning or design documents.*docs\/plans\/auth\.md.*scope expansion/);
+  assert.equal(evaluateMerge(input({ pull: { author: 'warden-factory', files: doc('docs/plans/auth.md') }, mutate: (i) => { i.planningDocsAsked = true; } })).action, 'merge', 'the issue asked for it');
+  const ok = evaluateMerge(input({ pull: { author: 'warden-factory', files: doc('docs/plans/auth.md') }, mutate: (i) => { i.ledger.approvals['apr_1'] = approved(); } })); assert.equal(ok.action, 'merge'); assert.equal((ok as { via: string }).via, 'maintainer-approval');
+  assert.equal(evaluateMerge(input({ pull: { author: 'contrib1', files: doc('docs/plans/auth.md') } })).action, 'merge', 'a contributor owns their own scope');
+});
 // ADR 0017 (decided 2026-11-26, W-34): editing or deleting a pre-existing test, and a refactor or bug fix with no pre-existing test covering it, floor at a maintainer decision.
 const hunk = (...lines: string[]) => `@@ -1,3 +1,3 @@\n${lines.join('\n')}`;
 const EDIT_TEST = { path: 'test/a.test.ts', status: 'modified', patch: hunk(" test('edited', () => {", '-  assert.equal(c(), 3);', '+  assert.equal(c(), 4);', ' });') };
