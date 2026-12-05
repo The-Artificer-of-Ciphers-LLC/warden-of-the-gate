@@ -7,6 +7,7 @@ import type { Ctx, Result } from './common.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { classifyBaseURL, OpenCodeRunner } from '../runner/opencode.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
+import { emitDeprecations, modelUrlFlag, prepareModel } from './model-endpoint.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
 import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
@@ -16,6 +17,7 @@ import { DEFAULT_CONTEXT_CHARS } from '../review/context.ts';
 /** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N] [--orientation]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
 export async function replay(c: Ctx): Promise<Result> {
+  emitDeprecations(c);
   const backend = str(c.flags, 'inference-backend') ?? 'mlx-serve';
   if (backend !== 'mlx-serve' && backend !== 'broker') return { code: 2, data: {}, text: 'replay: --inference-backend must be mlx-serve or broker' };
   const brokerURL = str(c.flags, 'model-url');
@@ -62,7 +64,10 @@ export async function replay(c: Ctx): Promise<Result> {
   const contextChars = str(c.flags, 'context-chars') ? Number(str(c.flags, 'context-chars')) : undefined;
   if (contextChars !== undefined && !(Number.isInteger(contextChars) && contextChars >= 0)) return { code: 2, data: {}, text: 'replay: --context-chars must be a non-negative integer' };
   const selectedModel = backend === 'broker' ? modelID! : cfg.runtime.modelPool[0];
-  const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: selectedModel, baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...(backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags) : { ...modelLimits(c.flags), replayBroker: { endpoint: upstream! } }), maxPromptChars: promptChars(c.flags), ...(str(c.flags, 'compaction') === 'off' ? { autoCompact: false } : {}), ...(str(c.flags, 'window-guard') ? { windowGuard: Number(str(c.flags, 'window-guard')) } : {}), ...(str(c.flags, 'context-limit') ? { contextLimit: Number(str(c.flags, 'context-limit')) } : {}), ...(str(c.flags, 'output-limit') ? { outputLimit: Number(str(c.flags, 'output-limit')) } : {}) }) : new NotReadyRunner();
+  // The endpoint is chosen through the registry and checked once against its API style before any case runs (the broker path is a separate, experimental route and keeps its own checks).
+  let baseURL = modelUrlFlag(c.flags); let conf: Record<string, unknown> = {};
+  if (backend === 'mlx-serve' && str(c.flags, 'runner') === 'opencode') { const g = await prepareModel(c, cfg, 'replay'); if (!g.ok) return g.result; baseURL = g.baseURL; conf = { conformance: g.conformance }; }
+  const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: selectedModel, baseURL, ...(backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags) : { ...modelLimits(c.flags), replayBroker: { endpoint: upstream! } }), maxPromptChars: promptChars(c.flags), ...(str(c.flags, 'compaction') === 'off' ? { autoCompact: false } : {}), ...(str(c.flags, 'window-guard') ? { windowGuard: Number(str(c.flags, 'window-guard')) } : {}), ...(str(c.flags, 'context-limit') ? { contextLimit: Number(str(c.flags, 'context-limit')) } : {}), ...(str(c.flags, 'output-limit') ? { outputLimit: Number(str(c.flags, 'output-limit')) } : {}) }) : new NotReadyRunner();
   // `--context-repo PATH --bases FILE`: a LOCAL git checkout plus {caseId: baseSha}. Each PR case gets a read-only snapshot of that repo at the PR's base (git archive: no network).
   const ctxRepo = str(c.flags, 'context-repo'); const basesFile = str(c.flags, 'bases');
   if (ctxRepo && basesFile) { const bases = JSON.parse(readFileSync(basesFile, 'utf8')) as Record<string, string>; set = { ...set, cases: set.cases.map((x) => (x.kind === 'review' && bases[x.id] ? { ...x, base: bases[x.id] } : x)) }; }
@@ -78,8 +83,8 @@ export async function replay(c: Ctx): Promise<Result> {
     contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? DEFAULT_CONTEXT_CHARS : null,
     sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
     windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
-  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
-  return { code: 0, data: { ...rep, ...harness, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
+  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, ...conf, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
+  return { code: 0, data: { ...rep, ...harness, ...conf, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
 }
 
 function rejectedLines(rejected: CaseValidation[]): string {

@@ -50,10 +50,10 @@ common flags: --repo-dir DIR --trusted-ref REF --home DIR --backend github|sim:F
 explicit live sources: --operator-auth gh | --writer-auth actions | --submit-auth actions-secret | --control-auth actions-secret
 exit codes: 0 ok | 1 invalid/refused | 2 usage or unconfirmed | 3 unsupported task | 4 blocked | 5 writer halted`;
 
-export async function main(argv: string[], io: { env?: NodeJS.ProcessEnv; cwd?: string; out?: (s: string) => void; err?: (s: string) => void; now?: () => number } = {}): Promise<number> {
+export async function main(argv: string[], io: { env?: NodeJS.ProcessEnv; cwd?: string; out?: (s: string) => void; err?: (s: string) => void; now?: () => number; fetch?: typeof fetch } = {}): Promise<number> {
   const out = io.out ?? ((s: string) => process.stdout.write(s + '\n')); const err = io.err ?? ((s: string) => process.stderr.write(s + '\n'));
   const { cmd, flags } = parseArgs(argv);
-  const c: Ctx = { flags, env: io.env ?? process.env, cwd: io.cwd ?? process.cwd(), now: io.now ?? Date.now };
+  const c: Ctx = { flags, env: io.env ?? process.env, cwd: io.cwd ?? process.cwd(), now: io.now ?? Date.now, err, fetch: io.fetch };
   if (flags.version || cmd[0] === 'version') { out(CLI_VERSION); return 0; }
   if (!cmd.length || flags.help || cmd[0] === 'help') { out(HELP); return cmd.length ? 0 : 2; }
   let r: Result;

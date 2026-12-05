@@ -49,3 +49,31 @@ export function endpointKey(e: Pick<Endpoint, 'id' | 'keyEnv'>, env: Record<stri
   const v = env[e.keyEnv]; if (!v) throw new Error(`endpoint ${e.id}: environment variable ${e.keyEnv} is not set`);
   return v;
 }
+
+/** W-7 (#66) policy at use time: which registered endpoint a run may call, and why a run is refused. "Approved endpoints only" (MODEL-CONNECTIONS, owner 2026-11-24) replaces "local-only":
+ *  an unlisted id, an unlisted URL, a model the entry does not list, a remote or frontier entry without a standing grant that names this model and classification, and a missing key all refuse
+ *  here, before any model call. What each tier may be used FOR (which gate, which repository classification) is W-10 and is not decided here. */
+export type UseRefusal = 'endpoint-unregistered' | 'url-not-registered' | 'model-not-listed' | 'grant-missing' | 'grant-model' | 'grant-classification' | 'key-missing';
+export type UseDecision = { ok: true; endpoint: Endpoint; baseUrl: string; /** Set when a loopback `--model-url` re-pointed a local-tier entry (the flag is an override and is recorded as one). */ override?: 'model-url' } | { ok: false; code: UseRefusal; reason: string };
+
+const trimSlash = (u: string) => u.replace(/\/+$/, '');
+export function chooseEndpoint(cfg: Pick<WardenConfig, 'runtime'>, o: { endpointId?: string; modelUrl?: string; modelId: string; env: Record<string, string | undefined> }): UseDecision {
+  const no = (code: UseRefusal, reason: string): UseDecision => ({ ok: false, code, reason });
+  let e: Endpoint;
+  try { e = o.endpointId === undefined && o.modelUrl ? (cfg.runtime.endpoints.find((x) => trimSlash(x.baseUrl) === trimSlash(o.modelUrl!)) ?? resolveEndpoint(cfg)) : resolveEndpoint(cfg, o.endpointId); }
+  catch (err) { return no('endpoint-unregistered', (err as Error).message); }
+  let baseUrl = e.baseUrl; let override: 'model-url' | undefined;
+  if (o.modelUrl && trimSlash(o.modelUrl) !== trimSlash(e.baseUrl)) {
+    let host: string | undefined; try { host = new URL(o.modelUrl).hostname; } catch { /* not a URL */ }
+    if (e.tier === 'local' && host !== undefined && isLoopbackHost(host)) { baseUrl = o.modelUrl; override = 'model-url'; }
+    else return no('url-not-registered', `--model-url ${o.modelUrl} is not the base URL of a registered endpoint (only a loopback URL over a local-tier endpoint may re-point one)`);
+  }
+  if (!e.models.includes(o.modelId)) return no('model-not-listed', `endpoint ${e.id} does not list model ${o.modelId} (lists: ${e.models.join(', ') || 'none'})`);
+  if (e.tier !== 'local') {
+    if (!e.grant) return no('grant-missing', `endpoint ${e.id} is tier ${e.tier} and has no standing grant (model, classification, monthly cap, per-task cap)`);
+    if (e.grant.model !== o.modelId) return no('grant-model', `endpoint ${e.id}: the standing grant names model ${e.grant.model}, not ${o.modelId}`);
+    if (e.classification === undefined || e.grant.classification !== e.classification) return no('grant-classification', `endpoint ${e.id}: grant classification ${e.grant.classification} must equal the endpoint classification ${e.classification ?? 'unset'}`);
+  }
+  try { endpointKey(e, o.env); } catch (err) { return no('key-missing', (err as Error).message); }
+  return { ok: true, endpoint: e, baseUrl, ...(override ? { override } : {}) };
+}

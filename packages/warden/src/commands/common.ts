@@ -28,7 +28,7 @@ export function parseArgs(argv: string[]): Parsed {
   }
   return { cmd, flags };
 }
-export interface Ctx { flags: Flags; env: NodeJS.ProcessEnv; cwd: string; now: () => number }
+export interface Ctx { flags: Flags; env: NodeJS.ProcessEnv; cwd: string; now: () => number; /** Notices for the operator (stderr by default). */ err?: (s: string) => void; /** The HTTP client for the endpoint conformance preflight; tests inject one. */ fetch?: typeof fetch }
 export interface Result { code: number; data: Record<string, unknown>; text: string }
 export const str = (f: Flags, k: string): string | undefined => (typeof f[k] === 'string' ? (f[k] as string) : undefined);
 /** `--context-limit` and `--output-limit` for the model runner. A value that is not a number is passed on as NaN so the runner refuses it with a reason. */
