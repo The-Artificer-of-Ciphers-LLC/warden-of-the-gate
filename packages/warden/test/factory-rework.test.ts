@@ -70,24 +70,24 @@ const claimBody = (reach?: PrBody['danger']['reach']): PrBody => ({ scope: 's', 
 
 test('PR body labels the model-written blast radius as a claim and shows the derived boundary reach separately', () => {
   const text = renderPrBody(claimBody({ classes: ['database-schema'], hits: [{ class: 'database-schema', path: 'migrations/001.sql', why: 'touches database-schema' }] }));
-  assert.match(text, /Blast radius \(the model session's claim, not checked by Warden\): auth refresh path only/);
+  assert.match(text, /Blast radius \(the model session's claim, not checked by Warden\):\*\* auth refresh path only/);
   assert.doesNotMatch(text, /(^|\n)[^\n]*Blast radius: auth refresh/, 'the unlabelled form is gone');
-  assert.match(text, /Derived boundary reach \(computed by Warden from the changed paths\)[^\n]*\n- database-schema: `migrations\/001\.sql`/);
+  assert.match(text, /Derived boundary reach \(computed by Warden from the changed paths\):\*\*\n- database-schema: `migrations\/001\.sql`/);
   assert.ok(text.indexOf('Blast radius (the model') < text.indexOf('Derived boundary reach'), 'claim and derived reach are separate lines');
 });
 
 test('PR body with no derived reach says unavailable, never none; a derivation that found nothing says what it found', () => {
   const none = renderPrBody(claimBody());
-  assert.match(none, /Derived boundary reach \(computed by Warden from the changed paths\): unavailable/);
+  assert.match(none, /Derived boundary reach \(computed by Warden from the changed paths\):\*\* unavailable/);
   assert.doesNotMatch(none.split('Derived boundary reach')[1].split('\n')[0], /\bnone\b/i);
   const empty = renderPrBody(claimBody({ classes: [], hits: [] }));
-  assert.match(empty, /Derived boundary reach[^\n]*: no changed path falls in a configured boundary class/);
-  assert.doesNotMatch(empty, /Derived boundary reach[^\n]*unavailable/);
+  assert.match(empty, /Derived boundary reach[^\n]*:\*\* no changed path falls in a configured boundary class/);
+  assert.doesNotMatch(empty, /Derived boundary reach[^\n]*:\*\* unavailable/);
 });
 
 test('neither the claim nor the derived reach is a gate: validation ignores reach and the door line is unchanged', () => {
   assert.equal(validatePrBody(claimBody()), null); assert.equal(validatePrBody(claimBody({ classes: ['x'], hits: [] })), null);
-  for (const r of [undefined, { classes: ['database-schema'], hits: [] }] as const) assert.match(renderPrBody(claimBody(r)), /Merge Danger:\*\* two-way door\. /);
+  for (const r of [undefined, { classes: ['database-schema'], hits: [] }] as Array<PrBody['danger']['reach']>) assert.match(renderPrBody(claimBody(r)), /Merge Danger:\*\* two-way door\. /);
 });
 
 test('doorFor output carries the boundary hits (path, class, why) and the door is unchanged by adding them', async () => {
