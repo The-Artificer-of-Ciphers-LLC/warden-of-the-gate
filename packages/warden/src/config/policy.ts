@@ -57,7 +57,14 @@ export function validateEffective(w: WardenConfig, o: Orders | null, ceiling?: A
   const warn = (code: string, message: string) => f.push({ level: 'warning', code, message });
   if (w.gates.blocker !== true) err('gate.blocker', 'blocker findings must always block merge (mandatory)');
   if (w.runtime.remoteFallback) err('runtime.remote-fallback', 'remote fallback is not permitted (ADR 0007)');
-  if (w.runtime.provider !== 'local') err('runtime.provider', 'MVP inference is local-only');
+  if (w.runtime.provider !== undefined) warn('runtime.provider-deprecated', 'runtime.provider is deprecated (W-4) and is read for one release only: register the model server under runtime.endpoints');
+  // Tier policy (MODEL-CONNECTIONS ruling 2026-11-28): a remote or frontier endpoint needs a standing grant naming this endpoint's model and classification. A local endpoint (no per-token cost) needs none.
+  for (const e of w.runtime.endpoints) {
+    if (e.tier === 'local') continue;
+    if (!e.grant) { err('endpoint.grant-missing', `endpoint ${e.id} is tier ${e.tier} and has no standing grant (model, classification, monthly cap, per-task cap)`); continue; }
+    if (!e.models.includes(e.grant.model)) err('endpoint.grant-model', `endpoint ${e.id}: grant names model ${e.grant.model}, which is not in its models`);
+    if (e.classification === undefined || e.grant.classification !== e.classification) err('endpoint.grant-classification', `endpoint ${e.id}: grant classification ${e.grant.classification} must equal the endpoint classification ${e.classification ?? 'unset'}`);
+  }
   if (w.runtime.isolation === 'none') err('runtime.isolation', 'isolation "none" is unsafe: candidate-code execution needs a real OS/container boundary; the affected tasks will be blocked');
   // ADR 0033: the effort word is from a closed set (schema), so which words a model accepts is not hard-coded here; a named word that is never sent, or that its channel cannot carry, would be recorded as if it applied.
   for (const [id, p] of Object.entries(w.runtime.profiles)) {
