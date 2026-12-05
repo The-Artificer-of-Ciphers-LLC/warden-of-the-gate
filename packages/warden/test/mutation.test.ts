@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { changedLines, evaluateReport, mutantId, mutateArg } from '../src/verify/mutation.ts';
+import { changedLines, evaluateReport, mutantId, mutateArg, runMutation } from '../src/verify/mutation.ts';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { requireContainment } from '../src/runner/seatbelt.ts';
 import { parseMaintainerCommand } from '../src/approvals/approvals.ts';
 import { detectWeakening } from '../src/verify/executor.ts';
 import { rig, OPERATOR } from './helpers.ts';
@@ -49,4 +53,14 @@ test('clear-mutant: only a verified maintainer clears a mutant, once; the cleara
   await send('rando', '/warden clear-mutant aaaabbbbcccc equivalent', { mutant: 'aaaabbbbcccc', reason: 'equivalent' }); assert.equal((await ledger().catch(() => ({ mutantClearances: undefined }))).mutantClearances, undefined); assert.ok((await receipts()).some((x) => x!.result === 'rejected' && /unauthorized-identity/.test(x!.reason ?? '')));
   await send(OPERATOR, '/warden clear-mutant aaaabbbbcccc equivalent', { mutant: 'aaaabbbbcccc', reason: 'equivalent' }); assert.equal((await ledger()).mutantClearances?.aaaabbbbcccc?.by, OPERATOR);
   await send(OPERATOR, '/warden clear-mutant aaaabbbbcccc again', { mutant: 'aaaabbbbcccc', reason: 'again' }); assert.ok((await receipts()).some((x) => /already-cleared/.test(x!.reason ?? '')));
+});
+
+test('W-32: the run time is bounded by the configured limit and recorded with the result and its note', async (t) => {
+  try { await requireContainment(); } catch { t.skip('containment not available on this host'); return; }
+  const ws = mkdtempSync(join(tmpdir(), 'warden-mut-')); t.after(() => rmSync(ws, { recursive: true, force: true })); writeFileSync(join(ws, 'sum.js'), 'x\n');
+  const script = "const fs=require('fs');fs.mkdirSync('reports/mutation',{recursive:true});fs.writeFileSync('reports/mutation/mutation.json',JSON.stringify({files:{'sum.js':{mutants:[{id:'1',mutatorName:'A',replacement:'r',status:'Killed',location:{start:{line:1,column:1},end:{line:1,column:2}}}]}}}));";
+  const r = await runMutation({ workspace: ws, changes: [change('sum.js', patch('x'))], cfg: { command: process.execPath, args: ['-e', script, '{mutate}'], reportPath: 'reports/mutation/mutation.json', timeoutMs: 60_000 } });
+  assert.equal(r.status, 'ok'); if (r.status !== 'ok') return;
+  assert.equal(typeof r.durationMs, 'number'); assert.ok((r.durationMs ?? -1) >= 0); assert.equal(r.limitMs, 60_000);
+  assert.match(r.note, /run time \d+(\.\d+)?s \(limit 60s\)/);
 });
