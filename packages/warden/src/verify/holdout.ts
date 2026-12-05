@@ -42,8 +42,9 @@ export async function runHoldouts(o: { candidate: string; checks: readonly Holdo
     return out;
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
-export function appendTally(file: string, e: { item: number; at: string; total: number; failed: number }): void {
-  let runs: Array<typeof e> = []; try { runs = (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<typeof e> }).runs ?? []; } catch { /* first run */ }
+export type TallyEntry = { item: number; at: string; total: number; failed: number; /** W-33 cost: executor wall time of the run, absent on a run recorded before it was measured. */ ms?: number };
+export function appendTally(file: string, e: TallyEntry): void {
+  let runs: TallyEntry[] = []; try { runs = (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<typeof e> }).runs ?? []; } catch { /* first run */ }
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file, JSON.stringify({ runs: [...runs, e].slice(-500) }), { mode: 0o600 });
 }
-export const readTally = (file: string): Array<{ item: number; at: string; total: number; failed: number }> => { try { return (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<{ item: number; at: string; total: number; failed: number }> }).runs ?? []; } catch { return []; } };
+export const readTally = (file: string): TallyEntry[] => { try { return (JSON.parse(readFileSync(file, 'utf8')) as { runs: TallyEntry[] }).runs ?? []; } catch { return []; } };
