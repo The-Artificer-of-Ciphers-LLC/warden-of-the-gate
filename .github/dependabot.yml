@@ -1,0 +1,36 @@
+# Dependabot version updates. Pull requests are auto-merged by .github/workflows/dependabot-auto-merge.yml only after
+# every required check passes (repository ruleset: .github/rulesets/main-protection.json).
+# Not listed on purpose: package.json files under proof/*/fixtures (test fixtures, including a deliberately hostile one)
+# and proof/inbox (no dependencies).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels: [dependencies, github-actions]
+    groups:
+      actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /packages/warden
+    schedule:
+      interval: weekly
+    labels: [dependencies, javascript]
+    groups:
+      npm-dev:
+        dependency-type: development
+        update-types: [minor, patch]
+      npm-prod:
+        dependency-type: production
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /proof/p0-runtime
+    schedule:
+      interval: weekly
+    labels: [dependencies, javascript]
+    groups:
+      npm-proof:
+        patterns: ['*']
+        update-types: [minor, patch]

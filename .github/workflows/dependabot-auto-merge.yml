@@ -1,0 +1,29 @@
+# Enables auto-merge on Dependabot pull requests. This workflow NEVER merges: `gh pr merge --auto` only marks the PR to
+# merge once every required status check passes (repository ruleset), so a red or pending check blocks it.
+# Major-version updates are left for the owner. Security: `pull_request` (not `pull_request_target`), no checkout of PR code,
+# the author is checked on the PR object (not github.actor, which zizmor flags as spoofable), values go through env.
+name: dependabot-auto-merge
+
+on: pull_request
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'The-Artificer-of-Ciphers-LLC/warden-of-the-gate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Enable auto-merge (waits for required checks)
+        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --merge "$PR_URL"
