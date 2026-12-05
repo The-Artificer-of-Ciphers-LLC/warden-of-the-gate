@@ -39,8 +39,7 @@
         },
         "prefix": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 20
+          "minLength": 1
         },
         "states": {
           "type": "object",
@@ -73,8 +72,7 @@
           ]
         },
         "signature": {
-          "type": "string",
-          "maxLength": 200
+          "type": "string"
         }
       }
     },
@@ -86,8 +84,7 @@
         "maxPostedFindings": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50,
-          "description": "At most this many findings are shown per review, most severe first."
+          "description": "At most this many findings are shown per review, most severe first. Unset: no cap."
         },
         "uncertainFindings": {
           "enum": [
@@ -110,13 +107,11 @@
       "properties": {
         "maxClosuresPerRun": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 100
+          "minimum": 0
         },
         "maxClosuresPerDay": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 500
+          "minimum": 0
         }
       }
     },
@@ -199,8 +194,7 @@
           "properties": {
             "maxItems": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 500
+              "minimum": 1
             },
             "maxModelTurns": {
               "type": "integer",
@@ -219,13 +213,11 @@
             },
             "maxOperationRetries": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 10
+              "minimum": 1
             },
             "maxFactoryImplementationPrs": {
               "type": "integer",
-              "minimum": 0,
-              "maximum": 20
+              "minimum": 0
             },
             "perTask": {
               "type": "object",
@@ -276,8 +268,7 @@
               },
               "topK": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 1000
+                "minimum": 0
               },
               "minP": {
                 "type": "number",
@@ -291,8 +282,7 @@
               },
               "repetitionPenalty": {
                 "type": "number",
-                "exclusiveMinimum": 0,
-                "maximum": 2
+                "exclusiveMinimum": 0
               }
             }
           }
@@ -378,8 +368,7 @@
                 }
               },
               "notes": {
-                "type": "string",
-                "maxLength": 2000
+                "type": "string"
               }
             }
           }
@@ -420,13 +409,11 @@
         },
         "contributorFixRounds": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 10
+          "minimum": 1
         },
         "reworkCycles": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 10
+          "minimum": 1
         }
       }
     },
@@ -463,8 +450,7 @@
       "properties": {
         "actionExpiryHours": {
           "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 168
+          "exclusiveMinimum": 0
         },
         "requireIndependentApprover": {
           "type": "boolean"
@@ -499,13 +485,11 @@
       "properties": {
         "transcriptDays": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 3650
+          "minimum": 1
         },
         "securityAuditDays": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 36500
+          "minimum": 1
         }
       }
     },
@@ -545,13 +529,13 @@
         },
         "maxIntentBytes": {
           "type": "integer",
-          "minimum": 512,
-          "maximum": 16384
+          "minimum": 1,
+          "maximum": 65536,
+          "description": "Imposed by GitHub: an intent is posted as an issue comment, and GitHub rejects a comment body over 65,536 characters (HTTP 422, 'Body is too long (maximum is 65536 characters)'). Default and ceiling are that number."
         },
         "dedupeHorizon": {
           "type": "integer",
-          "minimum": 16,
-          "maximum": 1024
+          "minimum": 1
         },
         "maxIntentAgeHours": {
           "type": "number",
@@ -594,16 +578,14 @@
           "items": {
             "type": "string",
             "minLength": 1
-          },
-          "maxItems": 20
+          }
         },
         "factoryLogins": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          },
-          "maxItems": 20
+          }
         },
         "requiredApprovals": {
           "type": "integer",
@@ -618,7 +600,6 @@
       "properties": {
         "checks": {
           "type": "array",
-          "maxItems": 12,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -649,13 +630,11 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                },
-                "maxItems": 20
+                }
               },
               "timeoutMs": {
                 "type": "integer",
-                "minimum": 1000,
-                "maximum": 900000
+                "minimum": 1000
               }
             }
           }
@@ -668,43 +647,35 @@
       "properties": {
         "testPaths": {
           "type": "array",
-          "maxItems": 40,
           "items": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 120
+            "minLength": 1
           }
         },
         "loopTurns": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 6
+          "minimum": 1
         },
         "mutation": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "command": {
-              "type": "string",
-              "maxLength": 300
+              "type": "string"
             },
             "args": {
               "type": "array",
-              "maxItems": 20,
               "items": {
-                "type": "string",
-                "maxLength": 300
+                "type": "string"
               }
             },
             "reportPath": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "minLength": 1
             },
             "timeoutMs": {
               "type": "integer",
-              "minimum": 1000,
-              "maximum": 3600000
+              "minimum": 1000
             }
           }
         },
@@ -716,21 +687,17 @@
               "type": "boolean"
             },
             "command": {
-              "type": "string",
-              "maxLength": 300
+              "type": "string"
             },
             "args": {
               "type": "array",
-              "maxItems": 20,
               "items": {
-                "type": "string",
-                "maxLength": 300
+                "type": "string"
               }
             },
             "timeoutMs": {
               "type": "integer",
-              "minimum": 1000,
-              "maximum": 3600000
+              "minimum": 1000
             }
           }
         }
@@ -742,17 +709,14 @@
       "properties": {
         "classes": {
           "type": "object",
-          "maxProperties": 24,
           "propertyNames": {
             "pattern": "^[a-z][a-z0-9-]{0,40}$"
           },
           "additionalProperties": {
             "type": "array",
-            "maxItems": 60,
             "items": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 160
+              "minLength": 1
             }
           }
         }

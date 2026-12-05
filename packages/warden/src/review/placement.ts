@@ -62,7 +62,7 @@ export function placementFindings(files: readonly PullFile[], homeOf: (sourcePat
     for (const src of changed) {
       const home = homeOf(src); if (!home || !specs.some((s) => names(s, src))) continue;
       out.push({ id: `${SCAN_PREFIX}new-test-file-${out.length + 1}`, severity: 'minor', path: t.path, line: 1,
-        rationale: `Test placement (ADR 0017): this change adds a new test file for ${src}, which already has a test file (${home}). New behavior belongs as new cases in the existing file.`.slice(0, 280),
+        rationale: `Test placement (ADR 0017): this change adds a new test file for ${src}, which already has a test file (${home}). New behavior belongs as new cases in the existing file.`,
         correction: `Move these cases into the existing test file ${home}, reusing its fixtures, and leave its old cases untouched. Add a new test file only for a new function, module or class.` });
       break;
     }

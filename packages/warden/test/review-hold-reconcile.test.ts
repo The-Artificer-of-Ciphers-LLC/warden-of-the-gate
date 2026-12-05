@@ -69,7 +69,7 @@ test('issue delivery: a ready linked PR satisfies the delivery commitment before
 });
 
 test('fix-round exhaustion routes to the maintainer, never to closure; an approved extra round continues', async () => {
-  const r = rig(); const n = await readyPr(r, { attempts: { launchRetries: 0, reworkCycles: 0, contributorFixRounds: 3, review: 4 } });
+  const r = rig({ clocks: { contributorFixRounds: 3 } }); const n = await readyPr(r, { attempts: { launchRetries: 0, reworkCycles: 0, contributorFixRounds: 3, review: 4 } });
   await round(r, n, 'rev4'); await w(r).drain();
   const l = await ledgerOf(r, n);
   assert.equal(l.state, 'needs-decision'); assert.equal((await r.world.view('x').getIssue(n)).state, 'open');

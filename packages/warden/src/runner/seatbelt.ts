@@ -145,7 +145,7 @@ export function runContained(
   const profilePath = path.join(profileDir, 'profile.sb');
   writeFileSync(profilePath, backend.profile(spec), { mode: 0o600 });
   const started = Date.now();
-  const maxBytes = opts.maxBytes ?? 1_000_000;
+  const maxBytes = opts.maxBytes ?? Infinity;
   return new Promise((resolve) => {
     const child = spawn(backend.sandboxExec, ['-f', profilePath, cmd, ...args], {
       cwd: opts.cwd ?? realpath(spec.workspace),
@@ -228,7 +228,7 @@ export async function containmentSelfTest(backend: Backend = defaultBackend()): 
     const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, allowTcp: [{ port: allowed.port }] };
     const r = await runContained(spec, process.execPath, ['-e', PROBE, canaryRead, canaryWrite, path.join(ws, 'in.txt'), String(denied.port), String(allowed.port)], { timeoutMs: 20000, backend });
     let parsed: Record<string, string> = {};
-    try { parsed = JSON.parse(r.stdout.trim()); } catch { failures.push(`probe produced no result (code=${r.code} stderr=${r.stderr.slice(0, 200)})`); }
+    try { parsed = JSON.parse(r.stdout.trim()); } catch { failures.push(`probe produced no result (code=${r.code} stderr=${r.stderr})`); }
     Object.assign(observed, parsed);
     const want: Record<string, (v: string) => boolean> = {
       read_canary: (v) => v === 'EPERM' || v === 'EACCES',

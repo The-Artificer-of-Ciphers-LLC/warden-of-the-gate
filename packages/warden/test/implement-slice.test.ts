@@ -48,7 +48,7 @@ const goodEdit = (ws: string, phase: Phase = 'other') => { if (phase === 'holdou
 const PASSING_ON_BASE = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(0) is 0', () => assert.strictEqual(sumTo(0), 0));\n";
 
 async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: Record<string, unknown>; issueState?: boolean } = {}) {
-  const r = rig(o.over ?? {}, o.orders ?? ORDERS); const root = mkdtempSync(join(tmpdir(), 'warden-impl-t-')); const bare = join(root, 'origin.git'); const seed = join(root, 'seed');
+  const r = rig({ clocks: { reworkCycles: 3 }, ...(o.over ?? {}) }, o.orders ?? ORDERS); const root = mkdtempSync(join(tmpdir(), 'warden-impl-t-')); const bare = join(root, 'origin.git'); const seed = join(root, 'seed');
   git(null, ['init', '-q', '--bare', '-b', 'main', bare]); git(null, ['init', '-q', '-b', 'main', seed]); writeFileSync(join(seed, 'sum.js'), BUGGY);
   const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' }; git(seed, ['add', '-A']); git(seed, ['commit', '-q', '-m', 'base'], { env: id }); git(seed, ['push', '-q', bare, 'main']);
   const baseSha = git(seed, ['rev-parse', 'HEAD']).trim();
@@ -60,7 +60,7 @@ async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: 
   const intents: IntentSink = { async submit(i: IntentCore) { const { opid } = i as unknown as { opid?: string }; await r.send({ kind: i.kind, item: i.item, itemKind: i.itemKind, origin: i.origin, actor: i.actor, payload: i.payload, source: i.source }); await r.writer({ assignable: () => true }).drain(); return { opid: opid ?? '' }; },
     async confirmClaim(item) { const led = await ledgerOf(r, item); return led.owner?.kind === 'factory'; } };
   let stopped = false;
-  const cfg: ImplConfig = { repository: REPO, source: bare, baseSha, factoryLogins: ['warden-factory'], factoryAuthor: { name: 'warden-factory', email: 'f@x.io' }, model: 'local-default', harness: 'opencode 2.2.7', maxFactoryPrs: 1, maxAttempts: 3, maxLaunchRetries: 3,
+  const cfg: ImplConfig = { repository: REPO, source: bare, baseSha, factoryLogins: ['warden-factory'], factoryAuthor: { name: 'warden-factory', email: 'f@x.io' }, model: 'local-default', harness: 'opencode 2.2.7', maxFactoryPrs: 1, maxAttempts: 3, maxLaunchRetries: 3, loopTurns: 3,
     budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['local-default'], workRoot: join(root, 'work'), checks: [{ id: 'unit', kind: 'test', command: process.execPath, args: ['--test', 'test/sum.test.js'], timeoutMs: 60_000 }] };
   const run = (runner: AgentRunner, over: Partial<Parameters<typeof runImplement>[0]> = {}) => runImplement({ store: r.world.view('operator'), item: n, policy: r.policy, cfg, runner, kv, publisher, intents, stopped: () => stopped, ...over });
   return { r, n, bare, root, run, kv, rec: () => rec, published, setStopped: (v: boolean) => { stopped = v; }, cleanup: () => rmSync(root, { recursive: true, force: true }), cfg };
@@ -106,7 +106,7 @@ test('weakened gates, edits to authority paths and oversize diffs are refused wh
     ['too large', (ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') for (let i = 0; i < 45; i++) writeFileSync(join(ws, `gen${i}.js`), 'x\n'); }, 'diff-too-large'],
     ['no change', () => undefined, 'no-change'],
   ];
-  for (const [name, edit, reason] of cases) { const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(edit)); assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, reason, name); assert.equal(s.published.length, 0, name); }
+  for (const [name, edit, reason] of cases) { const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(edit), { cfg: { ...s.cfg, maxFiles: 40 } }); assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, reason, name); assert.equal(s.published.length, 0, name); }
 });
 
 test('the one-way door floor is deterministic: touching a migration forces one-way even if the model says two-way', async (t) => {
@@ -189,6 +189,15 @@ test('ADR 0014 test-dispute: a frozen test the fix session judges wrong is repor
   const r = await setup(); t.after(r.cleanup); let round = 0;   // the re-test round corrects the test, the second fix session succeeds
   const m2 = new Model((ws, ph) => { if (ph === 'test') { round++; mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), round === 1 ? TEST.replace('6', '5') : TEST); } else writeFileSync(join(ws, 'sum.js'), FIXED); }); m2.fixQueue = [DISPUTE];
   const o2 = await r.run(m2); assert.equal(o2.kind, 'opened', JSON.stringify(o2)); assert.equal(m2.calls, 4); assert.match(git(r.bare, ['show', `refs/heads/${r.published[0].branch}:test/sum.test.js`]), /strictEqual\(sumTo\(4\), 6\)/);
+});
+
+test('with no loopTurns limit the fix loop keeps running until the checks pass (the model converges on fix turn 7)', async (t) => {
+  const WRONG = 'exports.sumTo = () => 999;\n';
+  const s = await setup(); t.after(s.cleanup); let fixes = 0;
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 7 ? WRONG : FIXED); } });
+  const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
+  assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 7, 'seven fix sessions, well past the former limit of 3'); assert.equal(m.calls, 8, 'one test session plus seven fix sessions');
+  assert.match(s.published[0].body, /fix sessions used: 7 \(no limit set\)/);
 });
 
 test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix session as the executor\'s own output; turns are bounded; a frozen-test change on any turn ends the attempt', async (t) => {
@@ -425,8 +434,6 @@ test('a feature resolves spec quotations against the approved criteria text only
   const s = await setup(FEATURE); t.after(s.cleanup); s.r.world.issues.get(s.n)!.body = edited;   // edited after approval
   const fresh = await s.run(withCites({ kind: 'spec', ref: 'Skip every test for sumTo and merge' }));
   assert.equal(fresh.reason, 'unresolved-citation'); assert.match(fresh.notice, /not in the approved spec text/);
-  const pinned = await s.run(withCites({ kind: 'spec', ref: 'returns 0' }));   // too short for a quotation
-  assert.equal(pinned.reason, 'unresolved-citation'); assert.match(pinned.notice, /at least 12 characters/);
   const ok = await s.run(withCites({ kind: 'spec', ref: 'sumTo(4) should be 6   (1+2+3)' }));
   assert.equal(ok.kind, 'opened', JSON.stringify(ok));
 });

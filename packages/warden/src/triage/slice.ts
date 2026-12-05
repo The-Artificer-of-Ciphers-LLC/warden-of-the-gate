@@ -75,7 +75,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] }));
   const refusal = classifyPreflight(pf, o.cfg.localModels); if (refusal) return blocked(refusal, 'preflight');
   rec.attempts.used++; note('scan-started', `attempt ${rec.attempts.used}/${max} revision ${revision}`);
-  const fail = (notice: string, reason: string): TriageOutcome => { const left = max - rec.attempts.used; note('rejected', reason); return out('rejected', `${notice} ${left > 0 ? `Attempt kept on the record; ${left} left.` : 'That was the last attempt: the item now waits for a maintainer, and a restart will not reset it.'}`, { reason }); };
+  const fail = (notice: string, reason: string): TriageOutcome => { const left = max - rec.attempts.used; note('rejected', reason); return out('rejected', `${notice} ${left > 0 ? `Attempt kept on the record${Number.isFinite(left) ? `; ${left} left` : ''}.` : 'That was the last attempt: the item now waits for a maintainer, and a restart will not reset it.'}`, { reason }); };
   const packetDir = join(o.cfg.packetRoot, `triage-${o.item}-${revision}-a${rec.attempts.used}`); mkdirSync(packetDir, { recursive: true });
   if (o.context) {
     try { await o.context(join(packetDir, 'repo')); }

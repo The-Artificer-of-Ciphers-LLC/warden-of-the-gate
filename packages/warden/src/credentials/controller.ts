@@ -6,7 +6,7 @@ import { canonical, iso, redact } from '../util.ts';
 import { readJsonFile, StorageError } from '../storage/instance.ts';
 
 interface Persisted { failures: number; nextAttemptAt?: number; lastError?: string; state: CredentialState; revokedAt?: number; expiresAt?: number }
-export interface Backoff { baseMs: number; maxMs: number; maxConsecutive: number }
+export interface Backoff { baseMs: number; /** Optional ceiling on one delay; none by default. */ maxMs?: number }
 export interface AuditEntry { at: string; event: string; operation: string; repository: string; permissions: Permissions; outcome: string; detail?: string }
 
 const lvl = (p?: PermLevel) => (p === 'write' ? 2 : p === 'read' ? 1 : 0);
@@ -54,7 +54,7 @@ export class CredentialController implements CredentialProvider {
   private seen = new Map<string, CredentialRequest>();
   constructor(o: { issuer: Issuer; ceiling: AuthorityCeiling; stateDir: string; now?: () => number; renewBeforeMs?: number; backoff?: Backoff }) {
     this.issuer = o.issuer; this.ceiling = o.ceiling; this.dir = o.stateDir; this.now = o.now ?? Date.now;
-    this.renewBeforeMs = o.renewBeforeMs ?? 5 * 60_000; this.backoff = o.backoff ?? { baseMs: 5_000, maxMs: 15 * 60_000, maxConsecutive: 8 };
+    this.renewBeforeMs = o.renewBeforeMs ?? 5 * 60_000; this.backoff = o.backoff ?? { baseMs: 5_000 };
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
   private get statePath() { return join(this.dir, 'credentials-state.json'); }
@@ -120,11 +120,11 @@ export class CredentialController implements CredentialProvider {
       if (e.kind === 'revoked') { this.cache.delete(k); this.patch(k, { state: 'revoked', revokedAt: now, lastError: msg }); this.audit('revoked', req, 'sticky', msg); throw new CredentialUnavailable('revoked', 'credential trust was revoked'); }
       if (e.kind === 'denied') { this.patch(k, { state: 'denied', lastError: msg }); this.audit('denied', req, 'refused', msg); throw new CredentialUnavailable('denied', msg); }
       const failures = (st?.failures ?? 0) + 1;
-      const delay = Math.min(this.backoff.maxMs, this.backoff.baseMs * 2 ** Math.min(failures - 1, 20));
+      const delay = Math.min(this.backoff.maxMs ?? Infinity, this.backoff.baseMs * 2 ** (failures - 1));
       this.patch(k, { failures, nextAttemptAt: now + delay, lastError: msg, state: 'backoff' });
       this.audit('failed', req, 'unavailable', msg); this.audit('backoff', req, `retry in ${delay}ms`);
       if (cached && cached.expiresAt > now) return cached.token;
-      throw new CredentialUnavailable('backoff', `issuer unavailable (${msg}); retrying with bounded backoff`);
+      throw new CredentialUnavailable('backoff', `issuer unavailable (${msg}); retrying with backoff`);
     }
   }
   reportUnauthorized(req: CredentialRequest) {
@@ -152,7 +152,7 @@ export class CredentialController implements CredentialProvider {
       let state: CredentialState = p?.state ?? 'none';
       const exp = this.cache.get(k)?.expiresAt ?? p?.expiresAt;
       if (this.ceiling.automation === 'opt-out') state = 'opted-out'; else if (state === 'valid' && exp && exp <= now) state = 'none';
-      out.push({ operation, state, expiresAt: exp, consecutiveFailures: p?.failures ?? 0, nextAttemptAt: p?.nextAttemptAt, lastError: p?.lastError, revokedAt: p?.revokedAt, suspended: ['backoff', 'revoked', 'denied', 'opted-out'].includes(state) && !(state === 'backoff' && (p?.failures ?? 0) < this.backoff.maxConsecutive && !!exp && exp > now) });
+      out.push({ operation, state, expiresAt: exp, consecutiveFailures: p?.failures ?? 0, nextAttemptAt: p?.nextAttemptAt, lastError: p?.lastError, revokedAt: p?.revokedAt, suspended: ['backoff', 'revoked', 'denied', 'opted-out'].includes(state) && !(state === 'backoff' && !!exp && exp > now) });
     }
     return out;
   }

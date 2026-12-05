@@ -12,7 +12,7 @@ const REQ: CredentialRequest = { operation: 'write', repository: 'acme/widgets',
 const CEIL: AuthorityCeiling = { repositories: ['acme/widgets'], maxPermissions: { issues: 'write' }, automation: 'enabled' };
 function mk(script = [] as ConstructorParameters<typeof ScriptedIssuer>[0], ceiling = CEIL, dir = mkdtempSync(join(tmpdir(), 'cred-'))) {
   const t = { now: 1_000_000 }; const issuer = new ScriptedIssuer(script, () => t.now);
-  const make = () => new CredentialController({ issuer, ceiling, stateDir: dir, now: () => t.now, renewBeforeMs: 60_000, backoff: { baseMs: 1000, maxMs: 8000, maxConsecutive: 3 } });
+  const make = () => new CredentialController({ issuer, ceiling, stateDir: dir, now: () => t.now, renewBeforeMs: 60_000, backoff: { baseMs: 1000, maxMs: 8000 } });
   return { t, issuer, c: make(), make, dir };
 }
 const state = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof CredentialUnavailable ? e.state : 'other:' + e));

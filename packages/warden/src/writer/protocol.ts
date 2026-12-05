@@ -4,7 +4,9 @@ import type { Comment } from '../github/store.ts';
 import type { Ledger } from '../state/model.ts';
 import type { ItemKind } from '../state/model.ts';
 
-export const DEFAULT_MAX_INTENT_BYTES = 8 * 1024;
+/** Imposed by GitHub: an intent travels as an issue comment, and GitHub rejects a comment body over 65,536 characters (REST API: HTTP 422 "Body is too long (maximum is 65536 characters)"). Not a Warden choice. */
+export const GITHUB_COMMENT_MAX_CHARS = 65_536;
+export const DEFAULT_MAX_INTENT_BYTES = GITHUB_COMMENT_MAX_CHARS;
 export const INTENT_MARK = '<!-- warden-intent:v1 -->';
 export const RECEIPT_MARK = '<!-- warden-receipt:v1 -->';
 export const LEDGER_MARK = '<!-- warden-ledger:v1 -->';
@@ -27,8 +29,9 @@ export const makeIntent = (c: IntentCore): Intent => ({ ...c, opid: opidOf(c) })
 
 export function encodeIntent(i: Intent, maxBytes = DEFAULT_MAX_INTENT_BYTES): string {
   const json = canonical(i);
-  if (Buffer.byteLength(json) > maxBytes) throw new Error(`intent exceeds ${maxBytes} bytes (${Buffer.byteLength(json)}): rejected at submission, never truncated`);
-  return `${INTENT_MARK}\n\`\`\`json\n${json}\n\`\`\``;
+  const body = `${INTENT_MARK}\n\`\`\`json\n${json}\n\`\`\``;
+  if (Buffer.byteLength(body) > maxBytes) throw new Error(`intent exceeds ${maxBytes} bytes (${Buffer.byteLength(body)}): rejected at submission, never truncated`);
+  return body;
 }
 export type Parsed = { ok: true; intent: Intent } | { ok: false; reason: string };
 export function parseIntent(c: Comment, maxBytes = DEFAULT_MAX_INTENT_BYTES): Parsed {
@@ -59,7 +62,7 @@ export function macValid(l: Ledger, key: string): boolean {
 export function encodeLedger(l: Ledger, key?: string): string {
   const out: Ledger = { ...l, mac: undefined }; if (key) out.mac = macOf(l, key);
   const body = `${LEDGER_MARK}\n**Warden item ledger** (machine-owned; ${l.kind} state \`${l.state}\`, owner \`${l.owner ? l.owner.id : 'none'}\`, seq ${l.seq})\n\`\`\`json\n${canonical(out)}\n\`\`\``;
-  if (body.length > 60000) throw new Error('ledger exceeds comment capacity');
+  if (body.length > GITHUB_COMMENT_MAX_CHARS) throw new Error('ledger exceeds comment capacity');   // imposed by GitHub (HTTP 422, maximum is 65536 characters)
   return body;
 }
 export function parseLedger(body: string): Ledger | null {

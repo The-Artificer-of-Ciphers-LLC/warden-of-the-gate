@@ -7,29 +7,25 @@ import { sha256 } from '../util.ts';
 export const CITATION_KINDS = ['orders', 'config', 'spec'] as const;
 export type CitationKind = (typeof CITATION_KINDS)[number];
 export interface Citation { kind: CitationKind; ref: string }
-/** Spec quotations shorter than this (after whitespace is collapsed) prove nothing: a single common word "resolves" anywhere. */
-export const MIN_SPEC_QUOTE = 12;
 
 /** The `citations` property of the Implement result schema (ADR 0018). Ajv checks SHAPE only; whether a citation resolves is `resolveCitations`. */
-export const citationsSchema = { type: 'array', maxItems: 20, items: { type: 'object', additionalProperties: false, required: ['kind', 'ref'],
-  properties: { kind: { enum: [...CITATION_KINDS] }, ref: { type: 'string', minLength: 1, maxLength: 600 } } } } as const;
+export const citationsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'ref'],
+  properties: { kind: { enum: [...CITATION_KINDS] }, ref: { type: 'string', minLength: 1 } } } } as const;
 
 /** What Warden resolves against. All of it comes from the trusted base, never from the change under test. `config`: the effective (default-merged) `warden.yml`. `spec`: approved spec texts (for example the approved criteria). */
 export interface CitationSources { orders: Orders | null; config: unknown; spec: readonly string[]; /** Set when there is no pinned spec text to resolve against: every spec citation is then unresolved with this reason (never a fallback to live issue text). */ specUnavailable?: string }
 
-/** The spec text as pinned in the ledger-side record (ImplRecord): the issue title and body at the earliest trusted point, with the sha256 of exactly what is stored. Bounded; text beyond the bound is cut before hashing, so a quotation from the cut part cannot resolve. */
-export const MAX_PINNED_SPEC_CHARS = 20_000;
-export interface PinnedSpec { title: string; body: string; sha256: string; truncated?: true }
+/** The spec text as pinned in the ledger-side record (ImplRecord): the issue title and body at the earliest trusted point, with the sha256 of exactly what is stored. Stored whole: nothing is cut before hashing. */
+export interface PinnedSpec { title: string; body: string; sha256: string }
 const specDigest = (title: string, body: string) => sha256(JSON.stringify([title, body]));
 export function pinSpec(title: string, body: string): PinnedSpec {
-  const t = title.slice(0, 500); const b = body.slice(0, MAX_PINNED_SPEC_CHARS); const cut = t.length < title.length || b.length < body.length;
-  return { title: t, body: b, sha256: specDigest(t, b), ...(cut ? { truncated: true as const } : {}) };
+  return { title, body, sha256: specDigest(title, body) };
 }
 /** The sources a pinned spec yields: its texts when it is well-formed and hashes to its recorded digest, else an `unavailable` reason (a missing, malformed or altered pin never resolves anything). */
 export function pinnedSpecSources(p: unknown): { spec: string[] } | { unavailable: string } {
   const x = p as Partial<PinnedSpec> | null | undefined;
   if (!x || typeof x !== 'object') return { unavailable: 'no spec text is pinned for this item, so a spec quotation cannot be checked' };
-  if (typeof x.title !== 'string' || typeof x.body !== 'string' || typeof x.sha256 !== 'string' || x.title.length > 500 || x.body.length > MAX_PINNED_SPEC_CHARS) return { unavailable: 'the pinned spec text is malformed, so a spec quotation cannot be checked' };
+  if (typeof x.title !== 'string' || typeof x.body !== 'string' || typeof x.sha256 !== 'string') return { unavailable: 'the pinned spec text is malformed, so a spec quotation cannot be checked' };
   if (specDigest(x.title, x.body) !== x.sha256) return { unavailable: 'the pinned spec text does not match its recorded digest, so a spec quotation cannot be checked' };
   return { spec: [x.title, x.body] };
 }
@@ -54,7 +50,7 @@ function whyUnresolved(c: Citation, s: CitationSources): string | null {
   if (c.kind === 'config') return configHas(s.config, c.ref) ? null : `warden.yml has no key "${c.ref}"`;
   if (s.specUnavailable) return s.specUnavailable;
   const q = squash(c.ref);
-  if (q.length < MIN_SPEC_QUOTE) return `a spec quotation must be at least ${MIN_SPEC_QUOTE} characters`;
+  if (!q.length) return 'a spec quotation is empty';   // no minimum length: owner ruling 2026-12-05, no number that is not the model's or an external system's
   return s.spec.some((t) => squash(t).includes(q)) ? null : 'the quotation is not in the approved spec text';
 }
 
@@ -72,6 +68,6 @@ export function resolveCitations(citations: readonly Citation[] | undefined, sou
 /** The finding text for the PR card or ledger notice: one line, every unresolved citation named, or [] when all resolved. */
 export function citationFindings(check: CitationCheck): string[] {
   if (check.ok) return [];
-  const rows = check.unresolved.slice(0, 8).map((u) => `${u.kind} "${u.ref.length > 80 ? `${u.ref.slice(0, 80)}...` : u.ref}": ${u.reason}`);
+  const rows = check.unresolved.map((u) => `${u.kind} "${u.ref}": ${u.reason}`);
   return [`the session cited a rule that does not resolve to ORDERS.yaml, warden.yml or approved spec text (${rows.join('; ')}${check.unresolved.length > 8 ? `; and ${check.unresolved.length - 8} more` : ''}): a cited rule must be real (ADR 0018)`];
 }

@@ -28,7 +28,7 @@ export const workingTree = (root: string): ConfigSource => ({
 const sourceOf = (root: string | ConfigSource): ConfigSource => (typeof root === 'string' ? workingTree(root) : root);
 
 function readYaml(src: ConfigSource, rel: string): { present: boolean; raw?: unknown; error?: string } {
-  try { const text = src.read(rel); if (text === null) return { present: false }; return { present: true, raw: parse(text, { uniqueKeys: true, maxAliasCount: 20 }) }; }
+  try { const text = src.read(rel); if (text === null) return { present: false }; return { present: true, raw: parse(text, { uniqueKeys: true, maxAliasCount: -1 }) }; }
   catch (e) { return { present: true, error: `YAML parse error: ${String((e as Error).message).split('\n')[0]}` }; }
 }
 function versionError(raw: unknown, want: number, file: string): string | null {

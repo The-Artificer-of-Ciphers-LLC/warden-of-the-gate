@@ -21,7 +21,7 @@ import { renderProvenance, testProvenance } from './provenance.ts';
 import type { TestEntry } from './provenance.ts';
 import type { MutationResult } from '../verify/mutation.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
-import { DEFAULT_CONTEXT_CHARS, renderContext, summarize, unavailable } from './context.ts';
+import { renderContext, summarize, unavailable } from './context.ts';
 import { trustedInputsTouched } from '../config/trusted.ts';
 import type { ContextPack, ContextSummary } from './context.ts';
 
@@ -174,13 +174,13 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
     if (still > 0) return blocked(`With every changed file as its patch, this review's prompt is ${still} characters over the configured prompt limit. It is not reviewed partially: ask the contributor to split it into smaller pull requests.`, 'diff-too-large');
   }
   const fileCounts = { whole: views.filter((v) => v.view === 'whole').length, patch: views.filter((v) => v.view === 'patch').length };
-  note('files', `${fileCounts.whole} whole, ${fileCounts.patch} patch only${views.filter((v) => v.why).map((v) => `; ${v.path}: ${v.why}`).join('').slice(0, 300)}`);
+  note('files', `${fileCounts.whole} whole, ${fileCounts.patch} patch only${views.filter((v) => v.why).map((v) => `; ${v.path}: ${v.why}`).join('')}`);
   let pack: ContextPack | null = null;
   if (o.cfg.context) {
     const left = maxPrompt === undefined ? Infinity : maxPrompt - contract - promptFor(views).length;
-    const packBudget = Math.max(0, Math.min(o.cfg.maxContextChars ?? DEFAULT_CONTEXT_CHARS, left));
+    const packBudget = Math.max(0, Math.min(o.cfg.maxContextChars ?? Infinity, left));
     try { pack = packBudget > 0 ? await o.cfg.context(pull, packBudget) : unavailable('no room left in the prompt budget beside this patch'); }
-    catch (e) { pack = unavailable(String((e as Error).message).slice(0, 200)); }
+    catch (e) { pack = unavailable(String((e as Error).message)); }
     note('context', `${pack.status} items ${pack.items} chars ${pack.chars} cut ${pack.cut}${pack.reason ? ` (${pack.reason})` : ''}`);
   }
   const ctx = pack ? summarize(pack) : undefined;
@@ -189,7 +189,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   rec.attempts.used++; note('scan-started', `${mode} attempt ${rec.attempts.used}/${max} head ${pull.head}`);
   const fail = (notice: string, reason: string): ReviewOutcome => {
     const left = max - rec.attempts.used; note('rejected', reason);
-    return out('rejected', `${notice} ${left > 0 ? `Attempt kept on the record; ${left} left.` : 'That was the last attempt: the item now waits for a maintainer, and a restart will not reset it.'}`, { reason, mode, context: ctx, files: fileCounts });
+    return out('rejected', `${notice} ${left > 0 ? `Attempt kept on the record${Number.isFinite(left) ? `; ${left} left` : ''}.` : 'That was the last attempt: the item now waits for a maintainer, and a restart will not reset it.'}`, { reason, mode, context: ctx, files: fileCounts });
   };
 
   // Snapshot bound to ONE head; contributor content is data, never instructions.
@@ -201,7 +201,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   if (pack) writeFileSync(join(packetDir, 'context.json'), JSON.stringify(pack, null, 2));
   let repoContext = false;
   if (o.context) { try { await o.context(join(packetDir, 'repo'), pull); repoContext = true; } catch (e) {
-    const why = String((e as Error).message); note('context-unavailable', why.slice(0, 200));
+    const why = String((e as Error).message); note('context-unavailable', why);
     if (o.requireContext || o.cfg.fileInput === 'reference') return fail(`Repository context could not be prepared: ${why}.`, 'context-unavailable');
   } }
   writeFileSync(join(packetDir, 'prompt.txt'), buildReviewPrompt(pull, mode, m?.head ?? null, priorModel, repoContext ? repoAt : false, pack ? renderContext(pack) : undefined, fullBecause, views, o.cfg.diagnosticEvidence));
@@ -223,7 +223,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const broken = reviewChecks(output, rctx);   // the rule table's checks (ADR 0028)
   if (broken) return fail(broken.notice, broken.reason);
   const { kept, dropped } = reviewDrops({ ...output, findings: output.findings.map((f) => ({ ...f, path: citedPath(f.path, rctx) })) }, rctx);
-  if (dropped.length) note('findings-dropped', dropped.map((d) => `${d.id}: ${d.why}`).join('; ').slice(0, 400));
+  if (dropped.length) note('findings-dropped', dropped.map((d) => `${d.id}: ${d.why}`).join('; '));
   let after: PullInfo;
   try { after = await store.getPull(o.item); } catch { return fail('The pull request could not be re-read to confirm the head. Rejected.', 'head-unconfirmed'); }
   if (after.head !== pull.head) return fail(`The contributor pushed ${after.head.slice(0, 8)} while the review ran on ${pull.head.slice(0, 8)}. A review is bound to the code it saw, so it is rejected as stale.`, 'head-moved');
@@ -236,10 +236,10 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   // ADR 0016 mutation evidence on a contributor PR (opt-in): a surviving mutant on a changed line is a major finding with its location; unsupported or failed runs are said on the card, never passed silently.
   let mutNote = ''; const mut: Finding[] = [];
   if (o.cfg.mutationCheck) {
-    const r = await o.cfg.mutationCheck(pull).catch((e): MutationResult => ({ status: 'failed-to-run', note: String((e as Error).message).slice(0, 160) }));
-    if (r.status === 'ok') { mutNote = r.note + (r.cleared.length ? `, ${r.cleared.length} cleared by a maintainer` : ''); for (const s of r.survivors) mut.push({ id: `${MUTATION_PREFIX}${s.id}`, severity: 'major', path: s.path, line: s.line, rationale: `Mutation testing: a mutant (${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''}, ${s.status}) survives on this changed line, so the tests do not catch it. Mutant ${s.id}.`.slice(0, 280), correction: 'Add or strengthen a test that fails for this change; a maintainer clears an equivalent mutant with /warden clear-mutant <id> <reason>.' }); }
+    const r = await o.cfg.mutationCheck(pull).catch((e): MutationResult => ({ status: 'failed-to-run', note: String((e as Error).message) }));
+    if (r.status === 'ok') { mutNote = r.note + (r.cleared.length ? `, ${r.cleared.length} cleared by a maintainer` : ''); for (const s of r.survivors) mut.push({ id: `${MUTATION_PREFIX}${s.id}`, severity: 'major', path: s.path, line: s.line, rationale: `Mutation testing: a mutant (${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''}, ${s.status}) survives on this changed line, so the tests do not catch it. Mutant ${s.id}.`, correction: 'Add or strengthen a test that fails for this change; a maintainer clears an equivalent mutant with /warden clear-mutant <id> <reason>.' }); }
     else mutNote = r.note;
-    note('mutation', mutNote.slice(0, 200));
+    note('mutation', mutNote);
   }
   const verdict: ReviewOutput['verdict'] = scan.length || mut.length || kept.length ? 'changes needed' : 'no findings';
   const findings = annotate([...kept, ...scan, ...mut], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list

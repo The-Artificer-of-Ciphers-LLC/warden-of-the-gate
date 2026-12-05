@@ -4,7 +4,7 @@ import { evaluate } from '../config/policy.ts';
 import type { ActionQuery } from '../config/policy.ts';
 import type { Intent } from '../writer/protocol.ts';
 import { digest, iso } from '../util.ts';
-import { MAX_CRITERIA_CHARS, criteriaDigestOf } from './criteria.ts';
+import { criteriaDigestOf } from './criteria.ts';
 
 /** Decision produced by a reducer. `apply` runs before the commit even when `accept` is false (e.g. marking an approval expired). */
 export interface DecisionRecord { approvalId: string; item: number; action: string; type: string; decision: 'approved' | 'denied'; by: string; at: string; source: string; reason?: string; binding: ApprovalBinding; policyDigest: string }
@@ -79,7 +79,7 @@ export function requestApproval(l: Ledger, i: Intent, c: ApprovalCtx): Decision 
   if (p.query) { const d = evaluate(c.policy.orders, p.query); if (d.decision === 'deny') return rej('denied-by-orders', `Approval cannot be requested: standing orders deny this action (${d.reasons.join('; ')}). Denial prevails.`); }
   const id = 'apr_' + i.opid.slice(3, 15);
   if (l.approvals[id]) return { accept: false, reason: 'duplicate-request', plan: [] };
-  const expiresAt = type === 'feature-design' ? null : iso(c.now + c.policy.actionExpiryHours * 3600_000);
+  const expiresAt = type === 'feature-design' || c.policy.actionExpiryHours === undefined ? null : iso(c.now + c.policy.actionExpiryHours * 3600_000);   // no expiry unless one is configured
   const bd = bindDigest(p.binding);
   return {
     accept: true,
@@ -126,7 +126,7 @@ export function decideApproval(l: Ledger, i: Intent, c: ApprovalCtx): Decision {
 /** Evidence/revision changed outside a decision: invalidate affected approvals with an auditable reason. */
 export function revisionUpdate(l: Ledger, i: Intent, c: ApprovalCtx): Decision {
   const p = i.payload as Partial<{ head: string; base: string; revision: string; evidenceDigest: string; criteriaDigest: string; criteriaText: string }>;
-  if (p.criteriaText !== undefined && (typeof p.criteriaText !== 'string' || !p.criteriaText || p.criteriaText.length > MAX_CRITERIA_CHARS)) return rej('invalid-criteria-text', `Revision update rejected: the criteria text must be a non-empty string of at most ${MAX_CRITERIA_CHARS} characters.`);
+  if (p.criteriaText !== undefined && (typeof p.criteriaText !== 'string' || !p.criteriaText)) return rej('invalid-criteria-text', 'Revision update rejected: the criteria text must be a non-empty string.');
   // The digest is COMPUTED from the text; a digest sent with text is ignored. A bare digest (older callers) is kept but the stored text is cleared, so it is unpinned and spec citations do not resolve.
   const crit = p.criteriaText !== undefined ? { criteriaDigest: criteriaDigestOf(p.criteriaText), criteriaText: p.criteriaText } : p.criteriaDigest ? { criteriaDigest: p.criteriaDigest, criteriaText: undefined } : null;
   return {

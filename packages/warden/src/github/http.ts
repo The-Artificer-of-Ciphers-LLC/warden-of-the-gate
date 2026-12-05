@@ -16,12 +16,12 @@ export class HttpStore implements Store {
       const token = await this.creds.token(this.credReq);
       let res: Response;
       try { res = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json', 'user-agent': 'warden-core' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
-      catch (e) { if (method === 'GET' && attempt < 3) { await sleep(300 * (attempt + 1)); continue; } throw new NetworkError(String(e)); }
+      catch (e) { if (method === 'GET') { await sleep(300 * (attempt + 1)); continue; } throw new NetworkError(String(e)); }
       const d = res.headers.get('date'); if (d) this.skew = Date.parse(d) - Date.now();
       const limited = (res.status === 403 || res.status === 429) && (res.headers.get('retry-after') || res.headers.get('x-ratelimit-remaining') === '0' || /secondary rate/i.test(await res.clone().text()));
       if (res.status === 401) this.creds.reportUnauthorized?.(this.credReq);
-      if (limited) { if (attempt >= 6) throw new Error('rate limited persistently'); await sleep((Number(res.headers.get('retry-after')) || Math.min(60, 5 * (attempt + 1))) * 1000); continue; }
-      if (res.status >= 500 && method === 'GET' && attempt < 3) { await sleep(500 * (attempt + 1)); continue; }
+      if (limited) { await sleep((Number(res.headers.get('retry-after')) || 5 * (attempt + 1)) * 1000); continue; }
+      if (res.status >= 500 && method === 'GET') { await sleep(500 * (attempt + 1)); continue; }
       const text = await res.text(); let json: any = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       if (!(res.status < 300 || (o.okStatuses ?? []).includes(res.status))) { const err: Error & { status?: number; json?: unknown } = new Error(`${method} ${path} -> ${res.status}`); err.status = res.status; err.json = json; throw err; }
       return { status: res.status, json };
@@ -29,7 +29,7 @@ export class HttpStore implements Store {
   }
   private async paged(path: string, query = ''): Promise<any[]> {
     const out: any[] = [];
-    for (let page = 1; page < 50; page++) { const r = await this.req('GET', path, undefined, { query: `per_page=100&page=${page}${query ? '&' + query : ''}` }); out.push(...r.json); if (r.json.length < 100) break; }
+    for (let page = 1; ; page++) { const r = await this.req('GET', path, undefined, { query: `per_page=100&page=${page}${query ? '&' + query : ''}` }); out.push(...r.json); if (r.json.length < 100) break; }
     return out;
   }
   private cm = (c: any): Comment => ({ id: c.id, body: c.body, author: c.user?.login ?? 'unknown', createdAt: c.created_at, updatedAt: c.updated_at });

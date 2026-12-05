@@ -63,7 +63,7 @@ export async function executeVettedProbes(o: {
   checkoutInto(o.clone, o.review.base, join(baseDir, 'repo'));
   checkoutInto(o.clone, o.review.head, join(headDir, 'repo'));
   const execute = o.execute ?? ((workspace: string, revision: string, checks: Check[]) => runChecks({ workspace, revision, checks }));
-  const checks: Check[] = o.probes.map((p) => ({ id: p.id, kind: p.kind, command: p.command, args: p.args, timeoutMs: p.timeoutMs ?? 120_000 }));
+  const checks: Check[] = o.probes.map((p) => ({ id: p.id, kind: p.kind, command: p.command, args: p.args, timeoutMs: p.timeoutMs }));
   if (await o.stopped?.()) throw new Error('stopped before base probes');
   const base = await execute(join(baseDir, 'repo'), o.review.base, checks);
   save(join(o.output, 'base-results.json'), base);
@@ -81,7 +81,7 @@ export async function executeVettedProbes(o: {
     return { id: check.id, base: before, head: after, relation };
   });
   const packet: ProbeEvidencePacket = { base: o.review.base, head: o.review.head, probes, observations: 'executor-owned',
-    limitations: ['Exit comparisons do not establish the cause of a failure. Output hashes cover captured output, which may be truncated; outputTail is not the complete output. Checks share a writable workspace within each revision.'] };
+    limitations: ['Exit comparisons do not establish the cause of a failure. Output hashes cover the complete captured output. Checks share a writable workspace within each revision.'] };
   const packetPath = join(o.output, 'probe-evidence.json');
   save(packetPath, packet);
   save(join(o.output, 'status.json'), { state: 'accepted', packetSha256: digest(JSON.stringify(packet)) });

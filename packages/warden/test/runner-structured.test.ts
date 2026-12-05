@@ -30,11 +30,11 @@ test('valid replies still parse: fenced, bare, with prose around, and a reply wi
   assert.match(extractJson('no json here').error ?? '', /no JSON object/);
 });
 
-test('the repair prompt carries the parse error with its position, bounded, and keeps the generic opening', () => {
+test('the repair prompt carries the parse error with its position, whole, and keeps the generic opening', () => {
   const p = repairPrompt(undefined, "Expected ',' or '}' after property value at position 4024; unclosed 1");
   assert.match(p, /did not contain the required JSON object/);
   assert.match(p, /position 4024; unclosed 1/);
-  assert.ok(repairPrompt(undefined, 'x'.repeat(5000)).length < 900);
+  assert.ok(repairPrompt(undefined, 'x'.repeat(5000)).length > 5000);
   assert.match(repairPrompt('/a must be string', 'ignored'), /did not conform to the schema: \/a must be string/, 'a schema problem still wins');
 });
 
@@ -78,7 +78,6 @@ test('the repair round receives the actual parse error, the failing reply is kep
   assert.equal(rejected.length, 1);
   const r = rejected[0] as Extract<OpenCodeTrace, { kind: 'reply-rejected' }>;
   assert.equal(r.round, 0); assert.equal(r.text, bad); assert.match(r.error, /unclosed 1/); assert.equal(r.finishReason, 'stop'); assert.deepEqual(r.tokens, tokens);
-  assert.equal(r.tail, bad.slice(-200));
   const u = (out as { result: { usage: { finishReason?: string; tokens?: unknown } } }).result.usage;
   assert.equal(u.finishReason, 'stop'); assert.deepEqual(u.tokens, tokens);
 });

@@ -17,7 +17,6 @@ export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).dig
 const CODE_EXT = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const JS_EXT = /\.(js|jsx|mjs|cjs)$/;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', 'coverage', 'vendor']);
-const MAX_TEXT_FILE = 512 * 1024;
 
 export interface Snippet { path: string; startLine: number; endLine: number; text: string }
 export interface Site { path: string; line: number; col: number; tier: Tier }
@@ -90,7 +89,7 @@ export class CodeLookup {
   }
 
   /** References to the symbol at `pos`, definitions excluded. */
-  references(rel: string, pos: number, limit = 50): Site[] {
+  references(rel: string, pos: number, limit = Infinity): Site[] {
     const src = this.sourceFile(rel); if (!src) return [];
     const out: Site[] = [];
     for (const g of src.svc.findReferences(path.join(this.dir, rel), pos) ?? []) for (const r of g.references) {
@@ -101,14 +100,14 @@ export class CodeLookup {
 
   /** Exact-token search over text files. `exclude` drops files (usually the changed file itself). */
   search(token: string, o: { limit?: number; exclude?: Set<string> } = {}): Site[] {
-    const out: Site[] = []; const limit = o.limit ?? 20;
+    const out: Site[] = []; const limit = o.limit ?? Infinity;
     for (const f of this.files) {
       if (o.exclude?.has(f)) continue; const t = this.text(f); if (t === null) continue;
       let i = t.indexOf(token);
       while (i >= 0) {
         const lc = lineCol(t, i); out.push({ path: f, line: lc.line, col: lc.col, tier: 'text' });
         if (out.length >= limit) return out;
-        i = t.indexOf(token, i + token.length); if (out.length && out[out.length - 1].path === f && out.filter((x) => x.path === f).length >= 3) break;   // at most 3 hits per file
+        i = t.indexOf(token, i + token.length);
       }
     }
     return out;
@@ -132,7 +131,7 @@ export class CodeLookup {
     if (this.textCache.has(abs)) return this.textCache.get(abs)!;
     let v: string | null = null;
     if (this.inside(abs)) {
-      try { const st = lstatSync(abs); if (st.isFile() && st.size <= MAX_TEXT_FILE) { const b = readFileSync(abs); if (!b.subarray(0, 8000).includes(0)) v = b.toString('utf8'); } } catch { v = null; }
+      try { const st = lstatSync(abs); if (st.isFile()) { const b = readFileSync(abs); if (!b.subarray(0, 8000).includes(0)) v = b.toString('utf8'); } } catch { v = null; }
     }
     this.textCache.set(abs, v); return v;
   }
