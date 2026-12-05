@@ -8,7 +8,7 @@
 **Researched:** 2026-12-04.
 **Confidence:** HIGH for what the talk says (full transcript read; one auto-caption copy). HIGH that Qodo ships the three-factor Merge Risk and the approval workflows he describes (Qodo's own docs and release notes, below). LOW for any accuracy or adoption claim: the talk gives none, and the "30%" green lane is a hypothetical.
 
-> **Status: PROPOSED.** Nothing here changes code. No ADR is added. One small amendment to ADR 0015 and the PRD (section 3, risk paragraph) is proposed below, for the owner.
+> **Status: PROPOSED.** Nothing here changes code. No ADR is added. One small amendment to ADR 0015 and the PRD (section 3, risk paragraph, marked **[F]**) was written on 2026-12-04 as a proposal awaiting owner review, reshaped from the text below; see "Validation 2026-12-04" at the end.
 
 ## Why it matters to Warden
 
@@ -54,7 +54,7 @@ Qodo's pages do not report how accurate the risk estimate is. Not found: any pub
 | Prompt to move risk from medium to low | Decision card has recommendation and approve/deny meaning (PRD) | Not specified for risk. |
 | Three lanes | Two outcomes: eligible auto-merge, or maintainer decision card (boundary or uncertain) | The medium lane (human on the PR) and high lane (human on the spec) match Warden's existing split: a boundary change gets a proposed design (ADR 0015 owner ruling 2026-11-25). |
 
-## Proposed changes (for owner review; not applied)
+## Proposed changes (as first written; the applied form is in "Validation 2026-12-04")
 
 1. **Do not take the author's blast radius as evidence.** Amend ADR 0015 and the PRD section 3 risk paragraph: the `Merge Danger` blast-radius text written by the Implement session is labelled as the author's claim; the decision card shows an independently derived reach instead, from the code graph (ADR 0029) and the configured boundary and shared-component paths, and the fresh Review session may add its own estimate, recorded with its model id. Neither sets the door type or any gate. Rationale: this is the one place Warden has the same self-grading shape the talk warns about, though it cannot loosen any gate today.
 2. **Optional, later:** when Rework is offered on a risky change, a reviewer note may suggest the narrower, more reversible alternative (a smaller slice, a flag, a separate migration step). A suggestion on the card, not a gate.
@@ -75,3 +75,12 @@ Not proposed: a model-rated Low, Medium, High lane; auto-approval keyed to such 
 - Qodo's accuracy for Merge Risk, and its false-approval rate.
 - Whether Qodo treats Unknown as High in the pull-request path (documented only for the Agent Session Review view as "Unknown").
 - Caption recognition: "Coto", "Coder", "Codo" were read as Qodo.
+
+## Validation 2026-12-04
+
+Code references checked on `main`: the `danger` schema and `ImplOutput` (`implement/slice.ts:51-59`), `doorFor` (`:65`) and its use at `:249`, and `Merge Danger` in `factory/pr-body.ts` all match. The Implement session's `blastRadius` is printed unchecked; the `why` text already names the deterministic boundary classes when the floor fires and quotes the model's own door claim.
+
+- **Applied, reshaped (proposal 1):** [ADR 0015](../adr/0015-contract-review-human-gate.md) proposed amendment and PRD section 3 **[F]**. The author's blast radius (and Triage's `blastRadius` in its proposal, which this note missed) is labelled as the session's claim. The derived reach shown beside it is what `doorFor` already computes (changed paths grouped by the configured boundary classes and shared-component paths); callers of changed symbols join only after an ADR 0029 lookup is adopted, since no graph lookup exists yet. Neither sets the door or a gate.
+- **Rejected from proposal 1:** the fresh Review session adding its own blast-radius estimate. It is another unmeasured model claim; the talk reports no accuracy for any such estimate, and ADR 0008 keeps model estimates out of gates, so showing one adds noise without evidence.
+- **Not applied (proposal 2):** a reviewer note suggesting a narrower, reversible alternative. A presentation idea with no evidence of need in Warden; revisit if maintainers ask for it on real cards.
+- **Not proposed, unchanged:** a model-rated Low, Medium or High lane, auto-approval keyed to it, work-package scoring.

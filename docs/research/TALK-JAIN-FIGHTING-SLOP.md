@@ -9,7 +9,7 @@
 **Researched:** 2026-12-04.
 **Confidence:** HIGH for what the talk claims (full transcript read; auto-generated captions, one copy, no times). HIGH for the two cited studies (both papers read). LOW for the outcome numbers (4x, 2.1 days to 3.4 hours, fewer reverts): they come from one vendor's own team and no baseline method is given. MEDIUM for the carry-over to Warden: Aviator's setting is a team reviewing its own agents' PRs; Warden's is a maintainer-operated bot reviewing and fixing for a repository.
 
-> **Status: PROPOSED.** Nothing here changes code. One new ADR is proposed ([ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md)); no PRD text changes. Proposed edits to existing documents are listed under "Proposed changes (not applied)".
+> **Status: PROPOSED.** Nothing here changes code. One new ADR is proposed ([ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md)). One PRD sentence (**[J]**, Retro) was added on 2026-12-04 as a proposal; the other proposed edits were not applied. See "Validation 2026-12-04" at the end.
 
 ---
 
@@ -98,3 +98,12 @@ Aviator's docs list five waiver categories on a failed invariant: `false_positiv
 ## What could not be checked
 
 The YouTube page (length, date, chapters); any independent measurement of Aviator Verify; the shadow-agreement criterion and the revert baseline; the Faros AI figures on Aviator's pages. The transcript is one auto-caption copy with no times.
+
+## Validation 2026-12-04
+
+Code references checked on `main` and still correct: `dismiss-finding` (`writer/protocol.ts:12`), the free-text `dismissed` reason (`state/model.ts:92-93`), `review.provenance`-style records (`state/model.ts:89`), and Retro's packet (`retro/gather.ts:10-20`), which holds decisions, denials, escapes and outcomes and no dismissed-finding reasons or repository comments. ADR 0016's pilot gate (3 confirmed catches, 60 runs, no wrong check) is as cited.
+
+- **Proposal 1 (ADR 0032):** unchanged, still Proposed. Its step 1 (Retro's read-only candidate list) already matches the evidence; steps 2 and 3 rest on one vendor's account and stay behind the owner's question 1.
+- **Proposal 2 (PRD Retro sentence):** applied as PRD section 5 **[J]**, consistent with ADR 0032 step 1 and with Retro still only proposing.
+- **Proposal 3 (closed dismissal reasons):** not applied to the PRD. The five names are Aviator's and untested here, and a PRD edit would pre-empt ADR 0032's question 3, which already asks the owner. Left as that question.
+- **Proposal 4 (GLOSSARY "Repository check"):** rejected for now. ADR 0032 is Proposed, and the GLOSSARY carries none of the other Proposed-only terms (promise checks, rule table, graph lookup); add it when the ADR is accepted.

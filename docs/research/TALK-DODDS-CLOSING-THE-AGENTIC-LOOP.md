@@ -7,6 +7,8 @@
 - Speaker: https://kentcdodds.com/
 - Product described by the speaker: https://kody.codes/
 
+> **Status: PROPOSED.** Nothing here changes code, ADRs or the PRD. No transcript copy is saved under `sources/` (the video's own caption panel was read); the timestamps below cannot be re-checked from the repository. See "Validation 2026-12-04" at the end.
+
 **Researched:** 2026-12-04. **Confidence:** HIGH for what the talk says, subject to caption recognition errors. LOW for operational results: the one-million-line scale, token spend, merge behavior and incident recovery are self-reported or anecdotal. This is a preliminary source review, not a comprehensive independent investigation.
 
 ## Thesis
@@ -86,3 +88,7 @@ The following are proposals for owner review, not accepted decisions or implemen
 6. **Require recovery evidence for one-way data operations.** Feature flags, migration reversibility and tested restore/rollback procedures are blast-radius controls, not model opinions.
 
 These recommendations strengthen existing Warden rules rather than add model authority. They align directly with ADR 0008 (tiered authority), ADR 0016 (verification), ADR 0018 (measured outcomes), ADR 0023 (promise checks), ADR 0026 (idempotent sweeps) and ADR 0029 (bounded lookup).
+
+## Validation 2026-12-04
+
+Checked against `main`: the points the comparison table calls covered are covered. Merge requests are bound to the reviewed head and followed by reconciliation of the actual outcome (PRD section 3, Eligible auto-merge, item 6; ADR 0012), the door type is set by configured boundary classes with external effects (publishing, releases, deploys) already a default boundary class (ADR 0015, decided 2026-11-26), and model confidence never sets a tier (ADR 0008, PRD section 3). Recommendations 2 and 3 therefore restate existing rules; recommendation 6 (tested restore or rollback for one-way data operations) is the only candidate not already written, and it rests on one anecdote (the PocketOS incident, whose source was not established), so it is not applied. Recommendations 1, 4 and 5 are design ideas with no Warden evidence yet. No ADR or PRD change.

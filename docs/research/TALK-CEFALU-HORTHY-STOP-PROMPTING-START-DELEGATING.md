@@ -121,3 +121,7 @@ Checked 2026-12-04. First-party means Factory's own docs, repos and posts; they 
 
 - If the owner wants the walkthrough idea tested, the cheapest check is whether maintainers ask for it on real cards after live use (a Retro question), not a build now.
 - Open the Work Streams docs on conflict handling and the Droid model settings page to settle the two "not documented in the pages read" rows.
+
+## Validation 2026-12-04
+
+The claim "no decision change" holds. Checked on `main`: `maxFactoryImplementationPrs` defaults to 1 (`config/defaults.ts:36`) and is enforced in `scan/select.ts:26`; ADR 0015, 0008, 0014, 0022 and PRD sections 2, 3 [R], 5 and 7 say what this note says they say; nothing in them cites a limit this talk contradicts. The one adjacent candidate, static-rules-first Retro with an owner for each rule, is now concrete in proposed [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md) (from the Jain talk), which keeps this note's boundary: no unattended rewrite of rules or skills.

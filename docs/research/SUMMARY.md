@@ -15,6 +15,29 @@ remain proposed, not implemented. The original research snapshot below is dated
 **Researched:** 2026-11-10
 **Confidence:** MEDIUM-HIGH. Stack is HIGH; architecture, pitfalls and features are MEDIUM.
 
+## Validation pass 2026-12-04
+
+Scope: the eight talk and MCP notes of 2026-12-01 to 2026-12-04 (Fraser including its codebase-database section, Shrivastava, the MCP shortlist, Dodds, Cefalu and Horthy, Friedman, Jain, Kumar) checked against the PRD, its plan and trace, GLOSSARY, README and ADRs 0001 to 0030 and 0032. Doc edits only; every change below is a proposal awaiting the owner's merge.
+
+**Checked.** Cited `file:line` references in the eight notes against `main`; every `ADR 0029` reference means the graph-lookup ADR (none still means MCP, which is ADR 0030); ADR statuses and Related links; PRD markers and the owner-question table; the ADR table in the README. ADR 0031 does not exist in any local or remote branch or in history (nothing references it), so the 0030 to 0032 gap is unexplained and left as is.
+
+**Found and fixed in notes.**
+- Kumar: `budget-exhausted` is `budget-exceeded`; `IMPL_TOOLS` is at `implement/slice.ts:50`.
+- Shrivastava and MCP shortlist: Triage no longer runs tool-less (`read`, `glob`, `grep` over a snapshot, `triage/slice.ts:83`); there is no `list` tool; config and containment line numbers and the PRD section 9 [H] line (now 435) updated.
+- Fraser: "the ADR 0013 pack has never been run through a model" was wrong (2 of 14 defects with it, 6 of 14 without, 2026-11-28); ADR 0022's degradation rule was paraphrased wrongly.
+- Friedman: missed that Triage's proposal also carries a model-written `blastRadius`.
+- README lacked ADR 0032 and the Dodds note; SUMMARY lacked Dodds.
+
+**Applied (proposals).** ADR 0015 amendment and PRD section 3 **[F]** (author's blast radius is a claim; derived boundary reach beside it). ADR 0028 ladder A/B/C/O with no persistent store; ADR 0029 consequences (history facts only after arm C gains; persisted context keyed to a commit sha with provenance); PRD section 11 **[D]** (replay context cut at the case's base commit); CODE-INTELLIGENCE-OPTIONS section 5 scope note; PRD section 5 Retro **[J]** sentence; PRD owner-question rows for [F], [J], [D]; README ADR 0032 row.
+
+**Rejected, with the reason recorded in the note.** A second model's blast-radius estimate from Review (another unmeasured claim); a reviewer's "narrower alternative" suggestion (no evidence of need); a closed dismissal-reason set in the PRD (names are one vendor's and untested; left as ADR 0032 question 3); GLOSSARY "Repository check" (ADR 0032 is Proposed; the GLOSSARY holds no other Proposed-only terms); ADR 0013 as the home for the history-facts rule (ADR 0029 owns revision binding); the ADR 0013 pack as a ladder arm (measured worse). Kumar and Cefalu/Horthy: "no decision change" holds, nothing in the ADRs or PRD cites a fixed cap those talks contradict.
+
+**Unchanged and consistent.** ADR 0030 and the PRD **[M]** passages read correctly against Kumar (tool surface as configuration) and Cefalu/Horthy (no model orchestrator, no shared-notes trust). The implementation plan and trace track no proposed (**[C]**, **[M]**, ADR 0028 to 0032) items, so nothing was added there.
+
+**Open for the owner.** Accept or amend: ADR 0015 amendment and PRD **[F]**; PRD **[J]** and **[D]**; ADR 0028 ladder; ADR 0032 and its four questions. Whether ADR 0031 was reserved for something. Whether ADR 0013's "60,000-character prompt limit" clamp still exists in code now that the PRD removes unmeasured prompt limits. Dodds has no saved transcript, so its timestamps cannot be re-checked here.
+
+**Not verified.** Vendor and talk claims beyond what each note already marks unverified; the Dodds note's quotes; that `doorFor`'s boundary hits are exposed in a form a card can print without a code change.
+
 ## Executive Summary
 
 The Warden is a state machine that has an AI worker attached. It is not an AI reviewer with some state bolted on. The comparable tools the researchers surveyed fall short in different ways:
@@ -311,9 +334,10 @@ Talk on shipping Bun's agent-written ahead-of-time compiler, read in full 2026-1
 
 Talk on giving analytics agents a maintained map of the warehouse (an `AGENTS` schema) instead of open exploration or a pile of MCP connections, read in full 2026-12-01. Full analysis, claim list and verification table: [TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md](TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md). It is about data analytics, not code review or triage, and the speaker sells the layers he recommends; the talk reports no accuracy numbers.
 
-- **Strengthened:** context is the lever (supports the owner's view after the 2026-11-28 baseline, and ADR 0013's prefetched pack for Review); keep definitions in code; evals with known answers in CI (Warden's replay is stronger); new context starts inactive until it passes an eval (DoorDash's design, matching ADR 0022 and the Retro rule PRs).
+- **Strengthened:** context is the lever (supports the owner's view after the 2026-11-28 baseline; the ADR 0013 pack itself measured worse than none the next day, so the talk is weak support for it); keep definitions in code; evals with known answers in CI (Warden's replay is stronger); new context starts inactive until it passes an eval (DoorDash's design, matching ADR 0022 and the Retro rule PRs).
 - **Verified:** the Fivetran and dbt Labs merger (closed 2026-06-01) and the Agents Schema spec and repo; DoorDash, Ramp, OpenAI and Anthropic each published a data-agent post, all self-reported. The claim that these agents use only the BI data stack is oversimplified (Ramp adds domain docs and value-inspection tools, OpenAI adds Slack, Docs and Notion plus memory, Kai is a general knowledge platform). "MCP over source systems fails" and "works better the smarter the model" are unverified.
 - **Proposed (owner decision, ADR 0028):** replay Triage with and without a Warden-built orientation block (repository layout, README headings, paths of `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`); kept only if it moves the numbers. No PRD change.
+- **Codebase database question (owner, 2026-12-01):** not worth building now. Evidence for graph context is on localisation and patch writing, not triage or review accuracy; a persistent store adds staleness, a stored prompt-injection channel and footprint. Applied 2026-12-04 as proposals: an A/B/C/O replay ladder in ADR 0028 (no store), a history-facts and commit-sha rule in ADR 0029, a replay date-cut rule in PRD section 11 **[D]**, and a scope note in CODE-INTELLIGENCE-OPTIONS section 5.
 - **Not adopted:** a context catalog or metadata store, the `AGENTS` schema (no warehouse), vector search over past issues, "put the model in charge" (conflicts with bounded sessions), any figure from the talk as a target.
 
 ### External check: Shrivastava, "Scaling Enterprise AI: Platform Challenges Beyond MCP" (Netflix, AI Engineer Code Summit, Nov 2026)
@@ -337,15 +361,19 @@ Product workshop on Factory's Work Streams (a model orchestrator fanning work ou
 
 ### External check: Friedman, "Should This Merge?" (Qodo, Dec 2026)
 
-Talk on automating merge decisions with a separate, model-rated merge-risk estimate (blast radius, behavioral complexity, potential damage) and three approval lanes, read in full 2026-12-04. Full analysis, claim list and verification table: [TALK-FRIEDMAN-SHOULD-THIS-MERGE.md](TALK-FRIEDMAN-SHOULD-THIS-MERGE.md). The speaker sells the product; mostly confirms ADR 0008/0015; one gap, the author's self-reported blast radius (proposed amendment to ADR 0015 and PRD section 3, not applied).
+Talk on automating merge decisions with a separate, model-rated merge-risk estimate (blast radius, behavioral complexity, potential damage) and three approval lanes, read in full 2026-12-04. Full analysis, claim list and verification table: [TALK-FRIEDMAN-SHOULD-THIS-MERGE.md](TALK-FRIEDMAN-SHOULD-THIS-MERGE.md). The speaker sells the product; mostly confirms ADR 0008/0015; one gap, the author's self-reported blast radius (proposed amendment to ADR 0015 and PRD section 3 **[F]**, applied 2026-12-04 as a proposal: labelled as a claim, with Warden's own derived boundary reach beside it, neither setting a gate).
 
 ### External check: Jain, "Fighting Slop" (Aviator, AI Engineer Code Summit, Nov 2026)
 
-Talk on replacing diff reading with intent, evidence, decisions and owned rules, read in full 2026-12-04. Full analysis and verification table: [TALK-JAIN-FIGHTING-SLOP.md](TALK-JAIN-FIGHTING-SLOP.md); transcript: [sources/jain-fighting-slop-transcript.md](sources/jain-fighting-slop-transcript.md). Mostly confirms ADR 0015/0020/0021/0028; adds one proposal, [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md) (recurring maintainer comments become owned repo checks, promoted by replay agreement). Outcome numbers are self-reported by a vendor.
+Talk on replacing diff reading with intent, evidence, decisions and owned rules, read in full 2026-12-04. Full analysis and verification table: [TALK-JAIN-FIGHTING-SLOP.md](TALK-JAIN-FIGHTING-SLOP.md); transcript: [sources/jain-fighting-slop-transcript.md](sources/jain-fighting-slop-transcript.md). Mostly confirms ADR 0015/0020/0021/0028; adds one proposal, [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md) (recurring maintainer comments become owned repo checks, promoted by replay agreement). Outcome numbers are self-reported by a vendor. One Retro sentence (PRD section 5 **[J]**) added 2026-12-04 as a proposal; the closed dismissal-reason set stays an owner question in ADR 0032.
 
 ### External check: Kumar, "Build a Coding Agent Harness From an Empty Loop" (IBM, AI Engineer Code Summit, Nov 2026)
 
 Workshop on building a coding-agent harness from an empty loop (tools, caps and gates, caching and compaction, fresh-context phases, a model swap, build versus buy), read in full 2026-12-04. Full analysis, claim list and verification table: [TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md](TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md). Introductory build-along, no coding-task evaluation; its headline 29% to 85% phases figure is a forecast per the speaker's own blog, and the workshop abstract's verification and secrets layers are not in the recording. No ADR or PRD change.
+
+### External check: Dodds, "Closing the Agentic Loop" (AI Engineer, Dec 2026)
+
+Talk on autonomy as an earned ladder (good PR, independent verification, blast-radius limits) with a deterministic ship loop, read 2026-12-04 from the caption panel; no transcript copy is saved. Full note: [TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md](TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md). Operational numbers are self-reported. Matches ADR 0008, 0012 and 0015 as written; the only unwritten candidate (tested restore or rollback for one-way data operations) rests on one unverified anecdote. No ADR or PRD change.
 
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 

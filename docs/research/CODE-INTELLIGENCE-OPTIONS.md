@@ -116,6 +116,8 @@ Report accuracy/precision/recall, verifiable citations, impact misses, abstentio
 
 Provisional comparison targets: exact-tier definition/reference precision at least 95%, reference recall at least 90%, and at least a five-percentage-point improvement on impact tasks without more than 20% additional mean token use or task time. These are selection hypotheses to review, not safety claims. Require **zero accepted wrong-revision citations or unauthorized effects** regardless of provider. SDK/enforcement probes must reject unauthorized actions independently of which lookup arm runs.
 
+*Scope note (2026-12-04):* these 65 cases measure lookup correctness (definitions, references, impact, citations, revision), not Triage or Review outcomes. Passing them shows a provider answers lookup questions; it cannot by itself justify a graph for Warden's tasks. That is measured on replay under [ADR 0029](../adr/0029-graph-lookup-for-triage-review-implement.md)'s bar and the [ADR 0028](../adr/0028-output-rules-written-once-and-checked.md) ladder. The published graph studies the [Fraser note](TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md) lists measure localisation and patch generation, not Triage or Review accuracy.
+
 Select the smallest provider combination that meets the required capability contract. A language-service baseline is a recommendation, not permission to drop graph evaluation or the user's SDK-enforcement objective. Record a separate provider decision after the spike.
 
 ## 6. Unresolved identification and limits
