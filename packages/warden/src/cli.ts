@@ -45,7 +45,7 @@ const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION
   replay --set FILE [--runner opencode --context-limit N] [--inference-backend mlx-serve|broker] [--lookup-clone DIR --require-repo-context [--orientation: Triage ladder arm B]] [--file-input inline|reference] [--compaction auto|off] [--validate-only]   (simulated repo; never activates)
   approvals request|list|check --item N ...
   credentials configure --confirm --app-id N --installation-id N --app-login LOGIN [--key-path FILE] [--approve-control-read] [--replace]
-  credentials status | ack-revocation --confirm
+  credentials status | ack-revocation --confirm | ack-denied --confirm
 common flags: --repo-dir DIR --trusted-ref REF --home DIR --backend github|sim:FILE --json
 explicit live sources: --operator-auth gh | --writer-auth actions | --submit-auth actions-secret | --control-auth actions-secret
 exit codes: 0 ok | 1 invalid/refused | 2 usage or unconfirmed | 3 unsupported task | 4 blocked | 5 writer halted`;

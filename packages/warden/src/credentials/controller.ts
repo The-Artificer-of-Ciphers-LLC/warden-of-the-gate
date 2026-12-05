@@ -80,19 +80,31 @@ export class CredentialController implements CredentialProvider {
     const p = this.acquire(req, k).finally(() => this.inflight.delete(k));
     this.inflight.set(k, p); return p;
   }
+  /** What the persisted state alone says about a request: serve the cached token, refuse (revoked, denied, backing off), or nothing (ask the issuer). Pure and read-only. */
+  private stateGate(st: Persisted | undefined, cached: IssuedCredential | undefined, now: number): CredentialUnavailable | 'cached' | null {
+    if (st?.state === 'revoked') return new CredentialUnavailable('revoked', 'credential trust was revoked; operator acknowledgement and provider-supported reauthorization required');
+    if (cached && cached.expiresAt - now > this.renewBeforeMs) return 'cached';
+    if (st?.state === 'denied') return new CredentialUnavailable('denied', st.lastError ?? 'provider denied the requested permissions');
+    if (st?.nextAttemptAt && now < st.nextAttemptAt) {
+      if (cached && cached.expiresAt > now) return 'cached';           // proactive renewal is in backoff: keep serving the still-valid token
+      return new CredentialUnavailable('backoff', `issuer unavailable; next attempt allowed at ${iso(st.nextAttemptAt)}`);
+    }
+    return null;
+  }
+  /** W-43: the same refusals token() would give, decided BEFORE a model session and without a network call, a mint or an audit entry. Throws CredentialUnavailable. */
+  preflight(req: CredentialRequest): void {
+    if (this.ceiling.automation === 'opt-out') throw new CredentialUnavailable('opted-out', 'credential automation is opted out by the operator');
+    const over = credentialDenial(this.ceiling, req); if (over) throw new CredentialUnavailable('denied', over);
+    const g = this.stateGate(this.load()[keyOf(req)], this.cache.get(keyOf(req)), this.now()); if (g && g !== 'cached') throw g;
+  }
   private async acquire(req: CredentialRequest, k: string): Promise<string> {
     if (this.ceiling.automation === 'opt-out') { this.audit('opted-out', req, 'refused'); throw new CredentialUnavailable('opted-out', 'credential automation is opted out by the operator'); }
     const over = credentialDenial(this.ceiling, req);
     if (over) { this.audit('ceiling-denied', req, 'refused', over); throw new CredentialUnavailable('denied', over); }
-    const st = this.load()[k];
-    if (st?.state === 'revoked') { this.cache.delete(k); throw new CredentialUnavailable('revoked', 'credential trust was revoked; operator acknowledgement and provider-supported reauthorization required'); }
-    const now = this.now(); const cached = this.cache.get(k);
-    if (cached && cached.expiresAt - now > this.renewBeforeMs) return cached.token;
-    if (st?.state === 'denied') throw new CredentialUnavailable('denied', st.lastError ?? 'provider denied the requested permissions');
-    if (st?.nextAttemptAt && now < st.nextAttemptAt) {
-      if (cached && cached.expiresAt > now) return cached.token;       // proactive renewal is in backoff: keep serving the still-valid token
-      throw new CredentialUnavailable('backoff', `issuer unavailable; next attempt allowed at ${iso(st.nextAttemptAt)}`);
-    }
+    const st = this.load()[k]; const now = this.now(); const cached = this.cache.get(k);
+    const g = this.stateGate(st, cached, now);
+    if (g === 'cached') return cached!.token;
+    if (g) { if (g.state === 'revoked') this.cache.delete(k); throw g; }
     try {
       const c = await this.issuer.issue(req);
       if (this.load()[k]?.state === 'revoked') throw new CredentialUnavailable('revoked', 'credential trust was revoked while issuance was in flight; issued credential was not adopted');
@@ -124,6 +136,13 @@ export class CredentialController implements CredentialProvider {
   operatorAcknowledgeRevocation(actor: string) {
     const s = this.load();
     for (const [k, v] of Object.entries(s)) if (v.state === 'revoked') { s[k] = { failures: 0, state: 'none' }; const r = this.seen.get(k) ?? { operation: k.split('@')[0] as Operation, repository: k.split('@')[1], permissions: {} }; this.audit('revocation-acknowledged', r, `by ${actor}`); }
+    this.save(s); this.cache.clear();
+  }
+  /** W-43: explicit operator action after a provider denial (for example once the App was granted the permission). Clears ONLY `denied` entries; does not mint,
+   *  and leaves revoked and backing-off entries alone. The next token() asks the issuer again. */
+  operatorAcknowledgeDenied(actor: string) {
+    const s = this.load();
+    for (const [k, v] of Object.entries(s)) if (v.state === 'denied') { s[k] = { failures: 0, state: 'none' }; const r = this.seen.get(k) ?? { operation: k.split('@')[0] as Operation, repository: k.split('@')[1], permissions: {} }; this.audit('denial-acknowledged', r, `by ${actor}`); }
     this.save(s); this.cache.clear();
   }
   status(): CredentialStatus[] {
