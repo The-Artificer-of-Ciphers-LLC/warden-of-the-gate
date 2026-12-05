@@ -120,9 +120,9 @@ test('W-6: a non-conforming endpoint stops the run before any item work, with th
 test('W-6/W-7: an endpoint whose style the runner cannot drive, a remote endpoint the loopback-only runner cannot reach, and an unlisted --endpoint are refused with a named reason before any runner exists', async (t) => {
   const e = await envWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
   const msgs = (async (_u: unknown, init?: RequestInit) => { const b = init?.body ? JSON.parse(String(init.body)) : undefined; return !b ? J({ data: [{ id: 'm1' }] }) : b.tools ? J({ type: 'message', role: 'assistant', content: [{ type: 'tool_use', name: 'warden_probe', input: { value: 'x' } }] }) : J({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }); }) as unknown as typeof fetch;
-  const a = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
+  const a = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--output-limit', '1024');
   assert.equal(a.code, 4); assert.equal(a.data.reason, 'endpoint-style-unsupported'); assert.equal(a.data.conformance.ok, true, 'it conformed; the adapter cannot drive it');
-  const u = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--endpoint', 'nope');
+  const u = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--output-limit', '1024', '--endpoint', 'nope');
   assert.equal(u.code, 4); assert.equal(u.data.reason, 'endpoint-unregistered');
 });
 

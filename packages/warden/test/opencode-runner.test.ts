@@ -109,8 +109,8 @@ test('the context window is never guessed: preflight refuses without a confirmed
   const none = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm' }).preflight();
   assert.equal(none.ok, false); assert.ok(none.failures.some((f) => /context window not confirmed: pass --context-limit/.test(f)), none.failures.join('; '));
   const bad = (o: { contextLimit?: number; outputLimit?: number }) => (new OpenCodeRunner({ modelId: 'm', ...o }) as unknown as { windowProblem(): string | undefined }).windowProblem();
-  assert.match(String(bad({ contextLimit: Number.NaN })), /not a whole number of at least 4096/);
-  assert.match(String(bad({ contextLimit: 2048 })), /not a whole number of at least 4096/);
+  assert.match(String(bad({ contextLimit: Number.NaN })), /not a positive whole number/);
+  assert.equal(bad({ contextLimit: 2048 }), undefined, 'no floor: the model defines its window');
   assert.match(String(bad({ contextLimit: 32768, outputLimit: 32768 })), /must be smaller than the context window/);
   assert.match(String(bad({ contextLimit: 65536, outputLimit: 0 })), /output limit 0 is not a positive whole number/);
   assert.equal(bad({ contextLimit: 65536 }), undefined, 'a configured window needs no output cap');

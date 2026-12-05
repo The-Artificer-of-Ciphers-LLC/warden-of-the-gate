@@ -5,19 +5,20 @@ import type { Endpoint } from '../src/config/endpoints.ts';
 
 /** W-6 (#68): before a scan uses a registered endpoint it is checked against its OWN API style (MC-4/5/6): Chat Completions, Open Responses, Anthropic Messages
  *  (`anthropic-version` 2026-10-21, no sampling). No test here reaches a network: every call goes to the fake fetch below. */
-type Call = { method: string; url: string; headers: Record<string, string>; body: any };
+type Call = { method: string; url: string; headers: Record<string, string>; body: any; signal?: AbortSignal | null };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const lower = (h: HeadersInit | undefined) => Object.fromEntries(Object.entries((h ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
 function server(route: (c: Call) => Response | Promise<Response>) {
   const calls: Call[] = [];
   const f = (async (url: string | URL | Request, init?: RequestInit) => {
-    const c: Call = { method: init?.method ?? 'GET', url: String(url), headers: lower(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined };
+    const c: Call = { method: init?.method ?? 'GET', url: String(url), headers: lower(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal };
     calls.push(c); return route(c);
   }) as unknown as typeof fetch;
   return { f, calls };
 }
 const ep = (apiStyle: Endpoint['apiStyle'], baseUrl = 'http://127.0.0.1:9/v1'): Endpoint => ({ id: 'e1', apiStyle, baseUrl, tier: 'local', models: ['m'] });
 const base = { model: 'm', contextLimit: 8192, structured: false };
+const msgBase = { ...base, outputLimit: 1024 };
 
 const chat = (over: Partial<Record<'models' | 'plain' | 'tool' | 'schema', () => Response>> = {}) => server((c) => {
   if (c.method === 'GET') return over.models?.() ?? json({ data: [{ id: 'm' }] });
@@ -108,22 +109,52 @@ const messages = (over: Partial<Record<'models' | 'plain' | 'tool', () => Respon
 });
 
 test('Anthropic Messages: sends anthropic-version 2026-10-21 and x-api-key on every call, and no sampling parameters', async () => {
-  const s = messages(); const r = await checkConformance({ ...base, endpoint: { ...ep('anthropic-messages'), keyEnv: 'K' }, key: 'k1', fetch: s.f });
+  const s = messages(); const r = await checkConformance({ ...msgBase, endpoint: { ...ep('anthropic-messages'), keyEnv: 'K' }, key: 'k1', fetch: s.f });
   assert.equal(r.ok, true); assert.deepEqual(r.usableFor, ['anthropic-messages']);
   for (const c of s.calls) { assert.equal(c.headers['anthropic-version'], '2026-10-21'); assert.equal(c.headers['x-api-key'], 'k1'); assert.equal(c.headers.authorization, undefined); }
   for (const p of s.calls.filter((x) => x.method === 'POST')) { assert.equal(p.url, 'http://127.0.0.1:9/v1/messages'); for (const k of ['temperature', 'top_p', 'top_k']) assert.equal(k in p.body, false); assert.ok(Number.isInteger(p.body.max_tokens)); }
 });
 
 test('Anthropic Messages: an endpoint that rejects 2026-10-21 is non-conforming and the reason names the version; a missing tool_use block is non-conforming', async () => {
-  const a = await checkConformance({ ...base, endpoint: ep('anthropic-messages'), fetch: messages({ plain: () => json({ type: 'error', error: { type: 'invalid_request_error' } }, 400) }).f });
+  const a = await checkConformance({ ...msgBase, endpoint: ep('anthropic-messages'), fetch: messages({ plain: () => json({ type: 'error', error: { type: 'invalid_request_error' } }, 400) }).f });
   assert.equal(a.kind, 'non-conforming'); assert.match(a.reason!, /minimal-request: status 400.*anthropic-version 2026-10-21/);
-  const b = await checkConformance({ ...base, endpoint: ep('anthropic-messages'), fetch: messages({ tool: () => json({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'no' }] }) }).f });
+  const b = await checkConformance({ ...msgBase, endpoint: ep('anthropic-messages'), fetch: messages({ tool: () => json({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'no' }] }) }).f });
   assert.equal(b.kind, 'non-conforming'); assert.match(b.reason!, /tool-call: .*tool_use/);
 });
 
 test('each style is judged by its own check: a Chat Completions server registered as Messages fails, and the other way round', async () => {
-  const a = await checkConformance({ ...base, endpoint: ep('anthropic-messages'), fetch: chat().f });
+  const a = await checkConformance({ ...msgBase, endpoint: ep('anthropic-messages'), fetch: chat().f });
   assert.equal(a.ok, false); assert.equal(a.kind, 'non-conforming'); assert.deepEqual(a.usableFor, []);
   const b = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: messages().f });
   assert.equal(b.ok, false); assert.deepEqual(b.usableFor, []);
+});
+
+// Owner rule: no limit exists unless the model in use defines it.
+test('no output cap is sent unless the profile sets an output limit; when it does, that value is sent (Chat Completions and Open Responses)', async () => {
+  for (const [style, mk, field] of [['openai-chat-completions', chat, 'max_tokens'], ['openai-responses', responses, 'max_output_tokens']] as const) {
+    const s = mk(); await checkConformance({ ...base, structured: true, endpoint: ep(style), fetch: s.f });
+    for (const p of s.calls.filter((c) => c.method === 'POST')) { assert.equal(p.body[field], undefined, style); assert.equal(p.body.max_completion_tokens, undefined); }
+    const t = mk(); await checkConformance({ ...base, outputLimit: 777, endpoint: ep(style), fetch: t.f });
+    for (const p of t.calls.filter((c) => c.method === 'POST')) assert.equal(p.body[field], 777, style);
+  }
+});
+
+test('Messages requires max_tokens: it is the configured output limit; with none configured the check refuses by name and sends no request body, rather than invent a number', async () => {
+  const s = messages(); const r = await checkConformance({ ...base, endpoint: ep('anthropic-messages'), fetch: s.f });
+  assert.equal(r.kind, 'non-conforming'); assert.match(r.reason!, /minimal-request: .*requires max_tokens.*output limit/);
+  assert.equal(s.calls.filter((c) => c.method === 'POST').length, 0);
+  const t = messages(); await checkConformance({ ...base, outputLimit: 1024, endpoint: ep('anthropic-messages'), fetch: t.f });
+  for (const p of t.calls.filter((c) => c.method === 'POST')) assert.equal(p.body.max_tokens, 1024);
+});
+
+test('no timeout unless the caller supplies one', async () => {
+  const s = chat(); await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: s.f });
+  assert.ok(s.calls.every((c) => !c.signal));
+  const t = chat(); await checkConformance({ ...base, timeoutMs: 5000, endpoint: ep('openai-chat-completions'), fetch: t.f });
+  assert.ok(t.calls.every((c) => c.signal));
+});
+
+test('the model defines its window: any positive whole number is accepted, zero/fractions/NaN are not a window', async () => {
+  const ok = await checkConformance({ ...base, contextLimit: 2048, endpoint: ep('openai-chat-completions'), fetch: chat().f }); assert.equal(ok.ok, true);
+  const nan = await checkConformance({ ...base, contextLimit: Number.NaN, endpoint: ep('openai-chat-completions'), fetch: chat().f }); assert.match(nan.reason!, /not a positive whole number/);
 });
