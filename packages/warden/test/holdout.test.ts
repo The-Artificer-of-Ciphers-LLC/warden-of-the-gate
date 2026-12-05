@@ -35,6 +35,6 @@ test('W-33: the pilot shows its cost per item: executor run time per run and per
   appendTally(f, { item: 1, at: 'x', total: 2, failed: 0, ms: 4000 }); appendTally(f, { item: 2, at: 'x', total: 4, failed: 1, ms: 8000 }); appendTally(f, { item: 3, at: 'x', total: 1, failed: 0 });
   const m = await e.json('metrics'); assert.equal(m.code, 0, m.out);
   assert.deepEqual(m.data.holdoutPilot.cost, { timedRuns: 2, meanMsPerRun: 6000, meanMsPerCheck: 2000, tokens: 'not measured' });
-  assert.match((await e.run('metrics')).out, /cost per run: 6\.0s over 2 timed run\(s\), 2\.0s per check; session tokens not measured/);
+  assert.match((await e.run('metrics')).out, /cost per run: 6s over 2 timed run\(s\), 2s per check; session tokens not measured/);
 });
 void writeFileSync; void readFileSync;

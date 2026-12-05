@@ -61,6 +61,6 @@ test('W-32: the run time is bounded by the configured limit and recorded with th
   const script = "const fs=require('fs');fs.mkdirSync('reports/mutation',{recursive:true});fs.writeFileSync('reports/mutation/mutation.json',JSON.stringify({files:{'sum.js':{mutants:[{id:'1',mutatorName:'A',replacement:'r',status:'Killed',location:{start:{line:1,column:1},end:{line:1,column:2}}}]}}}));";
   const r = await runMutation({ workspace: ws, changes: [change('sum.js', patch('x'))], cfg: { command: process.execPath, args: ['-e', script, '{mutate}'], reportPath: 'reports/mutation/mutation.json', timeoutMs: 60_000 } });
   assert.equal(r.status, 'ok'); if (r.status !== 'ok') return;
-  assert.equal(typeof r.durationMs, 'number'); assert.ok(r.durationMs >= 0); assert.equal(r.limitMs, 60_000);
-  assert.match(r.note, /in \d+(\.\d+)? ?(ms|s)[^\n]*limit 60 ?s/);
+  assert.equal(typeof r.durationMs, 'number'); assert.ok((r.durationMs ?? -1) >= 0); assert.equal(r.limitMs, 60_000);
+  assert.match(r.note, /run time \d+(\.\d+)?s \(limit 60s\)/);
 });
