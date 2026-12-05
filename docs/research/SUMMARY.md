@@ -1,5 +1,10 @@
 # Project Research Summary
 
+## Dependabot auto-merge stalls under a strict policy (2026-12-05)
+
+[Dependabot auto-merge stall and its documented fixes](DEPENDABOT-AUTOMERGE-STALL-FIX.md)
+explains why behind-but-clean Dependabot PRs never merge under `strict_required_status_checks_policy`, which cause applies to this repo, and ranks the fixes (rebase-comment workflow, merge queue with an App token, `update-branch`, loose policy). Primary sources only; gaps marked UNVERIFIED.
+
 ## Repository protection (2026-12-05)
 
 [GitHub repository protection setup](GITHUB-REPO-PROTECTION-SETUP.md)
