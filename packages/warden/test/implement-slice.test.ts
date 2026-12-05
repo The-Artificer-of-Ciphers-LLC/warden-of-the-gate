@@ -353,7 +353,7 @@ test('ADR 0014 rework: a dispute of a frozen test is reported, consumes a cycle 
 
 test('ADR 0017 (W-35): every implementing prompt that may write tests tells the session where new tests go; the holdout reader, who writes separate hidden checks, is not told', () => {
   const l = newLedger(REPO, 5, 'issue'); const it = { number: 5, title: 't', body: 'b', author: 'a', labels: [], state: 'open', isPr: false } as never;
-  for (const [name, ph] of [['single session', undefined], ['test phase', { phase: 'test' as const }], ['fix phase', { phase: 'fix' as const, frozen: ['test/a.test.js'] }]] as const) {
+  for (const [name, ph] of [['single session', undefined], ['test phase', { phase: 'test' as const }], ['fix phase', { phase: 'fix' as const, frozen: ['test/a.test.js'] }]] as Array<[string, Parameters<typeof buildImplementPrompt>[5]]>) {
     for (const kind of ['bug', 'feature'] as const) assert.ok(buildImplementPrompt(it, [], l, kind, undefined, ph).includes(TEST_PLACEMENT_RULE), `${name} ${kind}`);
   }
   assert.ok(!buildImplementPrompt(it, [], l, 'feature', undefined, { phase: 'holdout' }).includes(TEST_PLACEMENT_RULE));
