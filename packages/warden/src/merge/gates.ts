@@ -5,6 +5,7 @@ import { evaluate } from '../config/policy.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import { planningDocBlocks } from '../review/planning-docs.ts';
+import { changedCode, provenanceBlocks, testProvenance } from '../review/provenance.ts';
 
 /** P4 merge eligibility: a PURE decision from current facts. It never merges anything: it says merge / wait / escalate / block with reasons.
  *  Mandatory rules (not weakenable by configuration): blocker findings always gate; high or uncertain risk, workflow/access/maintainer/standing-order
@@ -18,6 +19,10 @@ export interface MergeInput {
   dependency?: { breakingMajor?: boolean; migration?: boolean; verifiedAdvisory?: boolean };
   /** PRD section 5 Implement [S]: the issue asked for planning or design documents, so a factory PR adding them is in scope. Absent means it did not. */
   planningDocsAsked?: boolean;
+  /** `verification.testPaths`: which paths are tests (defaults when unset). */
+  testGlobs?: readonly string[];
+  /** ADR 0017: the changed source files a pre-existing test exercises, as the executor measured them. Absent means coverage is unknown, and unknown counts as not covered. */
+  coverage?: { covered: readonly string[] };
 }
 export type MergeVerdict = { action: 'merge'; origin: Origin; via: 'standing-order' | 'maintainer-approval'; approvalId?: string } | { action: 'wait' | 'escalate' | 'block'; reasons: string[]; origin: Origin };
 export type Origin = 'contributor' | 'factory' | 'automation';
@@ -55,6 +60,13 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   const classes = boundaryClassesOf(boundaryHits(pull.files, i.policy.boundaries)); if (classes.length) esc.push(`boundary change (${classes.join(', ')}): a maintainer decision is required`);
   // PRD section 5 Implement [S] (decided 2026-11-26): a factory PR adds no planning or design documents unless the issue asks; adding them is scope expansion and floors at a maintainer decision.
   if (origin === 'factory' && !i.planningDocsAsked) esc.push(...planningDocBlocks(pull.files));
+  // ADR 0017 (decided 2026-11-26): editing or deleting a pre-existing test, and a bug fix or refactor with no pre-existing test over the changed code, floor at a maintainer decision. Provenance is computed
+  // from the diff (review/provenance.ts), never from the model. Features are exempt from the coverage rule: no older test can exist for new behavior.
+  esc.push(...provenanceBlocks(testProvenance(pull.files, i.testGlobs)));
+  if (kind === 'bug' || kind === 'refactor') {
+    const covered = new Set(i.coverage?.covered ?? []); const bare = changedCode(pull.files, i.testGlobs).filter((p) => !covered.has(p));
+    if (bare.length) esc.push(`no pre-existing test is shown to cover the changed code (${bare.slice(0, 8).join(', ')}${bare.length > 8 ? `, and ${bare.length - 8} more` : ''}); unknown coverage counts as not covered: a maintainer decision is required`);
+  }
   const pol = evaluate(i.policy.orders, { task: 'merge', kind, paths, origin, risk });
   let via: 'standing-order' | 'maintainer-approval' = 'standing-order'; let approvalId: string | undefined;
   if (pol.decision === 'deny') block.push(...pol.reasons);

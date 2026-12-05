@@ -72,3 +72,15 @@ test('W-38: the review adds a special-casing finding for a branch on a test inpu
   assert.deepEqual(await ids({ factoryLogins: ['warden-factory'] }), ['test-scan-special-case-1', 'test-scan-planning-doc-1']);
   assert.deepEqual(await ids({ factoryLogins: ['warden-factory'], planningDocsAsked: () => true }), ['test-scan-special-case-1']);
 });
+test('ADR 0017 (W-34): the accepted review lists the provenance of every test the change touches, on the marker and the card; it is computed from the diff, not asked of the model', async (t) => {
+  const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });
+  const pr = world.issues.get(n)!; pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [{ path: 'src/a.js', status: 'modified', patch: patch('x') }, { path: 'test/a.test.js', status: 'modified', patch: `@@ -1,3 +1,5 @@\n test('keeps', () => {});\n test('edited', () => {\n-  a();\n+  b();\n });\n+test('fresh', () => {});` }] };
+  const dir = mkdtempSync(join(tmpdir(), 'warden-prov-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let s: string | null = null; const kv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
+  const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir };
+  const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async () => done({ verdict: 'no findings', findings: [] }) };
+  const o = await runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false });
+  assert.equal(o.kind, 'accepted', JSON.stringify(o));
+  assert.deepEqual(o.marker?.testProvenance?.map((e) => `${e.label}:${e.test}`), ['preexisting:keeps', 'modified:edited', 'added:fresh']);
+  assert.match(o.card!.text, /Test provenance \(computed by Warden from the diff/); assert.match(o.card!.text, /modified test\/a\.test\.js: edited/);
+});
