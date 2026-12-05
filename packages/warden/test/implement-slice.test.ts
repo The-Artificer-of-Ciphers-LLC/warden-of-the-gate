@@ -191,6 +191,15 @@ test('ADR 0014 test-dispute: a frozen test the fix session judges wrong is repor
   const o2 = await r.run(m2); assert.equal(o2.kind, 'opened', JSON.stringify(o2)); assert.equal(m2.calls, 4); assert.match(git(r.bare, ['show', `refs/heads/${r.published[0].branch}:test/sum.test.js`]), /strictEqual\(sumTo\(4\), 6\)/);
 });
 
+test('with no loopTurns limit the fix loop keeps running until the checks pass (the model converges on fix turn 7)', async (t) => {
+  const WRONG = 'exports.sumTo = () => 999;\n';
+  const s = await setup(); t.after(s.cleanup); let fixes = 0;
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes < 7 ? WRONG : FIXED); } });
+  const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
+  assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 7, 'seven fix sessions, well past the former limit of 3'); assert.equal(m.calls, 8, 'one test session plus seven fix sessions');
+  assert.match(s.published[0].body, /fix sessions used: 7 \(no limit set\)/);
+});
+
 test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix session as the executor\'s own output; turns are bounded; a frozen-test change on any turn ends the attempt', async (t) => {
   const WRONG = 'exports.sumTo = () => 999;\n';
   const s = await setup(); t.after(s.cleanup); let fixes = 0;
