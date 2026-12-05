@@ -11,3 +11,15 @@ mode: shadow
 inbox:
   inboxIssue: 1
   controlIssue: 2
+# Optional per-model interaction profile (ADR 0033, Proposed), keyed by a runtime.modelPool id. None by default: no profile means no override,
+# an unset key sends nothing, and a null window limit is unbounded. Sampling stays in runtime.sampling. Effort is a closed set
+# (default | off | xhigh | high | medium | low; "default" sends nothing, "off" is rendered per channel) and needs a sentVia other than none. Effort, structured-output method and sampling are part of a model's
+# qualification identity (ADR 0022); window and notes are not. Each run's verdict records the effective profile as a digest plus its values.
+# runtime:
+#   modelPool: [my-model]
+#   profiles:
+#     my-model:
+#       reasoning: {effort: high, sentVia: reasoning_effort}   # sentVia: chat-template-kwarg | reasoning_effort | enable_thinking | none
+#       structuredOutput: {mode: prompt-only}                     # or {mode: json-schema, target: response_format, withTools: prompt-only, tasks: [retro]}
+#       window: {context: null, output: null}                     # integers once measured
+#       notes: "quirks, each cited and marked verified or claimed"
