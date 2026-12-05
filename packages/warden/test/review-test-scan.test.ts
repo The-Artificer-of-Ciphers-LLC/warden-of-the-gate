@@ -65,5 +65,5 @@ test('ADR 0017 (W-34): the accepted review lists the provenance of every test th
   const o = await runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false });
   assert.equal(o.kind, 'accepted', JSON.stringify(o));
   assert.deepEqual(o.marker?.testProvenance?.map((e) => `${e.label}:${e.test}`), ['preexisting:keeps', 'modified:edited', 'added:fresh']);
-  assert.match(o.card!.text, /Test provenance \(computed by Warden from the diff\)/); assert.match(o.card!.text, /modified test\/a\.test\.js: edited/);
+  assert.match(o.card!.text, /Test provenance \(computed by Warden from the diff/); assert.match(o.card!.text, /modified test\/a\.test\.js: edited/);
 });

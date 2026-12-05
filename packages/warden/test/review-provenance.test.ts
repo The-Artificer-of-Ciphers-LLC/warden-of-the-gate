@@ -50,7 +50,7 @@ test('the review output lists provenance per test, older tests first', () => {
   const text = renderProvenance(testProvenance([
     { path: 'test/a.test.ts', status: 'modified', patch: hunk(" test('keeps', () => {});", "+test('fresh', () => {});", " test('edited', () => {", '-  a();', '+  b();', ' });') },
   ]));
-  assert.match(text, /^Test provenance \(computed by Warden from the diff\)/);
+  assert.match(text, /^Test provenance \(computed by Warden from the diff/);
   assert.ok(text.indexOf('preexisting') < text.indexOf('added'), text);
   for (const s of ['preexisting test/a.test.ts: keeps', 'modified test/a.test.ts: edited', 'added test/a.test.ts: fresh']) assert.ok(text.includes(s), s);
   assert.match(renderProvenance([]), /no test files changed/i);
