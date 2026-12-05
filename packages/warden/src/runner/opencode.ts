@@ -157,6 +157,15 @@ export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: strin
   return { loading: false, resolvedModel, reasons };
 }
 
+/** The window rules, one home (shared with the endpoint conformance preflight, W-6): 0 means "not configured". */
+export function contextWindowProblem(c: number, out?: number): string | undefined {
+  if (c === 0) return 'context window not confirmed: pass --context-limit with the window the model is loaded with on the server (Warden no longer guesses one)';
+  if (!Number.isInteger(c) || c < 4096) return `context window ${String(c)} is not a whole number of at least 4096 tokens`;
+  if (out !== undefined && (!Number.isInteger(out) || out < 1)) return `output limit ${String(out)} is not a positive whole number`;
+  if (out !== undefined && out >= c) return `output limit ${out} must be smaller than the context window ${c}`;
+  return undefined;
+}
+
 export class OpenCodeRunner implements AgentRunner {
   readonly name = 'opencode'; readonly pinnedVersion: string;
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
@@ -176,14 +185,7 @@ export class OpenCodeRunner implements AgentRunner {
   /** The context window is never guessed and never read from server-specific fields: the OpenAI spec's `/v1/models` carries no window, so it is a required,
    *  configured value (the owner's "follow the published specs" ruling; see docs/research/MODEL-CONNECTIONS.md). A window that is too large overflows; one that
    *  is too small makes OpenCode compact early and fail. Without a confirmed window the run is refused, rather than handing OpenCode a guess. */
-  private windowProblem(): string | undefined {
-    const { contextLimit: c, outputLimit: out } = this.o;
-    if (c === 0) return 'context window not confirmed: pass --context-limit with the window the model is loaded with on the server (Warden no longer guesses one)';
-    if (!Number.isInteger(c) || c < 4096) return `context window ${String(c)} is not a whole number of at least 4096 tokens`;
-    if (out !== undefined && (!Number.isInteger(out) || out < 1)) return `output limit ${String(out)} is not a positive whole number`;
-    if (out !== undefined && out >= c) return `output limit ${out} must be smaller than the context window ${c}`;
-    return undefined;
-  }
+  private windowProblem(): string | undefined { return contextWindowProblem(this.o.contextLimit, this.o.outputLimit); }
 
   /** The request-body field that asks the server for grammar-constrained JSON, or nothing: only when `structuredOutput` is `json-schema`, a request is known, and its task has no tools
    *  (a tool-calling turn must not be constrained to the final schema; ADR 0033 d4). */
