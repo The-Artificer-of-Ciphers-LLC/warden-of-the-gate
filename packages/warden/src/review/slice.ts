@@ -13,6 +13,8 @@ import type { DiagnosticHandoff } from './prompt.ts';
 import { citedPath, reviewChecks, reviewDrops } from './rules.ts';
 import { annotate, expandPatch, numberPatch } from './findings.ts';
 import { isScanFinding, MUTATION_PREFIX, scanFindings } from './test-scan.ts';
+import { renderProvenance, testProvenance } from './provenance.ts';
+import type { TestEntry } from './provenance.ts';
 import type { MutationResult } from '../verify/mutation.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
 import { DEFAULT_CONTEXT_CHARS, renderContext, summarize, unavailable } from './context.ts';
@@ -26,7 +28,9 @@ export interface Marker { head: string; base: string; verdict: ReviewOutput['ver
   /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). Absent only on records written before it existed. */
   provenance?: Provenance;
   /** Trusted policy, workflow or rule files this head changes (config/trusted.ts). Non-empty: reviewed in full and decided by a maintainer. */
-  trustedInputs?: string[] }
+  trustedInputs?: string[];
+  /** ADR 0017: the provenance of each test the diff touches (preexisting, modified, deleted, added), computed by Warden from the diff, never by the model. */
+  testProvenance?: TestEntry[] }
 export interface Card { text: string; posted: false; head: string }
 export interface ReviewRecord { v: 1; item: number; attempts: { used: number }; marker: Marker | null; card: Card | null; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ReviewKV { read(item: number): ReviewRecord | null; write(item: number, r: ReviewRecord): void }
@@ -226,8 +230,9 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const verdict: ReviewOutput['verdict'] = scan.length || mut.length || kept.length ? 'changes needed' : 'no findings';
   const findings = annotate([...kept, ...scan, ...mut], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list
   const open = findings.length;
-  rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}) };
-  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}`, posted: false, head: pull.head };
+  const tests = testProvenance(pull.files, o.cfg.testPaths);   // ADR 0017: always shown, older tests first; the merge gate recomputes it from the same diff
+  rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}), testProvenance: tests };
+  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}\n${renderProvenance(tests)}`, posted: false, head: pull.head };
   rec.attempts.used = 0;
   const prior = m ? priorModel.length : 0;
   const stillOpen = (output.revalidated ?? []).filter((r) => r.status === 'open').length;
