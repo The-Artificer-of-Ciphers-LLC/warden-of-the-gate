@@ -1,6 +1,7 @@
 import { Journal, submit } from '../writer/journal.ts';
 import { LEDGER_MARK, makeIntent, parseLedger } from '../writer/protocol.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
+import { MAX_CRITERIA_CHARS, criteriaDigestOf } from '../approvals/criteria.ts';
 import { buildPolicy } from '../config/snapshot.ts';
 import { SUBMIT_LOGIN, loadConfigs, openBackend, openStorage, str } from './common.ts';
 import type { Ctx, Result } from './common.ts';
@@ -26,9 +27,11 @@ export async function approvals(c: Ctx, sub: string): Promise<Result> {
   }
   if (sub === 'revise') {
     const s = be.open('submit'); if (!s) return { code: 4, data: {}, text: `approvals: ${be.unavailable}` };
+    const criteriaText = str(c.flags, 'criteria-text');   // the digest is computed from this text by the writer; `--criteria <digest>` alone is unpinned
+    if (criteriaText !== undefined && (!criteriaText || criteriaText.length > MAX_CRITERIA_CHARS)) return { code: 2, data: {}, text: `approvals revise: --criteria-text must be non-empty and at most ${MAX_CRITERIA_CHARS} characters (got ${criteriaText.length})` };
     const intent = makeIntent({ v: 1, kind: 'revision-update', repo: cfg.repository, item, itemKind: (str(c.flags, 'item-kind') as 'issue' | 'pr') ?? 'issue', origin: 'deterministic',
-      source: { kind: 'cli', id: `revision:${item}:${str(c.flags, 'revision') ?? ''}:${str(c.flags, 'evidence-digest') ?? ''}:${str(c.flags, 'criteria') ?? ''}`, observedAt: new Date(c.now()).toISOString() }, actor: s.actor(),
-      payload: { revision: str(c.flags, 'revision'), head: str(c.flags, 'head'), evidenceDigest: str(c.flags, 'evidence-digest'), criteriaDigest: str(c.flags, 'criteria') } });
+      source: { kind: 'cli', id: `revision:${item}:${str(c.flags, 'revision') ?? ''}:${str(c.flags, 'evidence-digest') ?? ''}:${str(c.flags, 'criteria-text') !== undefined ? criteriaDigestOf(str(c.flags, 'criteria-text')!) : str(c.flags, 'criteria') ?? ''}`, observedAt: new Date(c.now()).toISOString() }, actor: s.actor(),
+      payload: { revision: str(c.flags, 'revision'), head: str(c.flags, 'head'), evidenceDigest: str(c.flags, 'evidence-digest'), ...(criteriaText !== undefined ? { criteriaText } : { criteriaDigest: str(c.flags, 'criteria') }) } });
     await submit(s, cfg.inbox.inboxIssue, intent, null, undefined, pol.maxIntentBytes);
     const drained = c.flags.drain ? (await writerDrain(c)).data : undefined;
     return { code: 0, data: { opid: intent.opid, drained }, text: `revision/evidence update submitted (${intent.opid}); affected approvals are invalidated by the writer with a recorded reason` };
