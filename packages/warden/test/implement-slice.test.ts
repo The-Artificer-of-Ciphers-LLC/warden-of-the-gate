@@ -115,6 +115,8 @@ test('the one-way door floor is deterministic: touching a migration forces one-w
   assert.equal(o.kind, 'opened'); assert.match(s.published[0].body, /Merge Danger:\*\* one-way door\. Boundary change \(database-schema\)[^\n]*The model said two-way/);
   const t2 = await setup(); t.after(t2.cleanup); const o2 = await t2.run(new Model((ws, ph) => { goodEdit(ws, ph); }, GOOD, { ...RESULT, danger: { door: 'one-way', blastRadius: 'everything', why: 'scary' } }));
   assert.equal(o2.kind, 'opened'); assert.match(t2.published[0].body, /Merge Danger:\*\* two-way door\./, 'a model claiming one-way does not set the door: only a configured boundary class does');
+  assert.match(s.published[0].body, /Blast radius \(the model session's claim[^\n]*:\*\* sumTo only/); assert.match(s.published[0].body, /Derived boundary reach \(computed by Warden[^\n]*:\*\*\n- database-schema: `migrations\/001\.sql`/, 'WP-8: the PR carries Warden-derived reach beside the claim');
+  assert.match(t2.published[0].body, /Derived boundary reach[^\n]*:\*\* no changed path falls in a configured boundary class/);
 });
 
 test('eligibility: no ledger, not ready, owned, no work kind, unapproved feature, standing orders silent or denying, factory cap, stop, remote model and paused scope are all refused before any session', async (t) => {
