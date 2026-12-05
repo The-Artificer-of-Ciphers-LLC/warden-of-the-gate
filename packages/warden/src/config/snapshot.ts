@@ -7,7 +7,7 @@ import { clockConfigOf } from '../sweep/derive.ts';
 export interface PolicySnapshot {
   repository: string; digest: string; maintainers: string[]; operators: string[]; submitters?: string[];
   requireIndependentApprover: boolean; actionExpiryHours: number; mode: 'shadow' | 'live';
-  orders: Orders; labelStates: Record<string, string>; projection: boolean; stopLabel: string;
+  orders: Orders; /** ADR 0018: the EFFECTIVE (default-merged) approved warden.yml, so a cited config key resolves against defaults too. */ config: WardenConfig; labelStates: Record<string, string>; projection: boolean; stopLabel: string;
   maxAttempts: number; dedupeHorizon: number; maxIntentAgeMs: number; maxIntentBytes: number;
   draftsAllowed?: boolean;
   /** ADR 0003: how contributor-facing comments are headed and signed. */
@@ -23,7 +23,7 @@ export function buildPolicy(w: WardenConfig, o: Orders | null): PolicySnapshot {
   const orders: Orders = o ?? { schemaVersion: 1, programs: [] };
   return {
     repository: w.repository, digest: policyDigest(w, orders), maintainers: [...w.maintainers], operators: [...new Set([...w.maintainers, ...(w.operators ?? [])])],
-    requireIndependentApprover: w.approvals.requireIndependentApprover, actionExpiryHours: w.approvals.actionExpiryHours, mode: w.mode as 'shadow' | 'live', orders,
+    requireIndependentApprover: w.approvals.requireIndependentApprover, actionExpiryHours: w.approvals.actionExpiryHours, mode: w.mode as 'shadow' | 'live', orders, config: w,
     labelStates: w.labels.projection ? w.labels.states : {}, projection: w.labels.projection, stopLabel: w.inbox.stopLabel,
     maxAttempts: w.runtime.budgets.maxOperationRetries, dedupeHorizon: w.inbox.dedupeHorizon, maxIntentAgeMs: w.inbox.maxIntentAgeHours * 3600_000, maxIntentBytes: w.inbox.maxIntentBytes,
     draftsAllowed: w.drafts.allowed, voice: { style: w.voice.style as 'neutral' | 'friendly' | 'terse', signature: w.voice.signature },
