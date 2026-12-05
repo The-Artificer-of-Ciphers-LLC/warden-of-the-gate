@@ -382,6 +382,7 @@ Read at source 2026-12-04 (HIGH for what they are; LOW for any benefit to Warden
 ### Qwen4 interaction profile (owner, 2026-12-04)
 
 Researched 2026-12-04. Qwen4-35B-A3B on mlx-serve: template and effort levels, tool format, server-supported grammar json_schema (unused by Warden), sampling parity; no per-model profile exists in the repo. No inference was run for this note. [QWEN4-INTERACTION-PROFILE.md](QWEN4-INTERACTION-PROFILE.md); [ADR 0033](../adr/0033-per-model-interaction-profile.md) (Proposed).
+Researched 2026-12-05. Direct-API harness vs the OpenCode path for mlx-serve, LiteLLM and Foundry (Kubernetes/Compose portability): the evidence does not favour a rewrite for quality; real harness costs are observability, structured-output plumbing and loopback-only assumptions; a Linux sandbox is needed under every option. [RUST-DIRECT-API-HARNESS-COMPARISON.md](RUST-DIRECT-API-HARNESS-COMPARISON.md) (Proposed, comparison only).
 
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 
