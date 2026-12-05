@@ -2,6 +2,8 @@ import { DEFAULT_TEST_PATHS } from '../verify/frozen.ts';
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
 import { DEFAULT_MUTATION } from '../verify/mutation.ts';
 import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
+import { DEFAULT_ENDPOINT_ID } from './endpoints.ts';
+import type { Endpoint } from './endpoints.ts';
 
 /** Real default materialization. JSON Schema `default` does NOT populate values (PRD section 10), so defaults live here,
  *  pinned to this package/schema behavior. Changing any value is a reviewed behavior change shown by `upgrade --dry-run`. */
@@ -11,7 +13,7 @@ export interface Sampling { temperature?: number; topP?: number; topK?: number; 
 /** ADR 0033 (Proposed) per-model interaction profile, keyed by a modelPool id. Every key is optional and an unset key sends nothing (a null limit is unbounded, never a default). `sampling` is not repeated here: it stays in `runtime.sampling` and
  *  is read through `effectiveProfile` (config/profile.ts). `effort` is from a closed set ("default" sends nothing; "off" is rendered per channel); `sentVia` says how the word travels. */
 export interface ModelProfile {
-  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none' };
+  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none'; /** The chat-template kwarg that carries the effort word; only for sentVia chat-template-kwarg. A server fact, so a profile field and not a word in code. */ kwarg?: string };
   /** `mode` is for a request that declares no tools; `withTools` is for one that does (default prompt-only: a server may skip the grammar when tools are declared). */
   structuredOutput?: { mode: 'prompt-only' | 'json-schema'; target?: 'response_format' | 'sdk-format'; withTools?: 'prompt-only' | 'json-schema'; tasks?: string[] };
   window?: { context?: number | null; output?: number | null };
@@ -42,7 +44,9 @@ export const DEFAULT_WARDEN = {
   /** What one review shows; the ledger keeps every finding either way. */
   review: { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {
-    harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], provider: 'local', remoteFallback: false, isolation: 'seatbelt',
+    harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], remoteFallback: false,
+    /** W-4 endpoint registry (MODEL-CONNECTIONS rulings). Empty here: a file that writes none gets the built-in mlx-serve entry at load (config/load.ts), built from its modelPool. */
+    endpoints: [] as Endpoint[], defaultEndpoint: DEFAULT_ENDPOINT_ID as string, provider: undefined as 'local' | undefined, isolation: 'seatbelt',
     budgets: { maxItems: 10, maxOperationRetries: 5, maxFactoryImplementationPrs: 1,
       /** Session budgets (model turns, tool calls, wall time, and the run's wall time): none by default. Owner ruling 2026-11-29: "i want every limit removed that isn't measured
        *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
@@ -77,8 +81,8 @@ export const DEFAULT_WARDEN = {
 };
 
 /** Fields the schema forces to a fixed value or that setup writes into starter files. Mandatory limits (never weakened):
- *  blocker gate on, no remote fallback, local provider only, human gate classes in policy.ts. */
-export const MANDATORY = ['gates.blocker=true', 'runtime.remoteFallback=false', 'runtime.provider=local'] as const;
+ *  blocker gate on, no remote fallback, human gate classes in policy.ts. Endpoint tier policy (grants) is in policy.ts. */
+export const MANDATORY = ['gates.blocker=true', 'runtime.remoteFallback=false'] as const;
 
 export function deepMerge<T>(base: T, over: unknown): T {
   if (over === undefined) return structuredClone(base);

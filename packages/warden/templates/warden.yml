@@ -19,7 +19,7 @@ inbox:
 #   modelPool: [my-model]
 #   profiles:
 #     my-model:
-#       reasoning: {effort: high, sentVia: reasoning_effort}   # sentVia: chat-template-kwarg | reasoning_effort | enable_thinking | none
+#       reasoning: {effort: high, sentVia: reasoning_effort}   # sentVia: chat-template-kwarg (also needs kwarg: <template variable name>) | reasoning_effort | enable_thinking | none
 #       structuredOutput: {mode: prompt-only}                     # or {mode: json-schema, target: response_format, withTools: prompt-only, tasks: [retro]}
 #       window: {context: null, output: null}                     # integers once measured
 #       notes: "quirks, each cited and marked verified or claimed"

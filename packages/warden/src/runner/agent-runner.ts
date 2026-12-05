@@ -1,5 +1,6 @@
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import { ajv, ajvMessages } from '../config/schemas.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
 
 /** The single thin seam between warden-core and a harness (ADR 0006). No plugin framework, no second adapter in P1. Harness differences
  *  (launching headless sessions, obtaining structured output, pinning tools) live inside an adapter; the core never changes per harness. */
@@ -9,7 +10,7 @@ export interface Budgets { maxToolCalls: number; maxModelTurns: number; wallTime
 export const NO_BUDGETS: Budgets = { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity };
 /** `workspace`: a directory the session may work in (writable only when asked). Without it the packet directory is the read-only workspace. */
 export interface SessionRequest { task: string; item: number; packetDir: string; tools: ToolSurface; resultSchema: object; budgets: Budgets; expectedModel: string; workspace?: { dir: string; writable: boolean; /** Workspace-relative paths the OS refuses to let the session change (ADR 0014 frozen tests). */ denyWrite?: string[] }; /** The packet holds a read-only snapshot of the repository under ./repo: the session may read and list it, nothing else. */ repoContext?: boolean; /** Set by runValidated: the schema check as a function, so a harness can put the validator's own message back to the model in its one repair round instead of failing a reply that parsed but did not fit the schema. Returns the problem, or null when the value fits. */ check?: (value: unknown) => string | null }
-export interface PreflightReport { ok: boolean; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
+export interface PreflightReport { ok: boolean; /** The interaction profile the runner actually applied (ADR 0033 d3), for verdict provenance. Absent: none applied. */ profile?: EffectiveProfile; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
 /** The harness as a run records it: its name plus the version the preflight observed (e.g. "opencode 2.4.1"). A configured label that already
  *  carries a version keeps it only when nothing was observed; an observed version always replaces it. */
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;

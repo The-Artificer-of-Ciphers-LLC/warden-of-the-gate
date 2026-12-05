@@ -10,6 +10,7 @@ import { outputContract, repairPrompt } from './agent-runner.ts';
 import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
 
 /** The OpenCode adapter (ADR 0006), lifted from the P0 runtime proof. One fresh serial session per call: a contained headless server
  *  on a random loopback port, hardened environment and isolated XDG state, a deny-all tool surface, local-only provider. The packet is inlined
@@ -37,7 +38,7 @@ export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages
 export const REPLY_TRACE_CHARS = 20_000;
 /** `prompt-only` (default): the schema is only in the prompt. `json-schema`: tool-less tasks also send `response_format` json_schema (server-side grammar); Ajv stays the gate. */
 export type StructuredOutputMode = 'prompt-only' | 'json-schema';
-export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
+export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** ADR 0033: the effective interaction profile (config/profile.ts). It fills what an explicit option leaves unset: window, sampling, structured-output mode (with its target, task list and withTools rule) and the reasoning effort sent to the server. An explicit option wins (a `--context-limit` flag is recorded as an override in the profile itself). Reported in the preflight for provenance. */ profile?: EffectiveProfile | null; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
 
 export function classifyBaseURL(raw: string): { local: boolean; host: string; port?: number; reason?: string } {
   let u: URL; try { u = new URL(raw); } catch { return { local: false, host: raw, reason: 'unparseable URL' }; }
@@ -58,6 +59,19 @@ export function openCodeVersionProblem(version: string, floor: string = OPENCODE
   if (ma !== OPENCODE_MAJOR) return `opencode ${version} is outside the supported range ${SUPPORTED_OPENCODE} (major ${ma}, Warden supports ${OPENCODE_MAJOR}.x)`;
   if (ma < fa || (ma === fa && (mi < fi || (mi === fi && pa < fp)))) return `opencode ${version} is older than ${floor}, the lowest supported version (${SUPPORTED_OPENCODE})`;
   return undefined;
+}
+
+/** The request-body fields that carry the profile's reasoning effort, by the channel the profile names (ADR 0033 d1): `reasoning_effort` is the OpenAI field, `chat_template_kwargs.<kwarg>` is the template variable
+ *  the profile names (Warden does not pick a model's variable), `enable_thinking` can only switch thinking off. "off" is stored as intent and rendered per channel: the OpenAI field takes `none` (verified on the
+ *  live server, `off` there becomes `high`), a template kwarg takes the template's own word `off`. "default", sentVia `none`, an unset effort and a kwarg channel with no kwarg name send nothing. */
+export function reasoningBody(r: NonNullable<EffectiveProfile['reasoning']> | undefined): Record<string, unknown> | undefined {
+  if (!r || r.effort === undefined || r.effort === 'default') return undefined;
+  switch (r.sentVia) {
+    case 'reasoning_effort': return { reasoning_effort: r.effort === 'off' ? 'none' : r.effort };
+    case 'chat-template-kwarg': return r.kwarg ? { chat_template_kwargs: { [r.kwarg]: r.effort } } : undefined;
+    case 'enable_thinking': return r.effort === 'off' ? { enable_thinking: false } : undefined;
+    default: return undefined;
+  }
 }
 
 /** OpenCode V2 merges a model entry's `body` into each request it sends for that model (opencode.ai/docs/providers.md, model fields). The keys are the
@@ -148,10 +162,14 @@ export class OpenCodeRunner implements AgentRunner {
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
   private trace?: (event: OpenCodeTrace) => void;
-  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace' | 'structuredOutput'>> & { minVersion: string; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string }; structuredOutput?: StructuredOutputMode };
-  constructor(o: OpenCodeOptions) {
-    this.trace = o.trace;
-    this.o = { bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
+  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace' | 'structuredOutput' | 'profile'>> & { minVersion: string; profile?: EffectiveProfile; reasoning?: EffectiveProfile['reasoning']; structuredTasks?: string[]; structuredWithTools?: StructuredOutputMode; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string }; structuredOutput?: StructuredOutputMode };
+  constructor(opts: OpenCodeOptions) {
+    this.trace = opts.trace;
+    const prof = opts.profile ?? undefined; const so = prof?.structuredOutput;
+    // The profile fills only what an explicit option leaves unset (ADR 0033 d1: one home; a flag still overrides).
+    const o: OpenCodeOptions = { ...opts, contextLimit: opts.contextLimit ?? prof?.window?.context, outputLimit: opts.outputLimit ?? prof?.window?.output, sampling: opts.sampling ?? prof?.sampling, structuredOutput: opts.structuredOutput ?? so?.mode };
+    this.o = { ...(prof ? { profile: structuredClone(prof) } : {}), ...(prof?.reasoning ? { reasoning: { ...prof.reasoning } } : {}), ...(so?.tasks ? { structuredTasks: [...so.tasks] } : {}), ...(so?.withTools === 'json-schema' ? { structuredWithTools: so.withTools } : {}),
+      bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
       ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}), ...(o.structuredOutput === 'json-schema' ? { structuredOutput: o.structuredOutput } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
   }
@@ -170,14 +188,16 @@ export class OpenCodeRunner implements AgentRunner {
   /** The request-body field that asks the server for grammar-constrained JSON, or nothing: only when `structuredOutput` is `json-schema`, a request is known, and its task has no tools
    *  (a tool-calling turn must not be constrained to the final schema; ADR 0033 d4). */
   private responseFormat(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Record<string, unknown> | undefined {
-    if (this.o.structuredOutput !== 'json-schema' || !req || req.tools.allow.length > 0) return undefined;
+    if (this.o.structuredOutput !== 'json-schema' || !req) return undefined;
+    if (this.o.structuredTasks && !this.o.structuredTasks.includes(req.task)) return undefined;   // a task the profile does not list stays prompt-only
+    if (req.tools.allow.length > 0 && this.o.structuredWithTools !== 'json-schema') return undefined;   // only a profile that says withTools: json-schema constrains a request that carries tools
     return { response_format: { type: 'json_schema', json_schema: { name: `warden_${req.task}`.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64), schema: req.resultSchema } } };
   }
 
   private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...this.responseFormat(req) };
+    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(this.o.reasoning), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
       providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
@@ -234,6 +254,8 @@ export class OpenCodeRunner implements AgentRunner {
     const st = await containmentSelfTest().catch((e) => ({ ok: false, observed: {}, failures: [String(e)] }));
     if (st.ok) rep.isolation = 'seatbelt'; else failures.push(`containment not verified: ${st.failures.join('; ')}`);
     const w = this.windowProblem(); if (w) failures.push(w);
+    if (this.o.profile?.structuredOutput?.target === 'sdk-format') failures.push('structured-output target sdk-format is not implemented by this runner (only response_format is); the profile would be silently ignored');
+    if (this.o.profile) rep.profile = structuredClone(this.o.profile);
     const c = classifyBaseURL(this.o.baseURL);
     if (!c.local) failures.push(`provider endpoint is not loopback: ${c.reason}`);
     else {

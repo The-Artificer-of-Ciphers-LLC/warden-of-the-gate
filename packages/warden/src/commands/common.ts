@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden, workingTree } from '../config/load.ts';
+import { effectiveProfile } from '../config/profile.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
 import { trustedSource, workingTreeDrift } from '../config/trusted.ts';
 import type { Orders, WardenConfig } from '../config/load.ts';
 import { InstanceStorage, wardenHome } from '../storage/instance.ts';
@@ -34,6 +36,12 @@ export const modelLimits = (f: Flags): { contextLimit?: number; outputLimit?: nu
   const n = (k: string) => { const v = str(f, k); return v === undefined ? undefined : Number(v); };
   const c = n('context-limit'); const o = n('output-limit');
   return { ...(c !== undefined ? { contextLimit: c } : {}), ...(o !== undefined ? { outputLimit: o } : {}) };
+};
+/** What a runner is built from for one pool model: the window flags as typed (a non-number still reaches the runner so it refuses with a reason) plus the model's effective interaction profile (ADR 0033),
+ *  which already holds the window with any flag override marked, sampling, effort and structured-output mode. With no profile and no flag the request is exactly what it was before profiles existed. */
+export const profileOptions = (cfg: Pick<WardenConfig, 'runtime'>, poolId: string, f: Flags): { contextLimit?: number; outputLimit?: number; profile?: EffectiveProfile } => {
+  const lim = modelLimits(f); const profile = effectiveProfile(cfg, poolId, { contextLimit: lim.contextLimit, outputLimit: lim.outputLimit });
+  return { ...lim, ...(profile ? { profile } : {}) };
 };
 /** `--max-prompt-chars N`: an operator's cap on the prompt, in characters. Unset: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured").
  *  The earlier cap was the window at an estimated 3 characters a token, which nothing measured; each session now records its prompt length and token counts instead. */

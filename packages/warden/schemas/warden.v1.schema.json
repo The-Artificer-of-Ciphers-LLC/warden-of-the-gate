@@ -143,9 +143,45 @@
           }
         },
         "provider": {
+          "description": "Deprecated (W-4): the old single-provider switch, read for one release. Use runtime.endpoints. A value other than local is refused.",
           "enum": [
             "local"
           ]
+        },
+        "defaultEndpoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of the runtime.endpoints entry a run uses when it names none. With no endpoints written, the built-in mlx-serve entry is the default."
+        },
+        "endpoints": {
+          "type": "array",
+          "description": "Approved model endpoints (W-4, MODEL-CONNECTIONS rulings 2026-11-24..29): runs may use only a listed endpoint. Written entries replace the built-in mlx-serve default. Normal TLS certificate verification is always on; there is no option to change it. The base URL must be https unless it is loopback and must carry no credentials (both checked at load).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "apiStyle", "baseUrl", "tier", "models"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+              "apiStyle": { "enum": ["openai-chat-completions", "openai-responses", "anthropic-messages"] },
+              "baseUrl": { "type": "string", "minLength": 1 },
+              "tier": { "enum": ["local", "self-hosted-remote", "vendor-remote", "frontier"], "description": "local means no per-token cost, declared here; it is not a privacy claim (ruling 2026-11-29)." },
+              "keyEnv": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$", "description": "Name of the environment variable that holds the API key. Never the key itself." },
+              "models": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Exact model ids, no wildcards." },
+              "classification": { "type": "string", "minLength": 1, "description": "Highest repository data classification this endpoint may receive." },
+              "grant": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["model", "classification", "monthlyCap", "perTaskCap"],
+                "description": "Standing grant (ruling 2026-11-28), required for remote and frontier tiers: names the exact model id and the highest classification; any change to the endpoint, model or classification voids it.",
+                "properties": {
+                  "model": { "type": "string", "minLength": 1 },
+                  "classification": { "type": "string", "minLength": 1 },
+                  "monthlyCap": { "type": "number", "exclusiveMinimum": 0 },
+                  "perTaskCap": { "type": "number", "exclusiveMinimum": 0 }
+                }
+              }
+            }
+          }
         },
         "remoteFallback": {
           "const": false
@@ -282,6 +318,12 @@
                   "sentVia": {
                     "enum": ["chat-template-kwarg", "reasoning_effort", "enable_thinking", "none"],
                     "description": "How the word is sent. A named effort needs a sentVia other than none."
+                  },
+                  "kwarg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "description": "Name of the chat-template kwarg that carries the effort word (sent as chat_template_kwargs.<kwarg>). Required when sentVia is chat-template-kwarg and only then: which kwarg a server's template reads is that server's fact, so Warden does not pick one."
                   }
                 }
               },
