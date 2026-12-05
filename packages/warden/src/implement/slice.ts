@@ -34,6 +34,7 @@ import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
 import { readFileSync } from 'node:fs';
 import { citationFindings, citationsSchema, pinSpec, pinnedSpecSources, resolveCitations } from './citations.ts';
 import type { PinnedSpec } from './citations.ts';
+import { pinnedCriteriaSources } from '../approvals/criteria.ts';
 import type { Citation, UnresolvedCitation } from './citations.ts';
 import type { MutationCfg } from '../verify/mutation.ts';
 
@@ -127,7 +128,9 @@ export async function eligibility(o: Pick<ImplementOpts, 'item' | 'policy' | 'cf
   if (!kind) return no('Only triaged bugs and approved features are implemented; this item has no work kind.', 'no-work-kind');
   if (!c.checks.length) return no('No repository checks are configured (verify.checks in warden.yml on the default branch): without them no evidence is possible, so nothing is implemented.', 'no-checks-configured');
   if (kind === 'feature') {
-    const ap = Object.values(l.approvals).find((a) => a.type === 'feature-design' && a.status === 'approved' && (!l.evidence.criteriaDigest || a.binding.revision === l.evidence.criteriaDigest));
+    // Owner ruling 2026-12-05: a feature with no criteria digest is never started (it used to skip the match). The approved criteria text pinned beside the digest is what its spec citations resolve against.
+    if (!l.evidence.criteriaDigest) return no('A feature needs its approved criteria recorded (a criteria digest and text on the ledger): run `warden approvals revise --criteria-text ...` first.', 'no-criteria-digest');
+    const ap = Object.values(l.approvals).find((a) => a.type === 'feature-design' && a.status === 'approved' && a.binding.revision === l.evidence.criteriaDigest);
     if (!ap) return no('A feature needs an approved scope whose criteria revision still matches.', 'feature-not-approved');
   }
   // ADR 0015: planned work that will cross a boundary class comes to the maintainer as a proposed design first (`warden design-card`); Warden builds on the answers. Read from the issue text by fixed rules.
@@ -237,7 +240,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     }
     const fin = model as ImplOutput; note('verified', `${turn} fix session(s)`);
     // ADR 0018: every rule the session cited must resolve against the TRUSTED BASE (ORDERS programs and effective warden.yml from the policy snapshot; the approved issue text). An unresolved citation blocks the PR.
-    const pin = kind === 'bug' ? pinnedSpecSources(rec.specSnapshot) : { unavailable: 'approved criteria text is not recorded for features (only its digest is), so a spec quotation cannot be checked' };
+    const pin = kind === 'bug' ? pinnedSpecSources(rec.specSnapshot) : pinnedCriteriaSources(l.evidence);   // a feature: the approved criteria text on the ledger, verified against its digest at use time
     const cites = resolveCitations(fin.citations, { orders: o.policy.orders, config: o.policy.config, spec: 'spec' in pin ? pin.spec : [], specUnavailable: 'unavailable' in pin ? pin.unavailable : undefined });
     if (!cites.ok) { rec.unresolvedCitations = cites.unresolved; return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}`, 'unresolved-citation'); }
     rec.unresolvedCitations = undefined;

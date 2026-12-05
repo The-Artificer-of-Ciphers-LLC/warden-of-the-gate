@@ -4,6 +4,7 @@ import { evaluate } from '../config/policy.ts';
 import type { ActionQuery } from '../config/policy.ts';
 import type { Intent } from '../writer/protocol.ts';
 import { digest, iso } from '../util.ts';
+import { MAX_CRITERIA_CHARS, criteriaDigestOf } from './criteria.ts';
 
 /** Decision produced by a reducer. `apply` runs before the commit even when `accept` is false (e.g. marking an approval expired). */
 export interface DecisionRecord { approvalId: string; item: number; action: string; type: string; decision: 'approved' | 'denied'; by: string; at: string; source: string; reason?: string; binding: ApprovalBinding; policyDigest: string }
@@ -124,12 +125,15 @@ export function decideApproval(l: Ledger, i: Intent, c: ApprovalCtx): Decision {
 
 /** Evidence/revision changed outside a decision: invalidate affected approvals with an auditable reason. */
 export function revisionUpdate(l: Ledger, i: Intent, c: ApprovalCtx): Decision {
-  const p = i.payload as Partial<{ head: string; base: string; revision: string; evidenceDigest: string; criteriaDigest: string }>;
+  const p = i.payload as Partial<{ head: string; base: string; revision: string; evidenceDigest: string; criteriaDigest: string; criteriaText: string }>;
+  if (p.criteriaText !== undefined && (typeof p.criteriaText !== 'string' || !p.criteriaText || p.criteriaText.length > MAX_CRITERIA_CHARS)) return rej('invalid-criteria-text', `Revision update rejected: the criteria text must be a non-empty string of at most ${MAX_CRITERIA_CHARS} characters.`);
+  // The digest is COMPUTED from the text; a digest sent with text is ignored. A bare digest (older callers) is kept but the stored text is cleared, so it is unpinned and spec citations do not resolve.
+  const crit = p.criteriaText !== undefined ? { criteriaDigest: criteriaDigestOf(p.criteriaText), criteriaText: p.criteriaText } : p.criteriaDigest ? { criteriaDigest: p.criteriaDigest, criteriaText: undefined } : null;
   return {
     accept: true,
     apply: (led) => {
       if (led.kind === 'issue' && p.head) return; // issues never carry a PR head
-      led.evidence = { ...led.evidence, ...(led.kind === 'pr' && p.head ? { head: p.head } : {}), ...(p.base ? { base: p.base } : {}), ...(p.revision ? { revision: p.revision } : {}), ...(p.evidenceDigest !== undefined ? { evidenceDigest: p.evidenceDigest } : {}), ...(p.criteriaDigest ? { criteriaDigest: p.criteriaDigest } : {}), policyDigest: c.policy.digest, updatedAt: iso(c.now) };
+      led.evidence = { ...led.evidence, ...(led.kind === 'pr' && p.head ? { head: p.head } : {}), ...(p.base ? { base: p.base } : {}), ...(p.revision ? { revision: p.revision } : {}), ...(p.evidenceDigest !== undefined ? { evidenceDigest: p.evidenceDigest } : {}), ...(crit ?? {}), policyDigest: c.policy.digest, updatedAt: iso(c.now) };
       for (const a of Object.values(led.approvals)) {
         if (a.status !== 'pending' && a.status !== 'approved') continue;
         const why = bindingStale(a, led, c.policy);

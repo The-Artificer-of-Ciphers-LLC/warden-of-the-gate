@@ -38,7 +38,8 @@ export interface Evidence {
   base?: string;
   policyDigest?: string;
   evidenceDigest?: string;       // digest of material evidence context (checks, verification, tool/model context)
-  criteriaDigest?: string;       // feature/enhancement acceptance criteria revision
+  criteriaDigest?: string;       // feature/enhancement acceptance criteria revision: sha256 of `criteriaText` (approvals/criteria.ts); a digest with no text is unpinned
+  criteriaText?: string;         // the approved criteria text (bounded, MAX_CRITERIA_CHARS); spec citations of a feature resolve against it only
   revision?: string;             // the item revision approvals bind to (PR head sha or issue body/criteria revision)
   updatedAt?: string;
 }
