@@ -39,7 +39,13 @@ Saved reports include:
 
 - The effective replay set SHA256 and execution settings: file-input mode,
   compaction, repository/context-pack options, context/output/prompt settings,
-  client sampling overrides, retry/repair settings and per-task budgets.
+  client sampling overrides, the model's effective interaction profile (ADR 0033; a
+  `--context-limit` or `--output-limit` flag that differs from the profile is recorded as
+  an override), retry/repair settings and per-task budgets.
+- `configurationKey`: the model, harness major version, reasoning effort and channel,
+  sampling and structured-output method, with a digest. The same function builds it for
+  verdict provenance and `warden status` prints it; a report written before it existed
+  shows "not recorded".
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and

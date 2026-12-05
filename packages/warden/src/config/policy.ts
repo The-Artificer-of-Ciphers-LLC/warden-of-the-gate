@@ -69,6 +69,8 @@ export function validateEffective(w: WardenConfig, o: Orders | null, ceiling?: A
   // ADR 0033: the effort word is from a closed set (schema), so which words a model accepts is not hard-coded here; a named word that is never sent, or that its channel cannot carry, would be recorded as if it applied.
   for (const [id, p] of Object.entries(w.runtime.profiles)) {
     const r = p.reasoning; if (r?.effort !== undefined && r.effort !== 'default' && (r.sentVia === undefined || r.sentVia === 'none')) err('profile.effort-unsent', `runtime.profiles.${id}.reasoning names effort ${r.effort} but sentVia is ${r.sentVia ?? 'unset'}: the word would never be sent`);
+    if (r?.sentVia === 'chat-template-kwarg' && r.effort !== undefined && r.effort !== 'default' && !r.kwarg) err('profile.kwarg-unnamed', `runtime.profiles.${id}.reasoning: sentVia chat-template-kwarg needs kwarg, the name of the template variable that carries effort ${r.effort} (a server fact; Warden does not pick one)`);
+    if (r?.kwarg !== undefined && r.sentVia !== 'chat-template-kwarg') err('profile.kwarg-channel', `runtime.profiles.${id}.reasoning: kwarg only applies to sentVia chat-template-kwarg, not ${r.sentVia ?? 'unset'}`);
     if (r?.sentVia === 'enable_thinking' && r.effort !== undefined && r.effort !== 'default' && r.effort !== 'off') err('profile.effort-channel', `runtime.profiles.${id}.reasoning: enable_thinking can only switch thinking off, it cannot carry effort ${r.effort}`);
     if (p.structuredOutput?.withTools === 'json-schema') warn('profile.schema-with-tools', `runtime.profiles.${id}.structuredOutput.withTools is json-schema: a server may skip the grammar when tools are declared (ADR 0033), so the reply is still checked by Ajv and nothing is guaranteed`);
   }
