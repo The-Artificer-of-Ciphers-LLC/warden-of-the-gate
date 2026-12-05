@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { MIN_SPEC_QUOTE, citationFindings, resolveCitations } from '../src/implement/citations.ts';
+import { MAX_PINNED_SPEC_CHARS, MIN_SPEC_QUOTE, citationFindings, pinSpec, pinnedSpecSources, resolveCitations } from '../src/implement/citations.ts';
 import type { CitationSources } from '../src/implement/citations.ts';
 import { implFixSchema, implResultSchema } from '../src/implement/slice.ts';
 import { DEFAULT_WARDEN } from '../src/config/defaults.ts';
@@ -66,4 +66,19 @@ test('the Implement result schema accepts a well-formed citations field and reje
     assert.equal(validate(s, { ...BODY, citations: [{ kind: 'spec', ref: 'x', extra: 1 }] }).ok, false);
     assert.equal(validate(s, { ...BODY, citations: 'ORDERS' }).ok, false);
   }
+});
+
+test('a pinned spec resolves only while it hashes to its digest; a missing, malformed or altered pin yields an unavailable reason, and every spec citation then fails with it', () => {
+  const p = pinSpec('Import files', SPEC); assert.ok(p.sha256.length === 64 && !p.truncated);
+  const ok = pinnedSpecSources(p); assert.ok('spec' in ok); assert.equal(resolveCitations([{ kind: 'spec', ref: 'Rows with a blank id are skipped, not failed.' }], { ...SOURCES, spec: ok.spec }).ok, true);
+  for (const bad of [undefined, null, 'x', { ...p, body: 'edited after pinning' }, { ...p, sha256: 'f'.repeat(64) }, { ...p, title: 7 }, { title: 't', body: 'b' }]) {
+    const u = pinnedSpecSources(bad); assert.ok('unavailable' in u, JSON.stringify(bad));
+    const r = resolveCitations([{ kind: 'spec', ref: 'Rows with a blank id are skipped, not failed.' }], { ...SOURCES, spec: [SPEC], specUnavailable: u.unavailable });
+    assert.equal(r.ok, false); assert.equal(r.unresolved[0].reason, u.unavailable);
+  }
+});
+
+test('a pinned spec is bounded: oversize text is cut before it is hashed, so a quotation from the cut part cannot resolve', () => {
+  const p = pinSpec('t', 'a'.repeat(MAX_PINNED_SPEC_CHARS) + ' tail beyond the bound'); assert.equal(p.body.length, MAX_PINNED_SPEC_CHARS); assert.equal(p.truncated, true);
+  const s = pinnedSpecSources(p); assert.ok('spec' in s); assert.equal(resolveCitations([{ kind: 'spec', ref: 'tail beyond the bound' }], { ...SOURCES, spec: s.spec }).ok, false);
 });
