@@ -1,10 +1,12 @@
 # Keeps armed Dependabot PRs up to date with main so auto-merge can finish under the "require branches to be up to date" ruleset.
 # Why: `gh pr merge --auto` only waits for checks; it never updates the branch. Dependabot rebases on conflict or manifest change, not
-# when a PR is merely behind (dependabot-core#2224). So after any merge to main the other armed PRs go BEHIND and stall.
-# Fix: after each push to main (and on a schedule, and by hand), ask Dependabot to rebase ONE armed PR that is behind. Dependabot's own
-# force-push runs the required checks normally, which a GITHUB_TOKEN-made push would not. One at a time on purpose: rebasing all of them
-# only makes the rest behind again as soon as the first merges; the next push to main re-runs this and takes the next one.
+# when a PR is merely behind (dependabot-core#2224), and it refuses a `@dependabot rebase` comment from the workflow token ("only users
+# with push access can use that command", observed 2026-12-05). A branch update made with GITHUB_TOKEN starts no workflows, so required
+# checks would never run on it. A GitHub App installation token does start them. So: after each push to main (and on a schedule, and by
+# hand) update ONE armed PR that is behind, using an App token. One at a time on purpose: updating all of them only makes the rest behind
+# again as soon as the first merges; the next push to main re-runs this and takes the next one.
 # This workflow NEVER merges and never touches a PR whose auto-merge is not armed (major bumps stay with the owner).
+# It does nothing (and does not fail) until the repository secrets APP_ID and APP_PRIVATE_KEY exist: see docs/dependabot-keep-current.md.
 # Research: docs/research/DEPENDABOT-AUTOMERGE-STALL-FIX.md
 name: dependabot-keep-current
 
@@ -22,17 +24,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  rebase-one:
+  update-one:
     if: github.repository == 'The-Artificer-of-Ciphers-LLC/warden-of-the-gate'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      pull-requests: write
       contents: read
+    env:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_KEY_SET: ${{ secrets.APP_PRIVATE_KEY != '' }}
     steps:
-      - name: Ask Dependabot to rebase one armed PR that is behind main
+      - name: Check the App credentials exist
+        id: creds
+        run: |
+          if [ -n "$APP_ID" ] && [ "$APP_KEY_SET" = "true" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "APP_ID / APP_PRIVATE_KEY are not set: nothing to do (see docs/dependabot-keep-current.md)"; fi
+      - name: Create an App token
+        id: app
+        if: steps.creds.outputs.ready == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Update one armed Dependabot PR that is behind main
+        if: steps.creds.outputs.ready == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -43,10 +62,7 @@ jobs:
             sha=$(gh pr view "$n" --repo "$REPO" --json headRefOid --jq .headRefOid)
             behind=$(gh api "repos/$REPO/compare/main...$sha" --jq .behind_by)
             if [ "$behind" = "0" ]; then echo "#$n is up to date"; continue; fi
-            # Do not nag: skip if the latest comment already is the rebase request (Dependabot has not acted yet).
-            last=$(gh pr view "$n" --repo "$REPO" --json comments --jq '.comments[-1].body // ""')
-            if [ "$last" = "@dependabot rebase" ]; then echo "#$n: rebase already requested, waiting"; continue; fi
-            echo "#$n is $behind commit(s) behind main: requesting a Dependabot rebase"
-            gh pr comment "$n" --repo "$REPO" --body '@dependabot rebase'
-            break   # one per run; the next push to main (or the schedule) takes the next one
+            echo "#$n is $behind commit(s) behind main: updating the branch"
+            # A conflict makes this fail (422); Dependabot rebases conflicted PRs itself, so move on to the next PR.
+            if gh api -X PUT "repos/$REPO/pulls/$n/update-branch" --silent; then break; else echo "#$n could not be updated (conflict?); trying the next"; fi
           done
