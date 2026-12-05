@@ -49,7 +49,7 @@ Scope: the eight talk and MCP notes of 2026-12-01 to 2026-12-04 (Fraser includin
 
 **Unchanged and consistent.** ADR 0030 and the PRD **[M]** passages read correctly against Kumar (tool surface as configuration) and Cefalu/Horthy (no model orchestrator, no shared-notes trust). The implementation plan and trace track no proposed (**[C]**, **[M]**, ADR 0028 to 0032) items, so nothing was added there.
 
-**Open for the owner.** Accept or amend: ADR 0015 amendment and PRD **[F]**; PRD **[J]** and **[D]**; ADR 0028 ladder; ADR 0032 and its four questions. Whether ADR 0031 was reserved for something. Whether ADR 0013's "60,000-character prompt limit" clamp still exists in code now that the PRD removes unmeasured prompt limits. Dodds has no saved transcript, so its timestamps cannot be re-checked here.
+**Open for the owner.** Accept or amend: ADR 0015 amendment and PRD **[F]**; PRD **[J]** and **[D]**; ADR 0028 ladder; ADR 0032 and its four questions. Whether ADR 0031 was reserved for something. (Resolved 2026-12-05: ADR 0013's "60,000-character prompt limit" clamp is gone from the code; the context pack is clamped to the room left only when `--max-prompt-chars` is set, and ADR 0013 now says so.) Dodds has no saved transcript, so its timestamps cannot be re-checked here.
 
 **Not verified.** Vendor and talk claims beyond what each note already marks unverified; the Dodds note's quotes; that `doorFor`'s boundary hits are exposed in a form a card can print without a code change.
 
