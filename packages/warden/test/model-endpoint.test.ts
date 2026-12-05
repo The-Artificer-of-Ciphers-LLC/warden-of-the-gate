@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { stringify } from 'yaml';
+import { cliEnv } from './cli-env.ts';
+import type { Env } from './cli-env.ts';
+import { main } from '../src/cli.ts';
+import { loadWarden } from '../src/config/load.ts';
+import type { WardenConfig } from '../src/config/load.ts';
+import { chooseEndpoint } from '../src/config/endpoints.ts';
+import { deprecationNotices, modelUrlFlag } from '../src/commands/model-endpoint.ts';
+import { replay } from '../src/commands/replay.ts';
+
+/** WP-6: W-5 (#67) the `--lmstudio-url` alias becomes a deprecated shim and the commands resolve their endpoint through the registry; W-7 (#66) external-endpoint policy per tier.
+ *  Nothing here reaches a network: the commands get a fake fetch. */
+const cfgWith = (endpoints: object[], extra: Record<string, unknown> = {}): WardenConfig => {
+  const base = loadFrom(); return { ...base, runtime: { ...base.runtime, endpoints, defaultEndpoint: (endpoints[0] as { id: string }).id, modelPool: ['m1'], ...extra } } as unknown as WardenConfig;
+};
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+function loadFrom(): WardenConfig {
+  const d = mkdtempSync(join(tmpdir(), 'me-')); mkdirSync(join(d, '.github')); writeFileSync(join(d, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n');
+  return loadWarden(d).value!;
+}
+const LOCAL = { id: 'e1', apiStyle: 'openai-chat-completions', baseUrl: 'http://127.0.0.1:9999/v1', tier: 'local', models: ['m1'] };
+const REMOTE = { id: 'r1', apiStyle: 'openai-chat-completions', baseUrl: 'https://models.example.org/v1', tier: 'self-hosted-remote', keyEnv: 'R1_KEY', models: ['m1'], classification: 'internal', grant: { model: 'm1', classification: 'internal', monthlyCap: 100, perTaskCap: 5 } };
+
+test('W-5: --lmstudio-url draws one deprecation notice naming the replacement, and still supplies the URL; --model-url wins when both are given', () => {
+  assert.deepEqual(deprecationNotices({}), []);
+  const n = deprecationNotices({ 'lmstudio-url': 'http://127.0.0.1:1/v1' }); assert.equal(n.length, 1); assert.match(n[0], /--lmstudio-url is deprecated.*--model-url/);
+  assert.equal(modelUrlFlag({ 'lmstudio-url': 'http://127.0.0.1:1/v1' }), 'http://127.0.0.1:1/v1');
+  assert.equal(modelUrlFlag({ 'lmstudio-url': 'http://127.0.0.1:1/v1', 'model-url': 'http://127.0.0.1:2/v1' }), 'http://127.0.0.1:2/v1');
+  assert.equal(modelUrlFlag({}), undefined);
+});
+
+test('W-5: replay prints the deprecation notice on stderr before anything else and carries on', async () => {
+  const seen: string[] = [];
+  const r = await replay({ cwd: process.cwd(), env: {}, now: Date.now, err: (s) => seen.push(s), flags: { 'inference-backend': 'other', 'lmstudio-url': 'http://127.0.0.1:1/v1' } });
+  assert.match(r.text, /must be mlx-serve or broker/); assert.equal(seen.length, 1); assert.match(seen[0], /--lmstudio-url is deprecated/);
+});
+
+test('W-5: run prints the notice too (also on a dry run), and the source has no other use of the old name outside the shim and the OpenCode deny list', async (t) => {
+  const e = await cliEnv(); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const r = await e.run('run', '--task', 'review', '--dry-run', '--lmstudio-url', 'http://127.0.0.1:1/v1');
+  assert.equal(r.code, 0); assert.match(r.err, /--lmstudio-url is deprecated/);
+  assert.doesNotMatch((await e.run('run', '--task', 'review', '--dry-run', '--model-url', 'http://127.0.0.1:1/v1')).err, /deprecated/);
+  const hits: string[] = [];
+  const walk = (dir: string) => { for (const f of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, f.name); if (f.isDirectory()) walk(p); else if (/\.ts$/.test(f.name) && /lmstudio/i.test(readFileSync(p, 'utf8'))) hits.push(p.replace(/.*\/src\//, 'src/')); } };
+  walk(join(import.meta.dirname, '..', 'src'));
+  assert.deepEqual(hits.sort(), ['src/commands/model-endpoint.ts', 'src/runner/opencode.ts']);
+});
+
+test('W-5/W-7: with no flag the run uses the registered default endpoint (not a hard-coded URL); --endpoint picks another; an unlisted id fails before any model call', () => {
+  const w = cfgWith([LOCAL, { ...LOCAL, id: 'e2', baseUrl: 'http://127.0.0.1:8888/v1' }]);
+  const a = chooseEndpoint(w, { modelId: 'm1', env: {} }); assert.ok(a.ok); assert.equal(a.endpoint.id, 'e1'); assert.equal(a.baseUrl, 'http://127.0.0.1:9999/v1');
+  const b = chooseEndpoint(w, { endpointId: 'e2', modelId: 'm1', env: {} }); assert.ok(b.ok); assert.equal(b.baseUrl, 'http://127.0.0.1:8888/v1');
+  const c = chooseEndpoint(w, { endpointId: 'nope', modelId: 'm1', env: {} }); assert.ok(!c.ok); assert.equal(c.code, 'endpoint-unregistered'); assert.match(c.reason, /nope.*registered: e1, e2/);
+});
+
+test('W-7: --model-url must be a registered endpoint URL; the one exception is a loopback URL over a local-tier endpoint, recorded as an override', () => {
+  const w = cfgWith([LOCAL, REMOTE]);
+  const reg = chooseEndpoint(w, { modelUrl: 'http://127.0.0.1:9999/v1/', modelId: 'm1', env: {} }); assert.ok(reg.ok); assert.equal(reg.endpoint.id, 'e1'); assert.equal(reg.override, undefined);
+  const lo = chooseEndpoint(w, { modelUrl: 'http://127.0.0.1:1234/v1', modelId: 'm1', env: {} }); assert.ok(lo.ok); assert.equal(lo.endpoint.id, 'e1'); assert.equal(lo.baseUrl, 'http://127.0.0.1:1234/v1'); assert.equal(lo.override, 'model-url');
+  const ext = chooseEndpoint(w, { modelUrl: 'https://unlisted.example.org/v1', modelId: 'm1', env: {} }); assert.ok(!ext.ok); assert.equal(ext.code, 'url-not-registered');
+  const over = chooseEndpoint(w, { endpointId: 'r1', modelUrl: 'https://other.example.org/v1', modelId: 'm1', env: { R1_KEY: 'k' } }); assert.ok(!over.ok); assert.equal(over.code, 'url-not-registered', 'a remote tier is never re-pointed by a flag');
+});
+
+test('W-7: the model must be listed by the chosen endpoint', () => {
+  const r = chooseEndpoint(cfgWith([LOCAL]), { modelId: 'other', env: {} }); assert.ok(!r.ok); assert.equal(r.code, 'model-not-listed'); assert.match(r.reason, /e1.*other/);
+});
+
+test('W-7: a remote entry listed with a grant and a key passes; without the grant, with a grant for another model, or without its key it is refused with a named reason', () => {
+  const ok = chooseEndpoint(cfgWith([REMOTE]), { modelId: 'm1', env: { R1_KEY: 'sekrit' } }); assert.ok(ok.ok); assert.equal(ok.endpoint.tier, 'self-hosted-remote');
+  const { grant: _g, ...noGrant } = REMOTE;
+  const a = chooseEndpoint(cfgWith([noGrant]), { modelId: 'm1', env: { R1_KEY: 'k' } }); assert.ok(!a.ok); assert.equal(a.code, 'grant-missing');
+  const b = chooseEndpoint(cfgWith([{ ...REMOTE, models: ['m1', 'm2'], grant: { ...REMOTE.grant, model: 'm2' } }]), { modelId: 'm1', env: { R1_KEY: 'k' } }); assert.ok(!b.ok); assert.equal(b.code, 'grant-model');
+  const c = chooseEndpoint(cfgWith([{ ...REMOTE, grant: { ...REMOTE.grant, classification: 'public' } }]), { modelId: 'm1', env: { R1_KEY: 'k' } }); assert.ok(!c.ok); assert.equal(c.code, 'grant-classification');
+  const d = chooseEndpoint(cfgWith([REMOTE]), { modelId: 'm1', env: {} }); assert.ok(!d.ok); assert.equal(d.code, 'key-missing'); assert.match(d.reason, /R1_KEY/);
+});
+
+// --- command level: the gate runs once, before any item work, through the registered endpoint (fake fetch, no network) ---
+async function envWith(endpoints: object[], poolModel = 'm1'): Promise<Env> {
+  const e = await cliEnv(); const cfg = loadWarden(e.repo).value!;
+  e.write('.github/warden.yml', stringify({ ...cfg, runtime: { ...cfg.runtime, endpoints, defaultEndpoint: (endpoints[0] as { id: string }).id, modelPool: [poolModel] } }));
+  return e;
+}
+const runMain = async (e: Env, fetch: typeof globalThis.fetch, ...a: string[]) => {
+  let out = ''; let err = '';
+  const code = await main([...a, '--repo-dir', e.repo, '--home', e.home, '--backend', `sim:${e.world}`, '--json'], { cwd: e.dir, env: { ...e.envVars } as NodeJS.ProcessEnv, out: (s) => (out += s + '\n'), err: (s) => (err += s + '\n'), now: () => e.clock.now, fetch });
+  let data: any = null; try { data = JSON.parse(out); } catch { /* text */ } return { code, data, err };
+};
+const J = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+const goodChat = (urls: string[]) => (async (u: string | URL | Request, init?: RequestInit) => {
+  urls.push(`${init?.method ?? 'GET'} ${String(u)}`); const b = init?.body ? JSON.parse(String(init.body)) : undefined;
+  if (!b) return J({ data: [{ id: 'm1' }] });
+  if (b.tools) return J({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ function: { name: 'warden_probe', arguments: '{"value":"x"}' } }] } }] });
+  return J({ choices: [{ message: { role: 'assistant', content: 'ok' } }] });
+}) as typeof fetch;
+
+test('W-6: a scan checks the registered endpoint once, at its own URL, and records the result in the run record', async (t) => {
+  const e = await envWith([LOCAL]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const urls: string[] = [];
+  const r = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(r.code, 0, JSON.stringify(r.data)); assert.equal(r.data.conformance.ok, true); assert.equal(r.data.conformance.endpoint, 'e1');
+  assert.deepEqual(urls, ['GET http://127.0.0.1:9999/v1/models', 'POST http://127.0.0.1:9999/v1/chat/completions', 'POST http://127.0.0.1:9999/v1/chat/completions'], 'one pass of checks for the whole scan, at the registry URL');
+  const rec = JSON.parse(readFileSync(r.data.reportFile, 'utf8')); assert.equal(rec.conformance.ok, true); assert.equal(rec.conformance.apiStyle, 'openai-chat-completions');
+});
+
+test('W-6: a non-conforming endpoint stops the run before any item work, with the check named; a down endpoint is an outage, not an item failure', async (t) => {
+  const e = await envWith([LOCAL]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const bad = (async (_u: unknown, init?: RequestInit) => (init?.body ? J({ nope: true }) : J({ data: [{ id: 'm1' }] }))) as unknown as typeof fetch;
+  const a = await runMain(e, bad, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(a.code, 4); assert.equal(a.data.outcome, 'blocked'); assert.equal(a.data.reason, 'endpoint-nonconforming'); assert.match(a.data.detail, /minimal-request/); assert.equal(a.data.conformance.ok, false);
+  const down = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+  const b = await runMain(e, down, 'run', '--task', 'review', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(b.code, 4); assert.equal(b.data.reason, 'endpoint-outage'); assert.equal(b.data.conformance.kind, 'outage');
+});
+
+test('W-6/W-7: an endpoint whose style the runner cannot drive, a remote endpoint the loopback-only runner cannot reach, and an unlisted --endpoint are refused with a named reason before any runner exists', async (t) => {
+  const e = await envWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const msgs = (async (_u: unknown, init?: RequestInit) => { const b = init?.body ? JSON.parse(String(init.body)) : undefined; return !b ? J({ data: [{ id: 'm1' }] }) : b.tools ? J({ type: 'message', role: 'assistant', content: [{ type: 'tool_use', name: 'warden_probe', input: { value: 'x' } }] }) : J({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }); }) as unknown as typeof fetch;
+  const a = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(a.code, 4); assert.equal(a.data.reason, 'endpoint-style-unsupported'); assert.equal(a.data.conformance.ok, true, 'it conformed; the adapter cannot drive it');
+  const u = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--endpoint', 'nope');
+  assert.equal(u.code, 4); assert.equal(u.data.reason, 'endpoint-unregistered');
+});
+
+test('W-7: a remote endpoint with its grant and key passes policy and its own style check, then is refused by name because the OpenCode adapter only reaches loopback', async (t) => {
+  const e = await envWith([REMOTE]); t.after(() => rmSync(e.dir, { recursive: true, force: true })); e.envVars.R1_KEY = 'sekrit';
+  const urls: string[] = [];
+  const r = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(r.code, 4); assert.equal(r.data.reason, 'endpoint-not-loopback'); assert.equal(r.data.conformance.ok, true);
+  assert.ok(urls.every((u) => u.includes('https://models.example.org/v1')));
+  assert.ok(!JSON.stringify(r).includes('sekrit'));
+  delete e.envVars.R1_KEY;
+  const k = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
+  assert.equal(k.data.reason, 'key-missing'); assert.match(k.data.detail, /R1_KEY/);
+});
