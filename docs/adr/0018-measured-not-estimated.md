@@ -12,7 +12,7 @@
 
   Decided 2026-11-28: cost compared only on cases both configurations passed, with baselines per harness version and settings.
 
-  Still proposed, awaiting owner review: the treatment of self-assessment and abstentions.
+  Still proposed, working drafts: the treatment of self-assessment and abstentions, and attributing late outcomes to the merge cohort (2026-12-05).
 - **Date:** 2026-11-25 (revised 2026-11-26 and 2026-11-27)
 - **Decided by:** @trek-e for the cited-rule rule, the pause and how it lifts (2026-11-26), and for the weighted scorecard, its default weights and the model scorecard (2026-11-27), and for cost compared where both passed (2026-11-28); pending for self-assessment and abstentions
 - **Research:** [Sumner, "How to Ship Millions of Lines of Agent-Written Code"](../research/TALK-SUMNER-AGENT-WRITTEN-CODE.md), candidate 4; follow-up research on [model scorecards](../research/TALK-SUMNER-AGENT-WRITTEN-CODE.md#2-a-scorecard-that-catches-a-model-not-doing-what-we-expect) and [weighted, robust scorecards](../research/TALK-SUMNER-AGENT-WRITTEN-CODE.md#3-a-weighted-robust-scorecard)
@@ -117,6 +117,7 @@ These parts follow Anthropic's guidance on agent evals and on eval statistics, a
 
 - **Self-assessment is a claim, not evidence.** A session's estimates of effort, impact, risk or feasibility, and its "not worth it" or "infeasible" reasons for abstaining, are recorded as model claims on the item. They never satisfy a gate and never close an item on their own.
 - **Abstentions are revisited.** Retro lists abstentions whose stated reason was a model estimate, so the maintainer can see whether the factory is talking itself out of work it could do.
+- **Hypothesis (2026-12-05): outcomes that arrive after a run belong to the merge cohort, not to the window where they were noticed.** Reverted factory merges, escaped defects and maintainer overrides after merge are known only some time after the PR merged, so the newest window undercounts them by construction, and the short window of the two-window rule is the most affected. The ledger records each such outcome against the PR (and so the merge date) it belongs to. The card shows the newest cohort's rate as "still maturing", beside the merge-to-outcome delay measured from the ledger for earlier cohorts, and no verdict or auto-merge pause is drawn from a maturing cohort alone. No delay value is set here: it comes from the ledger. Confirmed if, on the first pilot ledger, a material share of reverts or escaped defects arrive after the window in which their PR merged; dropped if none do. Basis: the counting argument above, prompted by the closing advice of [Mahdid](../research/TALK-MAHDID-AGENT-SHAPES-LONG-HORIZON-TO-OPEN-ENDED.md#proposed-changes) that outcomes can be delayed; the talk gives no evidence of its own.
 
 ## Consequences
 
