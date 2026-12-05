@@ -41,6 +41,22 @@ test('posting: the cap and drop-below-confidence decide what is posted; the reco
   const m = M([0.9, 0.2, undefined, 0.6]);
   const all = reviewPostIntent({ repo: 'a/b', item: 1, marker: m }); assert.equal((all.payload.findings as unknown[]).length, 4);
   const capped = reviewPostIntent({ repo: 'a/b', item: 1, marker: m, cap: 2 }); assert.equal((capped.payload.findings as unknown[]).length, 2); assert.equal(capped.payload.omitted, 2);
-  const dropped = reviewPostIntent({ repo: 'a/b', item: 1, marker: m, dropBelow: 0.5 }); assert.deepEqual((dropped.payload.findings as Array<{ line: number }>).map((x) => x.line), [1, 3, 4], 'the 0.2 finding is not posted; the one with no reported confidence is kept');
+  const dropped = reviewPostIntent({ repo: 'a/b', item: 1, marker: m, uncertain: { option: 'drop-below-confidence', minConfidence: 0.5 } }); assert.deepEqual((dropped.payload.findings as Array<{ line: number }>).map((x) => x.line), [1, 3, 4], 'the 0.2 finding is not posted; the one with no reported confidence is kept');
   assert.equal(m.findings.length, 4, 'the marker the ledger is recorded from is untouched');
+});
+
+type PostedFinding = { line: number; uncertain?: { option: string; confidence: number; minConfidence: number } };
+test('W-23: each option records itself with every finding it affected; a finding that reports no confidence, or enough of it, is untouched', () => {
+  const m = M([0.9, 0.2, undefined, 0.6]);
+  const decide = reviewPostIntent({ repo: 'a/b', item: 1, marker: m, uncertain: { option: 'maintainer-decides', minConfidence: 0.5 } });
+  const posted = decide.payload.findings as PostedFinding[];
+  assert.deepEqual(posted.map((x) => x.line), [1, 2, 3, 4], 'maintainer-decides posts every finding');
+  assert.deepEqual(posted.find((x) => x.line === 2)!.uncertain, { option: 'maintainer-decides', confidence: 0.2, minConfidence: 0.5 });
+  assert.deepEqual(posted.filter((x) => x.uncertain).map((x) => x.line), [2], 'only the below-minimum finding is marked');
+  assert.equal(decide.payload.dropped, undefined);
+
+  const drop = reviewPostIntent({ repo: 'a/b', item: 1, marker: m, uncertain: { option: 'drop-below-confidence', minConfidence: 0.5 } });
+  assert.deepEqual((drop.payload.findings as PostedFinding[]).map((x) => x.line), [1, 3, 4]);
+  assert.deepEqual(drop.payload.dropped, [{ fingerprint: '0000000000000001', confidence: 0.2, option: 'drop-below-confidence', minConfidence: 0.5 }], 'the dropped finding is named in the record with the option that dropped it');
+  assert.equal(m.findings.length, 4, 'the ledger record keeps every finding');
 });

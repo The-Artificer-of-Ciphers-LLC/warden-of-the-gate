@@ -191,7 +191,7 @@ export async function run(c: Ctx): Promise<Result> {
     /** Live mode only: an accepted review is handed to the writer as a `review-record` intent. Shadow mode submits nothing (and the writer would refuse an AI-origin intent anyway). */
     const recordAccepted = async (item: number, marker: Parameters<typeof reviewRecordIntent>[0]['marker']): Promise<{ opid: string; postOpid: string } | { error: string } | undefined> => {
       if (pol.mode !== 'live') return undefined;
-      try { const sink = makeSink(); const first = await sink.submit(reviewRecordIntent({ repo: cfg.repository, item, marker })); const post = await sink.submit(reviewPostIntent({ repo: cfg.repository, item, marker, causalAfter: first.opid, cap: cfg.review.maxPostedFindings, ...(cfg.review.uncertainFindings === 'drop-below-confidence' ? { dropBelow: cfg.review.minConfidence } : {}) })); return { opid: first.opid, postOpid: post.opid }; } catch (e) { return { error: String((e as Error).message).slice(0, 160) }; }
+      try { const sink = makeSink(); const first = await sink.submit(reviewRecordIntent({ repo: cfg.repository, item, marker })); const post = await sink.submit(reviewPostIntent({ repo: cfg.repository, item, marker, causalAfter: first.opid, cap: cfg.review.maxPostedFindings, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence } })); return { opid: first.opid, postOpid: post.opid }; } catch (e) { return { error: String((e as Error).message).slice(0, 160) }; }
     };
     if (task === 'review') {
       // P3 first checkpoint: ONE read-only shadow review of ONE pull request. Local only: nothing is posted, merged or written to the contributor's branch.

@@ -2,6 +2,8 @@ import { harnessLabel } from './agent-runner.ts';
 import type { PreflightReport } from './agent-runner.ts';
 import { EFFORT_WORDS, SENT_VIA, configurationKey, profileDigest, profileIdentityDigest } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { cleanSurface } from './tool-surface.ts';
+import type { SurfaceRecord } from './tool-surface.ts';
 
 /** Owner ruling 2026-11-27 (PRD §9, §12): every review and auto-merge verdict records the endpoint tier, the endpoint and the exact model id that produced it, so per-model and per-tier
  *  statistics are possible and a verdict can never be passed off as coming from somewhere it did not. The tier vocabulary is MODEL-CONNECTIONS': only `local-enforced` may say
@@ -13,13 +15,14 @@ export type Tier = (typeof TIERS)[number];
  *  and on every record written before profiles existed; a reader treats absent as "no override", never as a guess. */
 /** `key` is the digest of the configuration key (`configurationKey` in config/profile.ts): model, harness major, effort, sampling and structured-output method. */
 export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string; key: string };
-export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile }
+export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile; /** ADR 0030 d1: the tool surface the session had (names, servers, digest). Absent on records written before it existed. */ surface?: SurfaceRecord }
 
 /** The profile is the one passed in or, when none is, the one the runner reported in its preflight (the profile it actually applied). */
-export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null): Provenance {
+export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord): Provenance {
   const profile = profileIn ?? pf.profile;
   const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion) } as Provenance;
-  return profile ? { ...base, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile), key: configurationKey({ model: base.model, harnessName, harnessVersion: pf.harnessVersion, profile }).digest } } : base;
+  const withSurface = surface ? { ...base, surface: structuredClone(surface) } : base;
+  return profile ? { ...withSurface, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile), key: configurationKey({ model: base.model, harnessName, harnessVersion: pf.harnessVersion, profile, ...(surface ? { toolSurface: surface.digest } : {}) }).digest } } : withSurface;
 }
 /** `127.0.0.1:11234` from a host:port or a URL; anything with userinfo, a path or a query is reduced to host:port, anything unparsable is null. */
 export function hostPort(e?: string): string | null {
@@ -30,8 +33,8 @@ export function cleanProvenance(x: unknown): Provenance | null {
   if (!x || typeof x !== 'object') return null; const p = x as Record<string, unknown>;
   const ok = (v: unknown, n: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\r\n`<>]/.test(v);
   if (!ok(p.tier, 40) || !(TIERS as readonly string[]).includes(p.tier) || !ok(p.endpoint, 120) || !ok(p.model, 200) || !ok(p.harness, 80)) return null;
-  const profile = cleanProfile(p.profile);
-  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}) };
+  const profile = cleanProfile(p.profile); const surface = cleanSurface(p.surface);
+  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}), ...(surface ? { surface } : {}) };
 }
 const MODES = ['prompt-only', 'json-schema']; const TARGETS = ['response_format', 'sdk-format'];
 const SAMPLING_KEYS = ['temperature', 'topP', 'topK', 'minP', 'presencePenalty', 'repetitionPenalty'];
