@@ -13,6 +13,11 @@ import type { DiagnosticHandoff } from './prompt.ts';
 import { citedPath, reviewChecks, reviewDrops } from './rules.ts';
 import { annotate, expandPatch, numberPatch } from './findings.ts';
 import { isScanFinding, MUTATION_PREFIX, scanFindings } from './test-scan.ts';
+import { specialCaseFindings } from './special-casing.ts';
+import { planningDocFindings } from './planning-docs.ts';
+import { findTestHomes, placementFindings } from './placement.ts';
+import { renderProvenance, testProvenance } from './provenance.ts';
+import type { TestEntry } from './provenance.ts';
 import type { MutationResult } from '../verify/mutation.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
 import { DEFAULT_CONTEXT_CHARS, renderContext, summarize, unavailable } from './context.ts';
@@ -26,7 +31,9 @@ export interface Marker { head: string; base: string; verdict: ReviewOutput['ver
   /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). Absent only on records written before it existed. */
   provenance?: Provenance;
   /** Trusted policy, workflow or rule files this head changes (config/trusted.ts). Non-empty: reviewed in full and decided by a maintainer. */
-  trustedInputs?: string[] }
+  trustedInputs?: string[];
+  /** ADR 0017: the provenance of each test the diff touches (preexisting, modified, deleted, added), computed by Warden from the diff, never by the model. */
+  testProvenance?: TestEntry[] }
 export interface Card { text: string; posted: false; head: string }
 export interface ReviewRecord { v: 1; item: number; attempts: { used: number }; marker: Marker | null; card: Card | null; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ReviewKV { read(item: number): ReviewRecord | null; write(item: number, r: ReviewRecord): void }
@@ -44,6 +51,10 @@ export interface ReviewConfig { /** ADR 0016 on contributor PRs, opt-in: runs th
   diagnosticEvidence?: DiagnosticHandoff;
   /** A changed file's text at the pull request head (replay and local runs: the operator's clone). Absent: the store's file read, when it has one. */
   fileText?: (pull: PullInfo, path: string) => Promise<string | null>;
+  /** PRD section 5 Implement [S]: logins of the factory identities. A pull request by one that adds a planning or design document gets a finding, unless `planningDocsAsked` says the issue asked for it. Absent: no factory is known and the check is not run. */
+  factoryLogins?: string[]; planningDocsAsked?: (pull: PullInfo) => boolean | Promise<boolean>;
+  /** A file's text at the pull request BASE, used only to find where the tests of changed code already live (ADR 0017 test placement). Absent: the store's file read at the base, when it has one; with neither, placement is unknown and raises nothing. */
+  baseFileText?: (pull: PullInfo, path: string) => Promise<string | null>;
   /** Replay experiment: keep whole files accessible at the head checkout, but send patches as navigation instead of inlining whole files. */
   fileInput?: 'inline' | 'reference' }
 
@@ -214,7 +225,11 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   try { after = await store.getPull(o.item); } catch { return fail('The pull request could not be re-read to confirm the head. Rejected.', 'head-unconfirmed'); }
   if (after.head !== pull.head) return fail(`The contributor pushed ${after.head.slice(0, 8)} while the review ran on ${pull.head.slice(0, 8)}. A review is bound to the code it saw, so it is rejected as stale.`, 'head-moved');
 
-  const scan = scanFindings(pull.files, o.cfg.testPaths);   // ADR 0015: deterministic findings from the test diff, major, recomputed every review
+  const factory = !!o.cfg.factoryLogins?.includes(pull.author); const asked = factory && o.cfg.planningDocsAsked ? await o.cfg.planningDocsAsked(pull) : false;
+  const readBase = o.cfg.baseFileText ? (p: string) => o.cfg.baseFileText!(pull, p) : store.getFileText ? (p: string) => store.getFileText!(p, pull.base) : undefined;
+  const homes = readBase ? await findTestHomes(pull.files.filter((f) => f.status !== 'added' && f.status !== 'removed').map((f) => f.path), readBase) : new Map<string, string | null | undefined>();
+  // ADR 0015: deterministic findings from the test diff, major, recomputed every review. PRD section 5 Review [S]: a branch on a literal a new test feeds in (special-casing). PRD section 5 Implement [S]: planning documents in a factory PR. ADR 0017: a new test file for code that already has a test home is one too (minor), when the home is known.
+  const scan = [...scanFindings(pull.files, o.cfg.testPaths), ...specialCaseFindings(pull.files, o.cfg.testPaths), ...planningDocFindings(pull.files, { factory, asked }), ...placementFindings(pull.files, (p) => homes.get(p), o.cfg.testPaths)];
   // ADR 0016 mutation evidence on a contributor PR (opt-in): a surviving mutant on a changed line is a major finding with its location; unsupported or failed runs are said on the card, never passed silently.
   let mutNote = ''; const mut: Finding[] = [];
   if (o.cfg.mutationCheck) {
@@ -226,8 +241,9 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const verdict: ReviewOutput['verdict'] = scan.length || mut.length || kept.length ? 'changes needed' : 'no findings';
   const findings = annotate([...kept, ...scan, ...mut], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list
   const open = findings.length;
-  rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}) };
-  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}`, posted: false, head: pull.head };
+  const tests = testProvenance(pull.files, o.cfg.testPaths);   // ADR 0017: always shown, older tests first; the merge gate recomputes it from the same diff
+  rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}), testProvenance: tests };
+  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}\n${renderProvenance(tests)}`, posted: false, head: pull.head };
   rec.attempts.used = 0;
   const prior = m ? priorModel.length : 0;
   const stillOpen = (output.revalidated ?? []).filter((r) => r.status === 'open').length;

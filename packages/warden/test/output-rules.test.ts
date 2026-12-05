@@ -87,3 +87,9 @@ test('the review checks reject whole, with the reason codes the record and the r
   assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x')] }, delta)?.reason, 'revalidation-incomplete');
   assert.equal(reviewChecks({ verdict: 'changes needed', findings: [f('x')], revalidated: [{ id: 'old', status: 'open' }] }, delta), null);
 });
+
+test('W-38: the review prompt asks the model about special-casing too; the rule is judgment (a branch is general or special by what it means), and the deterministic check beside it is a scan finding', () => {
+  const rule = REVIEW_RULES.find((r) => r.id === 'special-casing')!; assert.ok(rule); assert.equal(rule.check, 'judgment');
+  const prompt = buildReviewPrompt(pull, 'full', null, []); assert.ok(prompt.includes(stated(rule)));
+  assert.match(stated(rule), /literal identifier, property name, file name or test input/); assert.match(stated(rule), /even when every test passes/);
+});
