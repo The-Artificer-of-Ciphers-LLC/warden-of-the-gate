@@ -65,7 +65,7 @@ export function testProvenance(files: readonly PullFile[], testGlobs: readonly s
 export function provenanceBlocks(entries: readonly TestEntry[]): string[] {
   const hit = entries.filter((e) => e.label === 'modified' || e.label === 'deleted');
   if (!hit.length) return [];
-  return [`a pre-existing test was edited or deleted (${hit.slice(0, 8).map((e) => `${e.path}: ${e.label === 'modified' ? 'edited' : 'deleted'} ${e.test}`).join('; ')}${hit.length > 8 ? `; and ${hit.length - 8} more` : ''}): a maintainer decision is required, and that test is no evidence for the change`];
+  return [`a pre-existing test was edited or deleted (${hit.map((e) => `${e.path}: ${e.label === 'modified' ? 'edited' : 'deleted'} ${e.test}`).join('; ')}): a maintainer decision is required, and that test is no evidence for the change`];
 }
 
 const ORDER: TestLabel[] = ['preexisting', 'modified', 'deleted', 'added'];

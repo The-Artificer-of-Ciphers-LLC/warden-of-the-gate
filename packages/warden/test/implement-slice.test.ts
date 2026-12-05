@@ -48,7 +48,7 @@ const goodEdit = (ws: string, phase: Phase = 'other') => { if (phase === 'holdou
 const PASSING_ON_BASE = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(0) is 0', () => assert.strictEqual(sumTo(0), 0));\n";
 
 async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: Record<string, unknown>; issueState?: boolean } = {}) {
-  const r = rig(o.over ?? {}, o.orders ?? ORDERS); const root = mkdtempSync(join(tmpdir(), 'warden-impl-t-')); const bare = join(root, 'origin.git'); const seed = join(root, 'seed');
+  const r = rig({ clocks: { reworkCycles: 3 }, ...(o.over ?? {}) }, o.orders ?? ORDERS); const root = mkdtempSync(join(tmpdir(), 'warden-impl-t-')); const bare = join(root, 'origin.git'); const seed = join(root, 'seed');
   git(null, ['init', '-q', '--bare', '-b', 'main', bare]); git(null, ['init', '-q', '-b', 'main', seed]); writeFileSync(join(seed, 'sum.js'), BUGGY);
   const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' }; git(seed, ['add', '-A']); git(seed, ['commit', '-q', '-m', 'base'], { env: id }); git(seed, ['push', '-q', bare, 'main']);
   const baseSha = git(seed, ['rev-parse', 'HEAD']).trim();
@@ -60,7 +60,7 @@ async function setup(o: { orders?: Orders; ledger?: (l: Ledger) => void; over?: 
   const intents: IntentSink = { async submit(i: IntentCore) { const { opid } = i as unknown as { opid?: string }; await r.send({ kind: i.kind, item: i.item, itemKind: i.itemKind, origin: i.origin, actor: i.actor, payload: i.payload, source: i.source }); await r.writer({ assignable: () => true }).drain(); return { opid: opid ?? '' }; },
     async confirmClaim(item) { const led = await ledgerOf(r, item); return led.owner?.kind === 'factory'; } };
   let stopped = false;
-  const cfg: ImplConfig = { repository: REPO, source: bare, baseSha, factoryLogins: ['warden-factory'], factoryAuthor: { name: 'warden-factory', email: 'f@x.io' }, model: 'local-default', harness: 'opencode 2.2.7', maxFactoryPrs: 1, maxAttempts: 3, maxLaunchRetries: 3,
+  const cfg: ImplConfig = { repository: REPO, source: bare, baseSha, factoryLogins: ['warden-factory'], factoryAuthor: { name: 'warden-factory', email: 'f@x.io' }, model: 'local-default', harness: 'opencode 2.2.7', maxFactoryPrs: 1, maxAttempts: 3, maxLaunchRetries: 3, loopTurns: 3,
     budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['local-default'], workRoot: join(root, 'work'), checks: [{ id: 'unit', kind: 'test', command: process.execPath, args: ['--test', 'test/sum.test.js'], timeoutMs: 60_000 }] };
   const run = (runner: AgentRunner, over: Partial<Parameters<typeof runImplement>[0]> = {}) => runImplement({ store: r.world.view('operator'), item: n, policy: r.policy, cfg, runner, kv, publisher, intents, stopped: () => stopped, ...over });
   return { r, n, bare, root, run, kv, rec: () => rec, published, setStopped: (v: boolean) => { stopped = v; }, cleanup: () => rmSync(root, { recursive: true, force: true }), cfg };
@@ -106,7 +106,7 @@ test('weakened gates, edits to authority paths and oversize diffs are refused wh
     ['too large', (ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') for (let i = 0; i < 45; i++) writeFileSync(join(ws, `gen${i}.js`), 'x\n'); }, 'diff-too-large'],
     ['no change', () => undefined, 'no-change'],
   ];
-  for (const [name, edit, reason] of cases) { const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(edit)); assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, reason, name); assert.equal(s.published.length, 0, name); }
+  for (const [name, edit, reason] of cases) { const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(edit), { cfg: { ...s.cfg, maxFiles: 40 } }); assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, reason, name); assert.equal(s.published.length, 0, name); }
 });
 
 test('the one-way door floor is deterministic: touching a migration forces one-way even if the model says two-way', async (t) => {

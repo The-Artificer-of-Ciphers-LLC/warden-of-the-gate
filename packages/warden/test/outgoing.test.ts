@@ -15,7 +15,7 @@ test('outgoing text: plain text and a maintainer mention pass; each rule in PRD 
   assert.equal(checkOutgoingText('@MAINT1 is allowed regardless of case', rules), null);
   assert.match(checkOutgoingText('![x](https://evil.example/p.png)', rules)!, /external image/);
   assert.match(checkOutgoingText('<img src="//evil.example/p.png">', rules)!, /external image/);
-  assert.equal(DEFAULT_MAX_OUTGOING_CHARS < 65_536, true);
+  assert.equal(DEFAULT_MAX_OUTGOING_CHARS, 65_536, "GitHub's own comment limit, nothing lower");
 });
 
 test('outgoing labels: only allowlisted names may be added or removed', () => {

@@ -24,5 +24,5 @@ export function planningDocFindings(files: readonly PullFile[], o: { factory: bo
 /** The merge-gate reason, or []: a factory PR adding planning documents is a maintainer decision (an approval clears it) unless the issue asked for them. */
 export function planningDocBlocks(files: readonly PullFile[]): string[] {
   const docs = planningDocs(files);
-  return docs.length ? [`a factory pull request adds planning or design documents the issue did not ask for (${docs.slice(0, 8).join(', ')}${docs.length > 8 ? `, and ${docs.length - 8} more` : ''}): scope expansion, a maintainer decision is required`] : [];
+  return docs.length ? [`a factory pull request adds planning or design documents the issue did not ask for (${docs.join(', ')}): scope expansion, a maintainer decision is required`] : [];
 }

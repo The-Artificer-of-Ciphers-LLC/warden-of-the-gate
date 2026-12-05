@@ -20,8 +20,8 @@ export interface ModelProfile {
   notes?: string;
 }
 
-/** Review and triage attempts per item, live and in replay alike (audit 2026-11-29 item 7). The prototype's 3, still a guess to settle with live evidence: replay records the attempts each case used. */
-export const SESSION_ATTEMPTS = 3;
+/** Review and triage attempts per item, live and in replay alike: no cap (owner ruling 2026-12-05: no limit unless the model's window defines it). The earlier 3 was a guess; replay records the attempts each case used. */
+export const SESSION_ATTEMPTS = Infinity;
 
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,
@@ -39,15 +39,16 @@ export const DEFAULT_WARDEN = {
     urgent: 'urgent',
   },
   voice: { style: 'neutral', signature: '' },
-  /** Closure caps for one sweep run and per calendar day (UTC); excess eligible closures are deferred and reported. */
-  sweep: { maxClosuresPerRun: 5, maxClosuresPerDay: 10 },
+  /** Closure caps for one sweep run and per calendar day (UTC): none by default; a configured value still defers the excess and reports it. */
+  sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined },
   /** What one review shows; the ledger keeps every finding either way. */
-  review: { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
+  review: { maxPostedFindings: undefined as number | undefined, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {
     harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], remoteFallback: false,
     /** W-4 endpoint registry (MODEL-CONNECTIONS rulings). Empty here: a file that writes none gets the built-in mlx-serve entry at load (config/load.ts), built from its modelPool. */
     endpoints: [] as Endpoint[], defaultEndpoint: DEFAULT_ENDPOINT_ID as string, provider: undefined as 'local' | undefined, isolation: 'seatbelt',
-    budgets: { maxItems: 10, maxOperationRetries: 5, maxFactoryImplementationPrs: 1,
+    /** Items per scan, operation retries and open factory PRs: none by default (owner ruling 2026-12-05); a configured value still applies. */
+    budgets: { maxItems: undefined as number | undefined, maxOperationRetries: undefined as number | undefined, maxFactoryImplementationPrs: undefined as number | undefined,
       /** Session budgets (model turns, tool calls, wall time, and the run's wall time): none by default. Owner ruling 2026-11-29: "i want every limit removed that isn't measured
        *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
       maxModelTurns: undefined as number | undefined, maxToolCalls: undefined as number | undefined, wallTimeSeconds: undefined as number | undefined,
@@ -60,13 +61,13 @@ export const DEFAULT_WARDEN = {
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,
-    contributorFixRounds: 3, reworkCycles: 3,
+    contributorFixRounds: undefined as number | undefined, reworkCycles: undefined as number | undefined,
   },
   drafts: { allowed: false },
   /** The repository's own checks, run by the trusted executor inside the boundary. Taken from the DEFAULT-BRANCH config only. Empty => Implement refuses (no evidence is possible). */
   verify: { checks: [] as Array<{ id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }> },
   /** ADR 0014: which paths are tests. The test session may change only these; after it they are frozen. Taken from the DEFAULT-BRANCH config only. */
-  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: 3, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs: number } },
+  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: undefined as number | undefined, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs?: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs?: number } },
   /** ADR 0015: boundary classes as path globs (a change touching one is a one-way door and always a maintainer decision). Taken from the DEFAULT-BRANCH config only. */
   boundaries: { classes: Object.fromEntries(Object.entries(DEFAULT_BOUNDARY_CLASSES).map(([k, v]) => [k, [...v]])) as Record<string, string[]> },
   /** Merge facts the writer cannot read from GitHub: identities by LOGIN (never label), and how many independent GitHub approvals the branch rules require. */
@@ -74,8 +75,8 @@ export const DEFAULT_WARDEN = {
   gates: { blocker: true, major: true, minor: true, nit: true },
   approvals: { actionExpiryHours: 24, requireIndependentApprover: true },
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },
-  retention: { transcriptDays: 30, securityAuditDays: 365 },
-  inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 8192, dedupeHorizon: 256, maxIntentAgeHours: 168 },
+  retention: { transcriptDays: undefined as number | undefined, securityAuditDays: undefined as number | undefined },
+  inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
   mode: 'shadow',
   credentials: { automation: 'enabled' },
 };

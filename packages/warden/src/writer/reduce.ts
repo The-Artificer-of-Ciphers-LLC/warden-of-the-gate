@@ -69,7 +69,7 @@ export function reduce(i: Intent, l: Ledger, c: ReduceCtx): Decision {
       const ok = canTransition(l.kind, from, to); if (!ok.ok) return rej(ok.reason, `Transition to \`${to}\` rejected: ${ok.reason}.`);
       if (to === 'merged' && pl.reconciled !== true) return rej('merge-not-reconciled', '`merged` is recorded only after GitHub confirms the merge (reconciliation); enqueue is not merge.');
       if (to === 'blocked' && !(pl.blocker?.reason && pl.blocker?.resumeTo)) return rej('blocker-details-required', 'Blocked requires a reason and intended resumption state.');
-      return { accept: true, plan: [...project(c.policy, from, to), note(`Workflow state: \`${from}\` -> \`${to}\`${pl.reason ? ` (${String(pl.reason).slice(0, 200)})` : ''}.`)], apply: (led) => moveTo(led, to as WorkflowState, pl.blocker, c.now) };
+      return { accept: true, plan: [...project(c.policy, from, to), note(`Workflow state: \`${from}\` -> \`${to}\`${pl.reason ? ` (${String(pl.reason)})` : ''}.`)], apply: (led) => moveTo(led, to as WorkflowState, pl.blocker, c.now) };
     }
     case 'override': {
       if (!c.sourceVerified) return rej('unverified-source', 'Override rejected: the GitHub source could not be verified.');
@@ -77,7 +77,7 @@ export function reduce(i: Intent, l: Ledger, c: ReduceCtx): Decision {
       const to = String(pl.to ?? ''); const ok = canOverride(l.kind, l.state, to); if (!ok.ok) return rej(ok.reason, `Override rejected: ${ok.reason}.`);
       if (!pl.reason) return rej('override-reason-required', 'Override rejected: a reason is required for the audit record.');
       const from = l.state;
-      return { accept: true, plan: [...project(c.policy, from, to), note(`Maintainer override by ${i.actor}: \`${from}\` -> \`${to}\` (${String(pl.reason).slice(0, 200)}).`)], apply: (led) => moveTo(led, to as WorkflowState, pl.blocker ?? (to === 'blocked' ? { reason: String(pl.reason), resumeTo: from } : undefined), c.now) };
+      return { accept: true, plan: [...project(c.policy, from, to), note(`Maintainer override by ${i.actor}: \`${from}\` -> \`${to}\` (${String(pl.reason)}).`)], apply: (led) => moveTo(led, to as WorkflowState, pl.blocker ?? (to === 'blocked' ? { reason: String(pl.reason), resumeTo: from } : undefined), c.now) };
     }
     case 'approval-request': return requestApproval(l, i, c);
     case 'approval-decision': return decideApproval(l, i, c);
@@ -233,8 +233,8 @@ function hold(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const live = l.obligations.filter((o) => open(o) && !o.hold && Date.parse(o.dueAt) > c.now);
   if (!live.length) return rej('nothing-to-hold', 'Hold rejected: there is no unexpired commitment to pause (an expired commitment cannot be rescued by a late hold).');
   const rem = live.map((o) => `${o.type}: ${Math.round((Date.parse(o.dueAt) - c.now) / 60000)} minutes remaining`).join('; ');
-  return { accept: true, plan: [note(`Maintainer hold by ${i.actor} (${reason.slice(0, 200)}). Contributor takeover is paused and the unexpired time is frozen (${rem}). A revised deadline is published when the hold is released.`)],
-    apply: (led) => { led.obligations = led.obligations.map((o) => (live.some((x) => x.type === o.type && x.dueAt === o.dueAt) ? { ...o, hold: { startedAt: iso(c.now), remainingMs: Date.parse(o.dueAt) - c.now, reason: reason.slice(0, 200) } } : o)); } };
+  return { accept: true, plan: [note(`Maintainer hold by ${i.actor} (${reason}). Contributor takeover is paused and the unexpired time is frozen (${rem}). A revised deadline is published when the hold is released.`)],
+    apply: (led) => { led.obligations = led.obligations.map((o) => (live.some((x) => x.type === o.type && x.dueAt === o.dueAt) ? { ...o, hold: { startedAt: iso(c.now), remainingMs: Date.parse(o.dueAt) - c.now, reason: reason } } : o)); } };
 }
 function holdRelease(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (!c.sourceVerified) return rej('unverified-source', 'Release rejected: the GitHub source could not be verified.');
@@ -352,7 +352,7 @@ function holdoutVerdict(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (!l.holdout?.results.some((r) => r.id === id && !r.pass)) return rej('holdout-not-failed', `Verdict rejected: check ${id} is not a failed hidden check on this pull request.`);
   if (l.holdout.verdicts?.[id]) return rej('holdout-already-judged', `Check ${id} already has a verdict.`);
   const verdict = pl.verdict;
-  return { accept: true, plan: [note(`Hidden check ${id} judged ${verdict === 'defect' ? 'a real defect' : 'a wrong check'} by ${i.actor}${pl.reason ? ` (${String(pl.reason).slice(0, 200)})` : ''}. Pilot statistics only; it gates nothing.`)], apply: (led) => { if (led.holdout) led.holdout.verdicts = { ...(led.holdout.verdicts ?? {}), [id]: { verdict, by: i.actor, at: iso(c.now), ...(pl.reason ? { reason: String(pl.reason).slice(0, 200) } : {}) } }; } };
+  return { accept: true, plan: [note(`Hidden check ${id} judged ${verdict === 'defect' ? 'a real defect' : 'a wrong check'} by ${i.actor}${pl.reason ? ` (${String(pl.reason)})` : ''}. Pilot statistics only; it gates nothing.`)], apply: (led) => { if (led.holdout) led.holdout.verdicts = { ...(led.holdout.verdicts ?? {}), [id]: { verdict, by: i.actor, at: iso(c.now), ...(pl.reason ? { reason: String(pl.reason) } : {}) } }; } };
 }
 /** `/warden clear-mutant <id> <reason>`: a maintainer clears ONE surviving mutant as equivalent. Warden never marks a mutant equivalent itself. */
 function clearMutant(l: Ledger, i: Intent, c: ReduceCtx): Decision {
@@ -361,7 +361,7 @@ function clearMutant(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pl = i.payload as { mutant?: string; reason?: string }; const id = String(pl.mutant ?? ''); const reason = String(pl.reason ?? '').trim();
   if (!/^[0-9a-f]{12}$/.test(id) || !reason) return rej('clear-mutant-malformed', 'Clearance rejected: name one mutant id and give a reason.');
   if (l.mutantClearances?.[id]) return rej('already-cleared', `Mutant ${id} is already cleared.`);
-  return { accept: true, plan: [note(`Mutant ${id} cleared by ${i.actor} as equivalent (${reason.slice(0, 200)}). The clearance lapses when that code changes.`)], apply: (led) => { led.mutantClearances = { ...(led.mutantClearances ?? {}), [id]: { by: i.actor, at: iso(c.now), reason: reason.slice(0, 200) } }; } };
+  return { accept: true, plan: [note(`Mutant ${id} cleared by ${i.actor} as equivalent (${reason}). The clearance lapses when that code changes.`)], apply: (led) => { led.mutantClearances = { ...(led.mutantClearances ?? {}), [id]: { by: i.actor, at: iso(c.now), reason: reason } }; } };
 }
 /** `/warden dismiss <fingerprint> [reason]`: a maintainer dismisses ONE finding. It stays dismissed while its code is unchanged (the fingerprint includes the anchor line's text) and is removed from the
  *  recorded severities, so it no longer gates a merge. */
@@ -372,9 +372,9 @@ function dismissFinding(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pl = i.payload as { fingerprint?: string; reason?: string }; const fp = String(pl.fingerprint ?? '');
   if (!/^[0-9a-f]{8,16}$/.test(fp)) return rej('dismiss-malformed', 'Dismissal rejected: give the finding\'s fingerprint.');
   if (l.dismissed?.[fp]) return rej('already-dismissed', `Finding ${fp} is already dismissed.`);
-  return { accept: true, plan: [note(`Finding ${fp} dismissed by ${i.actor}${pl.reason ? ` (${pl.reason.slice(0, 200)})` : ''}. It stays dismissed while its code is unchanged and no longer counts toward a merge gate.`)],
+  return { accept: true, plan: [note(`Finding ${fp} dismissed by ${i.actor}${pl.reason ? ` (${pl.reason})` : ''}. It stays dismissed while its code is unchanged and no longer counts toward a merge gate.`)],
     apply: (led) => {
-      led.dismissed = { ...(led.dismissed ?? {}), [fp]: { by: i.actor, at: iso(c.now), ...(pl.reason ? { reason: pl.reason.slice(0, 200) } : {}) } };
+      led.dismissed = { ...(led.dismissed ?? {}), [fp]: { by: i.actor, at: iso(c.now), ...(pl.reason ? { reason: pl.reason } : {}) } };
       const r = led.review; if (r?.fingerprints && r.fingerprints.length === r.severities.length) { const keep = r.fingerprints.map((x, k) => k).filter((k) => r.fingerprints![k] !== fp); led.review = { ...r, severities: keep.map((k) => r.severities[k]), fingerprints: keep.map((k) => r.fingerprints![k]) }; }
     } };
 }
@@ -472,19 +472,19 @@ function carryAccounting(l: Ledger, i: Intent, c: ReduceCtx): Decision {
 function criticalEscape(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (i.origin !== 'deterministic') return { accept: false, reason: 'escape-origin', plan: [] };
   const pl = i.payload as { summary?: string; evidence?: unknown };
-  const evidence = Array.isArray(pl.evidence) ? (pl.evidence as unknown[]).map((e) => String(e).slice(0, 300)).slice(0, 20) : [];
+  const evidence = Array.isArray(pl.evidence) ? (pl.evidence as unknown[]).map((e) => String(e)) : [];
   if (!pl.summary || !evidence.length) return { accept: false, reason: 'escape-needs-summary-and-evidence', plan: [] };
   if (l.paused) return { accept: false, reason: 'already-paused', plan: [] };
   const who = c.policy.maintainers.map((m) => '@' + m).join(' ');
-  return { accept: true, plan: [note(`CRITICAL: ${String(pl.summary).slice(0, 300)}. This item is paused: no further effects are accepted until a maintainer resumes it. Evidence is preserved in the item ledger. ${who}`)],
-    apply: (led) => { led.paused = { reason: String(pl.summary).slice(0, 300), at: iso(c.now), evidence }; } };
+  return { accept: true, plan: [note(`CRITICAL: ${String(pl.summary)}. This item is paused: no further effects are accepted until a maintainer resumes it. Evidence is preserved in the item ledger. ${who}`)],
+    apply: (led) => { led.paused = { reason: String(pl.summary), at: iso(c.now), evidence }; } };
 }
 function resumeScope(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (!c.sourceVerified) return rej('unverified-source', 'Resume rejected: the GitHub source could not be verified.');
   if (!c.policy.maintainers.includes(i.actor)) return rej('unauthorized-identity', `Resume by ${i.actor} rejected: not an authorized maintainer.`);
   if (!l.paused) return rej('not-paused', 'Resume rejected: this item is not paused.');
   const reason = String((i.payload as { reason?: string }).reason ?? '').trim(); if (!reason) return rej('resume-reason-required', 'Resume rejected: a reason is required.');
-  return { accept: true, plan: [note(`Paused scope resumed by ${i.actor} (${reason.slice(0, 200)}). Nothing was restarted automatically; the earlier evidence stays in the ledger history.`)], apply: (led) => { delete led.paused; } };
+  return { accept: true, plan: [note(`Paused scope resumed by ${i.actor} (${reason}). Nothing was restarted automatically; the earlier evidence stays in the ledger history.`)], apply: (led) => { delete led.paused; } };
 }
 
 /** Link a factory PR and its issue. On the issue (factory-owned, claimed or implementing) it records the PR and moves the issue to in-review; on the PR it

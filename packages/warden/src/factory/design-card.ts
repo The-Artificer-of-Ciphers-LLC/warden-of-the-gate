@@ -19,11 +19,11 @@ const KEYWORDS: Record<string, RegExp> = {
 const PATHISH = /(?:[\w.\-]+\/)*[\w.\-]+\.[A-Za-z0-9]{1,8}\b|(?:[\w.\-]+\/)+/g;
 
 export function likelyClasses(issue: Pick<IssueState, 'title' | 'body'>, classes: Readonly<Record<string, readonly string[]>> = DEFAULT_BOUNDARY_CLASSES): Likely[] {
-  const text = `${issue.title}\n${issue.body ?? ''}`; const paths = [...new Set(text.match(PATHISH) ?? [])].slice(0, 60);
+  const text = `${issue.title}\n${issue.body ?? ''}`; const paths = [...new Set(text.match(PATHISH) ?? [])];
   const strong = new Map<string, string[]>(); for (const h of boundaryHits(paths.map((p) => ({ path: p, status: 'modified' })), Object.fromEntries(Object.entries(classes).filter(([k]) => k !== 'file-removal')))) strong.set(h.class, [...new Set([...(strong.get(h.class) ?? []), h.path])]);
   const out: Likely[] = [];
-  for (const k of Object.keys(classes)) { if (k === 'file-removal' || k === 'shared-component') { const s = strong.get(k); if (s) out.push({ class: k, strong: s.slice(0, 4), weak: [] }); continue; }
-    const m = text.match(KEYWORDS[k] ?? /$^/); const s = strong.get(k) ?? []; if (s.length || m) out.push({ class: k, strong: s.slice(0, 4), weak: m ? [m[0].toLowerCase()] : [] }); }
+  for (const k of Object.keys(classes)) { if (k === 'file-removal' || k === 'shared-component') { const s = strong.get(k); if (s) out.push({ class: k, strong: s, weak: [] }); continue; }
+    const m = text.match(KEYWORDS[k] ?? /$^/); const s = strong.get(k) ?? []; if (s.length || m) out.push({ class: k, strong: s, weak: m ? [m[0].toLowerCase()] : [] }); }
   return out;
 }
 
@@ -33,7 +33,7 @@ export function recommend(l: Likely): DesignPick { return l.class === 'external-
 
 export function renderDesignCard(o: { repo: string; issue: IssueState; ledger?: Ledger; classes?: Readonly<Record<string, readonly string[]>> }): string {
   const likely = likelyClasses(o.issue, o.classes); const done = o.ledger?.designDecisions ?? {}; const url = `https://github.com/${o.repo}/issues/${o.issue.number}`; const out: string[] = [];
-  out.push(`# Proposed design: issue #${o.issue.number} ${o.issue.title.slice(0, 100)}`, '');
+  out.push(`# Proposed design: issue #${o.issue.number} ${o.issue.title}`, '');
   if (!likely.length) return out.concat(['Nothing in the issue points at a boundary class, so no design decision is asked. If the work turns out to cross one, the merge gate still stops at your decision.']).join('\n');
   out.push(`The issue's text points at ${likely.length} boundary class(es). Decide each with one pick on GitHub (${url}); Warden builds on your answers and does not start this work until each is answered.`, '', '> Read from the issue text only, by fixed rules: a wrong guess costs you one pick.', '');
   likely.forEach((l, n) => {

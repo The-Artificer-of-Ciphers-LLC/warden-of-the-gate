@@ -12,7 +12,6 @@ import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
 import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
-import { DEFAULT_CONTEXT_CHARS } from '../review/context.ts';
 
 /** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N] [--orientation]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
@@ -71,7 +70,7 @@ export async function replay(c: Ctx): Promise<Result> {
   // `--context-repo PATH --bases FILE`: a LOCAL git checkout plus {caseId: baseSha}. Each PR case gets a read-only snapshot of that repo at the PR's base (git archive: no network).
   const ctxRepo = str(c.flags, 'context-repo'); const basesFile = str(c.flags, 'bases');
   if (ctxRepo && basesFile) { const bases = JSON.parse(readFileSync(basesFile, 'utf8')) as Record<string, string>; set = { ...set, cases: set.cases.map((x) => (x.kind === 'review' && bases[x.id] ? { ...x, base: bases[x.id] } : x)) }; }
-  const contextFor = ctxRepo && basesFile ? (base: string, dest: string) => { if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('bad base'); mkdirSync(dest, { recursive: true }); const tar = execFileSync('git', ['-C', ctxRepo, 'archive', '--format=tar', base], { maxBuffer: 512 * 1024 * 1024 }); execFileSync('tar', ['-x', '-C', dest], { input: tar }); } : undefined;
+  const contextFor = ctxRepo && basesFile ? (base: string, dest: string) => { if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('bad base'); mkdirSync(dest, { recursive: true }); const tar = execFileSync('git', ['-C', ctxRepo, 'archive', '--format=tar', base], { maxBuffer: Infinity}); execFileSync('tar', ['-x', '-C', dest], { input: tar }); } : undefined;
   // `--max-turns` and `--max-wall-seconds` override every task's budget for this replay only.
   const over = (b: { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }) => ({ ...b, ...(str(c.flags, 'max-turns') ? { maxModelTurns: Number(str(c.flags, 'max-turns')) } : {}), ...(str(c.flags, 'max-wall-seconds') ? { wallTimeMs: Number(str(c.flags, 'max-wall-seconds')) * 1000 } : {}) });
   const taskBudgets = { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) };
@@ -80,7 +79,7 @@ export async function replay(c: Ctx): Promise<Result> {
   const profile = backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags).profile ?? null : null;   // the effective profile, window override marked (ADR 0033 d1, d3)
   const key = configurationKey({ model: selectedModel, harnessName: runner.name, harnessVersion: runner.observedVersion, profile });   // the one function (plan section 2 item 3)
   const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'],
-    contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? DEFAULT_CONTEXT_CHARS : null,
+    contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? null : null,
     sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
     windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
   mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, ...conf, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)

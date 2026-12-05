@@ -25,7 +25,7 @@ test('defaults are really materialized (not JSON-Schema defaults) and mandatory 
   const d = tmp(); mkdirSync(join(d, '.github')); writeFileSync(join(d, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n');
   const r = loadWarden(d); assert.ok(r.ok); const v = r.value!;
   assert.equal(v.clocks.initialDeliveryHours, 48); assert.equal(v.clocks.fixWindowHours, 48); assert.deepEqual(v.clocks.responseNudgeHours, [48, 72]); assert.equal(v.clocks.reproductionDays, 14);
-  assert.equal(v.approvals.actionExpiryHours, 24); assert.equal(v.retention.transcriptDays, 30); assert.equal(v.gates.nit, true); assert.equal(v.drafts.allowed, false); assert.equal(v.runtime.remoteFallback, false); assert.equal(v.runtime.budgets.maxFactoryImplementationPrs, 1);
+  assert.equal(v.approvals.actionExpiryHours, 24); assert.equal(v.retention.transcriptDays, undefined, 'no retention window by default'); assert.equal(v.gates.nit, true); assert.equal(v.drafts.allowed, false); assert.equal(v.runtime.remoteFallback, false); assert.equal(v.runtime.budgets.maxFactoryImplementationPrs, undefined, 'no factory PR cap by default'); assert.equal(v.runtime.budgets.maxItems, undefined); assert.equal(v.runtime.budgets.maxOperationRetries, undefined);
   assert.equal(v.mode, 'shadow'); assert.equal(v.labels.states.ready, 'warden:ready');
   writeFileSync(join(d, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\nclocks: {initialDeliveryHours: 72}\ngates: {nit: false}\n');
   const o = loadWarden(d).value!; assert.equal(o.clocks.initialDeliveryHours, 72); assert.equal(o.clocks.fixWindowHours, 48, 'unspecified siblings keep defaults'); assert.equal(o.gates.nit, false); assert.equal(o.gates.blocker, true);
@@ -98,8 +98,8 @@ test('writer modes: shadow rejects AI effects visibly; global dry-run blocks det
   await r.opStore.removeLabel(r.control, 'warden:dry-run'); rep = await r.writer().drain(); assert.equal(rep.processed[0].result, 'applied');
   const live = rig({ mode: 'live' }); const m = live.world.addIssue(); await live.send({ kind: 'note', item: m, origin: 'ai', payload: { text: 'x' } }); assert.equal((await live.writer().drain()).processed[0].result, 'applied');
 });
-test('retry bound is persisted in the ledger: cold starts cannot reset it; failure ends visibly as failed', async () => {
-  const r = rig(); const n = r.world.addIssue();
+test('a configured retry bound is persisted in the ledger: cold starts cannot reset it; failure ends visibly as failed', async () => {
+  const r = rig({ runtime: { budgets: { maxOperationRetries: 5 } } }); const n = r.world.addIssue();
   await r.send({ kind: 'transition', item: n, actor: 'bot', payload: { to: 'ready' } }); await r.writer().drain();
   await r.send({ item: n, ...claim('alice') });
   const results: string[] = [];

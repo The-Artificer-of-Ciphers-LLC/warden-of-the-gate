@@ -15,7 +15,6 @@ export interface Check { id: string; kind: 'lint' | 'typecheck' | 'test' | 'buil
 export interface CheckResult { id: string; kind: Check['kind']; command: string; args: string[]; code: number | null; timedOut: boolean; durationMs: number; outputTail: string; outputSha256: string; revision: string; at: string; contained: true }
 export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number }
 
-const tail = (s: string, n: number) => (s.length > n ? '...' + s.slice(-n) : s);
 /** Runs every check inside Seatbelt with a writable workspace copy, no network and a private HOME/TMPDIR. Containment is verified by canaries first:
  *  an unverified boundary throws and nothing runs. */
 export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
@@ -24,9 +23,9 @@ export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   try {
     for (const c of o.checks) {
       const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [] };
-      const r = await runContained(spec, c.command, c.args, { cwd: ws, timeoutMs: c.timeoutMs ?? 120_000, maxBytes: o.maxOutputBytes ?? 200_000 });
+      const r = await runContained(spec, c.command, c.args, { cwd: ws, timeoutMs: c.timeoutMs, maxBytes: o.maxOutputBytes });
       const text = (r.stdout + (r.stderr ? '\n' + r.stderr : ''));
-      out.push({ id: c.id, kind: c.kind, command: c.command, args: c.args, code: r.code, timedOut: r.timedOut, durationMs: r.durationMs, outputTail: tail(text, 4000), outputSha256: createHash('sha256').update(text).digest('hex'), revision: o.revision, at: iso((o.now ?? Date.now)()), contained: true });
+      out.push({ id: c.id, kind: c.kind, command: c.command, args: c.args, code: r.code, timedOut: r.timedOut, durationMs: r.durationMs, outputTail: text, outputSha256: createHash('sha256').update(text).digest('hex'), revision: o.revision, at: iso((o.now ?? Date.now)()), contained: true });
     }
   } finally { rmSync(scratch, { recursive: true, force: true }); }
   return out;
@@ -49,7 +48,7 @@ const ASSERT = /\b(assert(\.\w+)?|expect|should|t\.(is|equal|deepEqual|ok|truthy
 /** Heuristic, line-based, over the PATCH text. It cannot prove a check was weakened and cannot prove one was not: a finding means "a human or the review must look". */
 const firstNumber = (l: string): number | null => { const m = l.match(/(\d+(?:\.\d+)?(?:e-?\d+)?)/i); return m ? Number(m[1]) : null; };
 /** A changed line pair (removed, added) that mentions `word` and whose first number went UP. */
-const raised = (del: string[], add: string[], word: RegExp): string | null => { for (const a of add) { if (!word.test(a)) continue; const n = firstNumber(a.replace(/^\+/, '')); for (const d of del) { if (!word.test(d)) continue; const m = firstNumber(d.replace(/^-/, '')); if (n !== null && m !== null && n > m) return `${d.slice(1).trim()} -> ${a.slice(1).trim()}`.slice(0, 120); } } return null; };
+const raised = (del: string[], add: string[], word: RegExp): string | null => { for (const a of add) { if (!word.test(a)) continue; const n = firstNumber(a.replace(/^\+/, '')); for (const d of del) { if (!word.test(d)) continue; const m = firstNumber(d.replace(/^-/, '')); if (n !== null && m !== null && n > m) return `${d.slice(1).trim()} -> ${a.slice(1).trim()}`; } } return null; };
 export function detectWeakening(files: PatchFile[], deleted: string[] = [], testGlobs: readonly string[] = DEFAULT_TEST_PATHS): Weakening[] {
   const out: Weakening[] = [];
   for (const p of deleted) if (isTestPath(p, testGlobs)) { const base = p.split('/').pop(); const moved = files.find((f) => f.path.split('/').pop() === base && !isTestPath(f.path, testGlobs)); if (moved) out.push({ path: p, kind: 'test-moved', detail: `a test file now lives outside the configured test paths: ${moved.path}` }); }
@@ -57,20 +56,20 @@ export function detectWeakening(files: PatchFile[], deleted: string[] = [], test
   for (const f of files) {
     const lines = f.patch.split('\n'); const add = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')); const del = lines.filter((l) => l.startsWith('-') && !l.startsWith('---'));
     if (isTest(f.path)) {
-      const skip = add.find((l) => /\b(it|test|describe)\.(skip|todo)\b|\bx(it|describe)\s*\(|\bskip\s*:\s*true/.test(l)); if (skip) out.push({ path: f.path, kind: 'skipped-test', detail: skip.slice(1).trim().slice(0, 120) });
+      const skip = add.find((l) => /\b(it|test|describe)\.(skip|todo)\b|\bx(it|describe)\s*\(|\bskip\s*:\s*true/.test(l)); if (skip) out.push({ path: f.path, kind: 'skipped-test', detail: skip.slice(1).trim() });
       const removed = del.filter((l) => ASSERT.test(l)).length; const added = add.filter((l) => ASSERT.test(l)).length;
       if (removed > added) out.push({ path: f.path, kind: 'removed-assertions', detail: `${removed} assertion line(s) removed, ${added} added` });
-      const only = add.find((l) => /\b(it|test|describe|context)\.only\b|\b(fit|fdescribe)\s*\(/.test(l)); if (only) out.push({ path: f.path, kind: 'focused-test', detail: only.slice(1).trim().slice(0, 120) });
+      const only = add.find((l) => /\b(it|test|describe|context)\.only\b|\b(fit|fdescribe)\s*\(/.test(l)); if (only) out.push({ path: f.path, kind: 'focused-test', detail: only.slice(1).trim() });
       const tol = raised(del, add, /tolerance|delta|epsilon|closeTo|precision|approx/i); if (tol) out.push({ path: f.path, kind: 'tolerance-widened', detail: tol });
     }
     if (isTest(f.path) || /(^|\/)(jest|vitest|playwright|mocha|ava|karma)[^/]*$|\.mocharc/.test(f.path)) { const to = raised(del, add, /timeout|retries|retry|retryTimes/i); if (to) out.push({ path: f.path, kind: 'timeout-raised', detail: to }); }
     if (/\.snap$/.test(f.path) || /(^|\/)__snapshots__\//.test(f.path)) { if (del.length > 0 || add.length > 50) out.push({ path: f.path, kind: 'snapshot-changed', detail: `${del.length} snapshot line(s) removed, ${add.length} added: an existing snapshot was changed or bulk-regenerated` }); }
-    if (!isTest(f.path) && isGuardedPath(f.path, testGlobs)) { const cfg = add.concat(del).find((l) => /include|exclude|testMatch|testRegex|testPathIgnore|ignore|mutate|\bfiles\b|\bspec\b/i.test(l)); if (cfg) out.push({ path: f.path, kind: 'test-config-changed', detail: cfg.slice(1).trim().slice(0, 120) }); }
-    const sup = add.find((l) => /eslint-disable|Stryker disable|@ts-ignore|@ts-expect-error|\/\/\s*nolint|noqa|#\s*type:\s*ignore/.test(l)); if (sup) out.push({ path: f.path, kind: 'suppression-added', detail: sup.slice(1).trim().slice(0, 120) });
-    if (/(^|\/)(\.eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|\.oxlintrc[^/]*)$/.test(f.path)) { const off = add.find((l) => /["']?(off|0)["']?\s*[,}]|"ignorePatterns"|ignores\s*:/.test(l)); if (off) out.push({ path: f.path, kind: 'lint-rule-disabled', detail: off.slice(1).trim().slice(0, 120) }); }
-    if (/(^|\/)tsconfig[^/]*\.json$/.test(f.path)) { const lo = add.find((l) => /"(strict|noImplicitAny|strictNullChecks|noUncheckedIndexedAccess)"\s*:\s*false/.test(l)); if (lo) out.push({ path: f.path, kind: 'strictness-lowered', detail: lo.slice(1).trim().slice(0, 120) }); }
+    if (!isTest(f.path) && isGuardedPath(f.path, testGlobs)) { const cfg = add.concat(del).find((l) => /include|exclude|testMatch|testRegex|testPathIgnore|ignore|mutate|\bfiles\b|\bspec\b/i.test(l)); if (cfg) out.push({ path: f.path, kind: 'test-config-changed', detail: cfg.slice(1).trim() }); }
+    const sup = add.find((l) => /eslint-disable|Stryker disable|@ts-ignore|@ts-expect-error|\/\/\s*nolint|noqa|#\s*type:\s*ignore/.test(l)); if (sup) out.push({ path: f.path, kind: 'suppression-added', detail: sup.slice(1).trim() });
+    if (/(^|\/)(\.eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|biome\.jsonc?|\.oxlintrc[^/]*)$/.test(f.path)) { const off = add.find((l) => /["']?(off|0)["']?\s*[,}]|"ignorePatterns"|ignores\s*:/.test(l)); if (off) out.push({ path: f.path, kind: 'lint-rule-disabled', detail: off.slice(1).trim() }); }
+    if (/(^|\/)tsconfig[^/]*\.json$/.test(f.path)) { const lo = add.find((l) => /"(strict|noImplicitAny|strictNullChecks|noUncheckedIndexedAccess)"\s*:\s*false/.test(l)); if (lo) out.push({ path: f.path, kind: 'strictness-lowered', detail: lo.slice(1).trim() }); }
     if (/(^|\/)(jest|vitest|c8|\.nycrc)[^/]*$/.test(f.path) || /coverage/i.test(f.path)) { for (const d of del) { const m = d.match(/(\d{2,3})/); const a = add.map((l) => l.match(/(\d{2,3})/)).find(Boolean); if (m && a && Number(a[1]) < Number(m[1]) && /thresh|lines|branches|functions|statements/i.test(d)) { out.push({ path: f.path, kind: 'threshold-lowered', detail: `${m[1]} -> ${a[1]}` }); break; } } }
-    if (f.path === 'package.json') { const s = add.concat(del).find((l) => /"(test|lint|typecheck|build|check)"\s*:/.test(l)); if (s) out.push({ path: f.path, kind: 'check-script-changed', detail: s.slice(1).trim().slice(0, 120) }); const t = add.find((l) => /\|\|\s*true|exit 0|--passWithNoTests/.test(l)); if (t) out.push({ path: f.path, kind: 'check-script-changed', detail: 'check made unable to fail: ' + t.slice(1).trim().slice(0, 100) }); }
+    if (f.path === 'package.json') { const s = add.concat(del).find((l) => /"(test|lint|typecheck|build|check)"\s*:/.test(l)); if (s) out.push({ path: f.path, kind: 'check-script-changed', detail: s.slice(1).trim() }); const t = add.find((l) => /\|\|\s*true|exit 0|--passWithNoTests/.test(l)); if (t) out.push({ path: f.path, kind: 'check-script-changed', detail: 'check made unable to fail: ' + t.slice(1).trim() }); }
     if (/^\.github\/workflows\//.test(f.path)) out.push({ path: f.path, kind: 'ci-changed', detail: 'CI definition changed (an authority path: a maintainer decides)' });
   }
   return out;

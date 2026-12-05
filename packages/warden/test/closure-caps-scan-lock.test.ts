@@ -44,8 +44,8 @@ test('closure caps: at most `perRun` closures are submitted, the day allowance i
   assert.equal(c.closures, 1, 'no caps given: unchanged behaviour');
 });
 
-test('config: the closure cap keys validate and default to 5 per run and 10 per day', () => {
-  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: 5, maxClosuresPerDay: 10 });
+test('config: the closure cap keys validate; there is no default cap, a set value applies', () => {
+  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: undefined, maxClosuresPerDay: undefined });
   const ok = (o: unknown) => validateWardenSchema({ schemaVersion: 1, repository: 'a/b', maintainers: ['m'], ...(o as object) }) === true;
   assert.equal(ok({ sweep: { maxClosuresPerRun: 0, maxClosuresPerDay: 3 } }), true); assert.equal(ok({ sweep: { maxClosuresPerRun: -1 } }), false); assert.equal(ok({ sweep: { other: 1 } }), false);
 });

@@ -13,9 +13,9 @@ const ok = (o: unknown) => validateWardenSchema({ ...base, ...(o as object) }) =
 
 test('config: the review keys validate; unknown or out-of-range values are refused; the defaults are the documented ones', () => {
   assert.equal(ok({ review: { maxPostedFindings: 3, uncertainFindings: 'drop-below-confidence', minConfidence: 0.7 } }), true);
-  assert.equal(ok({ review: { maxPostedFindings: 0 } }), false); assert.equal(ok({ review: { maxPostedFindings: 51 } }), false);
+  assert.equal(ok({ review: { maxPostedFindings: 0 } }), false); assert.equal(ok({ review: { maxPostedFindings: 51 } }), true, 'a set value is honored; the schema has no ceiling');
   assert.equal(ok({ review: { uncertainFindings: 'guess' } }), false); assert.equal(ok({ review: { minConfidence: 1.5 } }), false); assert.equal(ok({ review: { surprise: true } }), false);
-  assert.deepEqual(DEFAULT_WARDEN.review, { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides', minConfidence: 0.5 });
+  assert.deepEqual(DEFAULT_WARDEN.review, { maxPostedFindings: undefined, uncertainFindings: 'maintainer-decides', minConfidence: 0.5 });
 });
 
 test('config: per-task session budgets validate and override the shared ones for that task only (PRD budgets [R])', () => {

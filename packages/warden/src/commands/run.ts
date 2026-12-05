@@ -96,7 +96,7 @@ export async function run(c: Ctx): Promise<Result> {
       }
       const findings = await planSweep(store, cfg, { now, skip });
       const today = new Date(now).toISOString().slice(0, 10); const cl = st.readJson<{ day: string; count: number }>(st.path('closures.json')); const usedToday = cl?.day === today ? cl.count : 0;   // per-day allowance, kept on this host
-      const sw = await submitSweep(findings, { ...base, repo: cfg.repository, caps: { perRun: cfg.sweep.maxClosuresPerRun, remainingToday: Math.max(0, cfg.sweep.maxClosuresPerDay - usedToday) } });
+      const sw = await submitSweep(findings, { ...base, repo: cfg.repository, caps: { perRun: cfg.sweep.maxClosuresPerRun ?? Infinity, remainingToday: Math.max(0, (cfg.sweep.maxClosuresPerDay ?? Infinity) - usedToday) } });
       if (sw.closures) { mkdirSync(st.path('.'), { recursive: true, mode: 0o700 }); st.writeJson(st.path('closures.json'), { day: today, count: usedToday + sw.closures }); }
       const rec = await submitReconcile(await planReconcile(store, cfg, { skip }), { ...base, repo: cfg.repository });
       const last = lastSweepRecord({ now, clockActions: sw.submitted.length, deferred: sw.skipped.length, reconciles: rec.length, aborted: abort.signal.aborted }); if (last) { mkdirSync(st.path('.'), { recursive: true, mode: 0o700 }); st.writeJson(st.path('last-sweep.json'), last); }   // status reports it
@@ -152,8 +152,8 @@ export async function run(c: Ctx): Promise<Result> {
       const baseSha = str(c.flags, 'base-sha') ?? (c.flags['dry-run'] ? 'dry-run' : await store.getBranchHead(cfg.defaultBranch).catch(() => ''));
       if (!baseSha) return { code: 2, data: { task, outcome: 'refused' }, text: `run --task implement could not resolve the ${cfg.defaultBranch} tip; pass --base-sha SHA` };
       const implCfg = { repository: cfg.repository, source: str(c.flags, 'source') ?? `https://github.com/${cfg.repository}.git`, baseSha, factoryLogins: cfg.merge.factoryLogins, factoryAuthor: { name: cfg.merge.factoryLogins[0], email: `${cfg.merge.factoryLogins[0]}@users.noreply.invalid` },
-        model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, maxAttempts: 3, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries,
-        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
+        model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, maxAttempts: SESSION_ATTEMPTS, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries ?? Infinity,
+        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns ?? Infinity, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
       if (c.flags['dry-run']) { const p = await planImplement({ store, item, policy: pol, cfg: implCfg, kv: ikv, stopped: () => ctl.stopped || local.stopped, intents }); return { code: p.eligible ? 0 : 4, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task implement (dry-run) #${item}: ${p.eligible ? `eligible (${p.kind}${p.resume ? ', resuming own claim' : ''})` : `blocked: ${p.notice}`}; no claim, no session, no repository mutation` }; }
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal });
@@ -168,7 +168,7 @@ export async function run(c: Ctx): Promise<Result> {
       const wkv: ReworkKV = { read: (n) => st.readJson(st.path('rework', `${n}.json`)), write: (n, rec) => st.writeJson(st.path('rework', `${n}.json`), rec) };
       const rk = fileKV(st); const reviews = { read: () => rk.read(item), write: (_i: number, rec: Parameters<typeof rk.write>[1]) => rk.write(item, rec) };
       const implCfg = { repository: cfg.repository, source: str(c.flags, 'source') ?? `https://github.com/${cfg.repository}.git`, baseSha: '', factoryLogins: cfg.merge.factoryLogins, factoryAuthor: { name: cfg.merge.factoryLogins[0], email: `${cfg.merge.factoryLogins[0]}@users.noreply.invalid` },
-        model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, maxAttempts: 3, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries, reworkCycles: cfg.clocks.reworkCycles,
+        model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, maxAttempts: SESSION_ATTEMPTS, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries ?? Infinity, reworkCycles: cfg.clocks.reworkCycles ?? Infinity,
         budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path('rework', 'work'), checks: cfg.verify.checks };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runRework({ store, item, policy: pol, cfg: implCfg, runner, kv: wkv, reviews, publisher: pubr.publisher!, intents: makeSink(), stopped: () => ctl.stopped || local.stopped, signal: abort.signal });
@@ -182,7 +182,7 @@ export async function run(c: Ctx): Promise<Result> {
       if (!str(c.flags, 'item')) {
         // Bounded scan over tracked issues awaiting triage: finite items and wall time, serial, then exit. Shadow only; nothing is scheduled.
         const ts = await import('../scan/triage-scan.ts'); const tcfg = { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') };
-        const tcaps = { maxItems: cfg.runtime.budgets.maxItems, starveAfterHours: 168, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, openFactoryImplementationPrs: 0 };
+        const tcaps = { maxItems: cfg.runtime.budgets.maxItems ?? Infinity, starveAfterHours: Infinity, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, openFactoryImplementationPrs: 0 };
         if (c.flags['dry-run']) { const pick = await ts.eligibleIssues(store, { kvFor: () => tkv, cfg: tcfg, skip, maintainers: cfg.maintainers, urgentLabel: cfg.labels.urgent }); const sel = select(pick.cands, tcaps); return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', run: sel.run.map((x) => x.item), pending: sel.deferred, blocked: sel.blocked, skipped: pick.skipped, mutations: 0 }, text: `task triage (dry-run): would triage ${sel.run.length} issue(s) (${sel.deferred.length} deferred, ${sel.blocked.length} blocked, ${pick.skipped.length} skipped); no model call, no writes` }; }
         const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const sRunner: AgentRunner = mr.runner; const conf = mr.conf;
         const rep = await ts.scanTriage({ maintainers: cfg.maintainers, urgentLabel: cfg.labels.urgent, store, runner: sRunner, kvFor: () => tkv, cfg: tcfg, caps: tcaps, wallTimeMs: budgetsFor(cfg).wallTimeMs, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest, skip });
@@ -199,7 +199,7 @@ export async function run(c: Ctx): Promise<Result> {
     /** Live mode only: an accepted review is handed to the writer as a `review-record` intent. Shadow mode submits nothing (and the writer would refuse an AI-origin intent anyway). */
     const recordAccepted = async (item: number, marker: Parameters<typeof reviewRecordIntent>[0]['marker']): Promise<{ opid: string; postOpid: string } | { error: string } | undefined> => {
       if (pol.mode !== 'live') return undefined;
-      try { const sink = makeSink(); const first = await sink.submit(reviewRecordIntent({ repo: cfg.repository, item, marker })); const post = await sink.submit(reviewPostIntent({ repo: cfg.repository, item, marker, causalAfter: first.opid, cap: cfg.review.maxPostedFindings, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence } })); return { opid: first.opid, postOpid: post.opid }; } catch (e) { return { error: String((e as Error).message).slice(0, 160) }; }
+      try { const sink = makeSink(); const first = await sink.submit(reviewRecordIntent({ repo: cfg.repository, item, marker })); const post = await sink.submit(reviewPostIntent({ repo: cfg.repository, item, marker, causalAfter: first.opid, cap: cfg.review.maxPostedFindings, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence } })); return { opid: first.opid, postOpid: post.opid }; } catch (e) { return { error: String((e as Error).message) }; }
     };
     if (task === 'review') {
       // P3 first checkpoint: ONE read-only shadow review of ONE pull request. Local only: nothing is posted, merged or written to the contributor's branch.
@@ -215,11 +215,11 @@ export async function run(c: Ctx): Promise<Result> {
         const cm = (await store.listComments(pull.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null;
         mkdirSync(st.path('review', 'mutation'), { recursive: true, mode: 0o700 }); const dir = mkd(join(st.path('review', 'mutation'), `pr${pull.number}-`)); const ws = join(dir, 'head');
         try { cloneBase(str(c.flags, 'source')!, ws, pull.head); return await runMutation({ workspace: ws, changes: pull.files.map((f) => ({ path: f.path, status: f.status === 'removed' ? 'D' as const : f.status === 'added' ? 'A' as const : 'M' as const, patch: f.patch ?? '' })), cfg: cfg.verification.mutation, cleared: led?.mutantClearances, testGlobs: cfg.verification.testPaths }); }
-        catch (e) { return { status: 'failed-to-run' as const, note: `the pull request head could not be checked out or run: ${String((e as Error).message).slice(0, 120)}` }; }
+        catch (e) { return { status: 'failed-to-run' as const, note: `the pull request head could not be checked out or run: ${String((e as Error).message)}` }; }
         finally { rmd(dir, { recursive: true, force: true }); }
       } : undefined;
       const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
-      const caps = { maxItems: cfg.runtime.budgets.maxItems, starveAfterHours: 168, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs, openFactoryImplementationPrs: 0 };
+      const caps = { maxItems: cfg.runtime.budgets.maxItems ?? Infinity, starveAfterHours: Infinity, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, openFactoryImplementationPrs: 0 };
       if (!str(c.flags, 'item')) {
         // Bounded scan: finite items and wall time, serial, then exit. Nothing is scheduled, polled or waited on.
         const pick = await eligible(store, { kvFor, cfg: rcfg, only: undefined, maintainers: cfg.maintainers, urgentLabel: cfg.labels.urgent });

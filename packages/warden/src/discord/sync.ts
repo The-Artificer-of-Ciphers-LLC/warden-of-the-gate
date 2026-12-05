@@ -10,7 +10,7 @@ import type { Gateway } from './gateway.ts';
 export interface CardKV { read(): Record<string, { messageId: string; state: string }>; write(v: Record<string, { messageId: string; state: string }>): void }
 export interface SyncReport { posted: string[]; edited: string[]; unchanged: number; failed: Array<{ key: string; why: string }>; capped: number }
 export async function syncCards(o: { store: Store; gateway: Gateway; channelId: string; repo: string; kv: CardKV; now: number; maxPerRun?: number; dryRun?: boolean; itemUrl?: (n: number) => string }): Promise<SyncReport> {
-  const ro = readOnly(o.store); const known = o.kv.read(); const rep: SyncReport = { posted: [], edited: [], unchanged: 0, failed: [], capped: 0 }; const max = o.maxPerRun ?? 20; let ops = 0;
+  const ro = readOnly(o.store); const known = o.kv.read(); const rep: SyncReport = { posted: [], edited: [], unchanged: 0, failed: [], capped: 0 }; const max = o.maxPerRun ?? Infinity; let ops = 0;
   for (const it of await ro.listIssues({ state: 'open' })) {
     const l = (await ro.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined; if (!l) continue;
     for (const a of Object.values(l.approvals)) {
@@ -24,7 +24,7 @@ export async function syncCards(o: { store: Store; gateway: Gateway; channelId: 
         if (prev) { await o.gateway.edit(o.channelId, prev.messageId, card); known[card.key] = { messageId: prev.messageId, state: card.state }; rep.edited.push(card.key); }
         else { const m = await o.gateway.post(o.channelId, card); known[card.key] = { messageId: m.messageId, state: card.state }; rep.posted.push(card.key); }
         ops++; o.kv.write(known);
-      } catch (e) { rep.failed.push({ key: card.key, why: String((e as Error).message).slice(0, 120) }); }
+      } catch (e) { rep.failed.push({ key: card.key, why: String((e as Error).message) }); }
     }
   }
   return rep;

@@ -10,8 +10,8 @@ import type { Change } from '../git/workspace.ts';
  *  `thresholds.break` defaults to never failing): it reads the mutation report (mutation-testing-elements JSON) and fails on any surviving mutant whose location is a changed line. A timeout counts as
  *  detected; a compile or runtime error is invalid; a mutant no test covers is a survivor. An equivalent mutant can never be killed, so only a maintainer clears it, by naming that one mutant with a reason
  *  (`/warden clear-mutant <id> <reason>`); the id includes the mutated line's text, so a clearance lapses when that code changes. A language with no configured tool is reported as unsupported, never as a pass. */
-export interface MutationCfg { command: string; args: string[]; reportPath: string; timeoutMs: number }
-export const DEFAULT_MUTATION: MutationCfg = { command: '', args: [], reportPath: 'reports/mutation/mutation.json', timeoutMs: 600_000 };
+export interface MutationCfg { command: string; args: string[]; reportPath: string; timeoutMs?: number }
+export const DEFAULT_MUTATION: MutationCfg = { command: '', args: [], reportPath: 'reports/mutation/mutation.json' };
 export interface Survivor { id: string; path: string; line: number; mutator: string; replacement: string; status: string }
 export type MutationResult =
   | { status: 'unsupported'; note: string }
@@ -43,7 +43,7 @@ export function evaluateReport(report: unknown, changed: Map<string, number[]>, 
       if (st === 'Killed' || st === 'Timeout') { total++; killed++; continue; }
       if (st === 'CompileError' || st === 'RuntimeError') { invalid++; continue; }
       // Survived, NoCoverage, and Ignored (an inline disable comment counts as weakening) are survivors.
-      total++; const sv: Survivor = { id: mutantId(path, m.mutatorName ?? 'unknown', m.replacement ?? '', lineText(path, s)), path, line: s, mutator: m.mutatorName ?? 'unknown', replacement: String(m.replacement ?? '').slice(0, 80), status: st || 'Survived' };
+      total++; const sv: Survivor = { id: mutantId(path, m.mutatorName ?? 'unknown', m.replacement ?? '', lineText(path, s)), path, line: s, mutator: m.mutatorName ?? 'unknown', replacement: String(m.replacement ?? ''), status: st || 'Survived' };
       (cleared[sv.id] ? clearedOut : survivors).push(sv);
     }
   }
@@ -57,11 +57,11 @@ export async function runMutation(o: { workspace: string; changes: readonly Chan
   const args = o.cfg.args.map((a) => a.replace('{mutate}', mutateArg(changed)));
   const [res] = await runChecks({ workspace: o.workspace, revision: 'candidate', checks: [{ id: 'mutation', kind: 'test', command: o.cfg.command, args, timeoutMs: o.cfg.timeoutMs }], readonlyPaths: o.readonlyPaths, now: o.now });
   const file = join(o.workspace, o.cfg.reportPath);
-  if (res.timedOut || !existsSync(file)) return { status: 'failed-to-run', note: `the mutation tool ${res.timedOut ? 'timed out' : `wrote no report at ${o.cfg.reportPath}`} (exit ${res.code}): ${res.outputTail.trim().split('\n').slice(-2).join(' | ').slice(0, 200)}` };
+  if (res.timedOut || !existsSync(file)) return { status: 'failed-to-run', note: `the mutation tool ${res.timedOut ? 'timed out' : `wrote no report at ${o.cfg.reportPath}`} (exit ${res.code}): ${res.outputTail.trim().split('\n').join(' | ')}` };
   let report: unknown; try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { return { status: 'failed-to-run', note: 'the mutation report is not valid JSON' }; }
   const text = (p: string, line: number) => { try { return readFileSync(join(o.workspace, p), 'utf8').split('\n')[line - 1] ?? ''; } catch { return ''; } };
   const r = evaluateReport(report, changed, text, o.cleared);
   if (r.status !== 'ok') return r;
   const sec = (ms: number) => `${Math.round(ms / 100) / 10}s`;
-  return { ...r, durationMs: res.durationMs, limitMs: o.cfg.timeoutMs, note: `${r.note}, run time ${sec(res.durationMs)} (limit ${sec(o.cfg.timeoutMs)})` };
+  return { ...r, durationMs: res.durationMs, ...(o.cfg.timeoutMs !== undefined ? { limitMs: o.cfg.timeoutMs } : {}), note: `${r.note}, run time ${sec(res.durationMs)}${o.cfg.timeoutMs !== undefined ? ` (limit ${sec(o.cfg.timeoutMs)})` : ''}` };
 }

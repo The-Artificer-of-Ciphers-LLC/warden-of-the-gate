@@ -15,18 +15,18 @@ const attempt = (r: Rig, n: number, payload: Record<string, unknown>, id: string
 const w = (r: Rig) => r.writer({ assignable: () => true });
 
 test('rework accounting: three completed cycles (progress or not) are persisted; success returns to Review; unresolved after the last cycle escalates', async () => {
-  const r = rig(); const n = await seedPr(r);
+  const CAP3 = { clocks: { reworkCycles: 3 } }; const r = rig(CAP3); const n = await seedPr(r);
   await attempt(r, n, { outcome: 'completed', openFindings: 2 }, 'a1'); await w(r).drain();
   let l = await ledgerOf(r, n); assert.equal(l.state, 'needs-review'); assert.equal(l.attempts.reworkCycles, 1);
   for (const k of [2, 3]) { l.state = 'needs-rework'; r.world.issues.get(n); await r.world.view(WRITER).updateComment((await r.world.view('x').listComments(n)).find((c) => c.body.startsWith(LEDGER_MARK))!.id, encodeLedger(l)); await attempt(r, n, { outcome: 'completed', openFindings: 2 }, 'a' + k); r.world.clock = (r.world.clock ?? Date.now()) + 1000; await w(r).drain(); l = await ledgerOf(r, n); }
   assert.equal(l.attempts.reworkCycles, 3); assert.equal(l.state, 'needs-decision', 'unresolved after cycle three escalates, never retried automatically');
-  const ok = rig(); const m = await seedPr(ok, { attempts: { launchRetries: 0, reworkCycles: 2, contributorFixRounds: 0, review: 0 } });
+  const ok = rig(CAP3); const m = await seedPr(ok, { attempts: { launchRetries: 0, reworkCycles: 2, contributorFixRounds: 0, review: 0 } });
   await attempt(ok, m, { outcome: 'completed', openFindings: 0 }, 'z'); await w(ok).drain();
   const s = await ledgerOf(ok, m); assert.equal(s.state, 'needs-review', 'success on cycle three may proceed (Review then gates the merge)'); assert.equal(s.attempts.reworkCycles, 3);
 });
 
 test('launch failures use a separate persistent budget, never consume rework cycles, and exhaustion blocks for a maintainer', async () => {
-  const r = rig(); const n = await seedPr(r);
+  const r = rig({ runtime: { budgets: { maxOperationRetries: 5 } } }); const n = await seedPr(r);
   const max = r.policy.maxAttempts;
   for (let k = 0; k < max; k++) { await attempt(r, n, { outcome: 'launch-failed' }, 'f' + k); await w(r).drain(); }
   const l = await ledgerOf(r, n); assert.equal(l.attempts.launchRetries, max); assert.equal(l.attempts.reworkCycles, 0); assert.equal(l.state, 'blocked'); assert.equal(l.blocker?.resumeTo, 'needs-rework');

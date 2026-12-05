@@ -11,7 +11,7 @@ const HARD_ENV = { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '
 export function cloneFileText(clone: string): (pull: PullInfo, path: string) => Promise<string | null> {
   return async (pull, rel) => {
     if (!/^[0-9a-f]{7,64}$/.test(pull.head) || rel.startsWith('-') || rel.split('/').includes('..')) return null;
-    try { const buf = execFileSync('git', ['-C', clone, 'show', `${pull.head}:${rel}`], { maxBuffer: 64 * 1024 * 1024, env: HARD_ENV, stdio: ['ignore', 'pipe', 'ignore'] }); return buf.includes(0) ? null : buf.toString('utf8'); }
+    try { const buf = execFileSync('git', ['-C', clone, 'show', `${pull.head}:${rel}`], { maxBuffer: Infinity, env: HARD_ENV, stdio: ['ignore', 'pipe', 'ignore'] }); return buf.includes(0) ? null : buf.toString('utf8'); }
     catch { return null; }
   };
 }
@@ -21,16 +21,16 @@ export function cloneFileText(clone: string): (pull: PullInfo, path: string) => 
 export function lookupProvider(clone: string, o: { root?: string } = {}): (pull: PullInfo, budgetChars: number) => Promise<ContextPack> {
   return async (pull, budgetChars) => {
     const t0 = performance.now(); let snap;
-    try { snap = snapshotFromClone(clone, pull.head, o.root); } catch (e) { return unavailable(String((e as Error).message).slice(0, 200), Math.round(performance.now() - t0)); }
+    try { snap = snapshotFromClone(clone, pull.head, o.root); } catch (e) { return unavailable(String((e as Error).message), Math.round(performance.now() - t0)); }
     let lk: CodeLookup | undefined;
     try {
       lk = new CodeLookup(snap.dir, snap.commit); const commit = snap.commit; const cache = new Map<string, string | null>();
       const verify = (rel: string, sha: string) => {
-        if (!cache.has(rel)) { try { cache.set(rel, sha256(execFileSync('git', ['-C', clone, 'show', `${commit}:${rel}`], { maxBuffer: 64 * 1024 * 1024, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } }).toString('utf8'))); } catch { cache.set(rel, null); } }
+        if (!cache.has(rel)) { try { cache.set(rel, sha256(execFileSync('git', ['-C', clone, 'show', `${commit}:${rel}`], { maxBuffer: Infinity, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } }).toString('utf8'))); } catch { cache.set(rel, null); } }
         return cache.get(rel) === sha;
       };
       const pack = buildContext(lk, pull.files, { budgetChars, verify }); pack.ms = Math.round(performance.now() - t0); return pack;
-    } catch (e) { return unavailable(`lookup failed: ${String((e as Error).message).slice(0, 180)}`, Math.round(performance.now() - t0)); }
+    } catch (e) { return unavailable(`lookup failed: ${String((e as Error).message)}`, Math.round(performance.now() - t0)); }
     finally { lk?.dispose(); snap.dispose(); }
   };
 }

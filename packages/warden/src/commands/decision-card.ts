@@ -19,5 +19,5 @@ export async function decisionCard(c: Ctx): Promise<Result> {
     const rec = fileKV(st).read(item); const findings = rec?.marker && rec.marker.head === pr.head ? rec.marker.findings : undefined;
     const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths });
     return { code: 0, data: { item, card: text, posted: false }, text };
-  } catch (e) { return { code: 4, data: { item }, text: `decision-card: ${redact(String((e as Error).message)).slice(0, 160)}` }; }
+  } catch (e) { return { code: 4, data: { item }, text: `decision-card: ${redact(String((e as Error).message))}` }; }
 }

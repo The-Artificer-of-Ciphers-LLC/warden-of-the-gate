@@ -103,7 +103,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   esc.push(...provenanceBlocks(testProvenance(pull.files, i.testGlobs)));
   if (kind === 'bug' || kind === 'refactor') {
     const covered = new Set(i.coverage?.covered ?? []); const bare = changedCode(pull.files, i.testGlobs).filter((p) => !covered.has(p));
-    if (bare.length) esc.push(`no pre-existing test is shown to cover the changed code (${bare.slice(0, 8).join(', ')}${bare.length > 8 ? `, and ${bare.length - 8} more` : ''}); unknown coverage counts as not covered: a maintainer decision is required`);
+    if (bare.length) esc.push(`no pre-existing test is shown to cover the changed code (${bare.join(', ')}); unknown coverage counts as not covered: a maintainer decision is required`);
   }
   const pol = evaluate(i.policy.orders, { task: 'merge', kind, paths, origin, risk });
   let via: 'standing-order' | 'maintainer-approval' = 'standing-order'; let approvalId: string | undefined;

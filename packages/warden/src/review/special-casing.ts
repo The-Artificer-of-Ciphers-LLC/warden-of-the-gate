@@ -55,7 +55,7 @@ export function specialCaseFindings(files: readonly PullFile[], testGlobs: reado
       const hit = branchLiterals(r.t).find((v) => inputs.has(v) && !vocab.has(v) && !seen.has(v)); if (hit === undefined) continue;
       seen.add(hit);
       out.push({ id: `${SCAN_PREFIX}special-case-${out.length + 1}`, severity: 'major', path: f.path, line: r.n,
-        rationale: `Special-casing (PRD section 5 Review): this added branch compares against the literal "${hit.slice(0, 40)}", which is also an input of a test this change adds. Code that branches on a test input so a check passes is a finding even when every test passes.`.slice(0, 280),
+        rationale: `Special-casing (PRD section 5 Review): this added branch compares against the literal "${hit}", which is also an input of a test this change adds. Code that branches on a test input so a check passes is a finding even when every test passes.`,
         correction: 'Replace the branch with the general rule the issue states, or have the issue name this value as a requirement.' });
     }
   }

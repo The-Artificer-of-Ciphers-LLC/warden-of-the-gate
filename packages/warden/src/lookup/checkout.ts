@@ -14,10 +14,10 @@ export function snapshotFromClone(clone: string, rev: string, root = tmpdir()): 
   mkdirSync(root, { recursive: true, mode: 0o700 }); const dir = mkdtempSync(path.join(root, 'warden-lookup-'));
   try {
     const tar = execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.attributesFile=/dev/null', '-C', clone, 'archive', '--format=tar', commit],
-      { maxBuffer: 1024 * 1024 * 1024, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } });
-    execFileSync('tar', ['-x', '-f', '-', '-C', dir], { input: tar, maxBuffer: 16 * 1024 * 1024 });
+      { maxBuffer: Infinity, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } });
+    execFileSync('tar', ['-x', '-f', '-', '-C', dir], { input: tar, maxBuffer: Infinity});
     readOnly(dir);
-  } catch (e) { rmSync(dir, { recursive: true, force: true }); throw new Error(`could not materialize ${commit.slice(0, 12)}: ${String((e as Error).message).slice(0, 200)}`); }
+  } catch (e) { rmSync(dir, { recursive: true, force: true }); throw new Error(`could not materialize ${commit.slice(0, 12)}: ${String((e as Error).message)}`); }
   return { dir, commit, dispose: () => { writable(dir); rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -28,8 +28,8 @@ export function checkoutInto(clone: string, rev: string, dest: string): string {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`revision ${rev.slice(0, 12)} is not in the local clone ${clone}; fetch it first (for a pull request: git fetch origin pull/N/head)`);
   mkdirSync(dest, { recursive: true, mode: 0o700 });
   const tar = execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.attributesFile=/dev/null', '-C', clone, 'archive', '--format=tar', commit],
-    { maxBuffer: 1024 * 1024 * 1024, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } });
-  execFileSync('tar', ['-x', '-f', '-', '-C', dest], { input: tar, maxBuffer: 16 * 1024 * 1024 });
+    { maxBuffer: Infinity, env: { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: '/nonexistent' } });
+  execFileSync('tar', ['-x', '-f', '-', '-C', dest], { input: tar, maxBuffer: Infinity});
   dropLinks(dest);   // a committed symlink could point the read tool outside the checkout
   return commit;
 }

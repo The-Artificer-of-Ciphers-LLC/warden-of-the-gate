@@ -67,7 +67,7 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   const pf = await runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
   const off = surfaceProblems(recordSurface(req.tools.allow, req.tools.servers), pf.surface); if (off.length) return { accepted: false, reason: 'preflight failed: ' + off.join('; ') };   // ADR 0030 d1: fail closed
-  let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e).slice(0, 100) }; }
+  let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
   const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? null : ajvMessages(validate).join('; ')) }, ac.signal, mon);
@@ -80,8 +80,8 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
 export const repairPrompt = (schemaProblem?: string, parseProblem?: string): string => schemaProblem
-  ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem.slice(0, 600)}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
-  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem.slice(0, 600)})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
+  ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
+  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
 
 /** P1 has no model-backed task: this adapter is the honest "not ready" implementation. It never fabricates a result. */
 export class NotReadyRunner implements AgentRunner {

@@ -25,10 +25,10 @@ export function buildPolicy(w: WardenConfig, o: Orders | null): PolicySnapshot {
     repository: w.repository, digest: policyDigest(w, orders), maintainers: [...w.maintainers], operators: [...new Set([...w.maintainers, ...(w.operators ?? [])])],
     requireIndependentApprover: w.approvals.requireIndependentApprover, actionExpiryHours: w.approvals.actionExpiryHours, mode: w.mode as 'shadow' | 'live', orders, config: w,
     labelStates: w.labels.projection ? w.labels.states : {}, projection: w.labels.projection, stopLabel: w.inbox.stopLabel,
-    maxAttempts: w.runtime.budgets.maxOperationRetries, dedupeHorizon: w.inbox.dedupeHorizon, maxIntentAgeMs: w.inbox.maxIntentAgeHours * 3600_000, maxIntentBytes: w.inbox.maxIntentBytes,
+    maxAttempts: w.runtime.budgets.maxOperationRetries ?? Infinity, dedupeHorizon: w.inbox.dedupeHorizon ?? Infinity, maxIntentAgeMs: w.inbox.maxIntentAgeHours === undefined ? Infinity : w.inbox.maxIntentAgeHours * 3600_000, maxIntentBytes: w.inbox.maxIntentBytes,
     draftsAllowed: w.drafts.allowed, voice: { style: w.voice.style as 'neutral' | 'friendly' | 'terse', signature: w.voice.signature },
     merge: { gates: { blocker: true, major: w.gates.major, minor: w.gates.minor, nit: w.gates.nit }, automationLogins: [...w.merge.automationLogins], factoryLogins: [...w.merge.factoryLogins], requiredApprovals: w.merge.requiredApprovals },
     boundaries: Object.fromEntries(Object.entries(w.boundaries.classes).map(([k, v]) => [k, [...v]])),
-    sweep: { clocks: clockConfigOf(w), keepOpenLabel: w.labels.keepOpen, deliveryHours: w.clocks.initialDeliveryHours, fixWindowHours: w.clocks.fixWindowHours, contributorFixRounds: w.clocks.contributorFixRounds, reworkCycles: w.clocks.reworkCycles },
+    sweep: { clocks: clockConfigOf(w), keepOpenLabel: w.labels.keepOpen, deliveryHours: w.clocks.initialDeliveryHours, fixWindowHours: w.clocks.fixWindowHours, contributorFixRounds: w.clocks.contributorFixRounds ?? Infinity, reworkCycles: w.clocks.reworkCycles ?? Infinity },
   };
 }

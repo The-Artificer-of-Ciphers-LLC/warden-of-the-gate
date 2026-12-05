@@ -32,10 +32,9 @@ export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
 export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
 
 /** `reply-rejected`: a final reply that failed to parse or to fit the schema, kept for diagnosis. Emitted only to an opt-in trace sink (never to reports): `text` is the reply
- *  bounded to the last REPLY_TRACE_CHARS characters, `tail` its last 200, `error` the parse or schema problem handed to the repair prompt. */
+ *  whole, `error` the parse or schema problem handed to the repair prompt. */
 export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages'; messages: unknown[] }
-  | { kind: 'reply-rejected'; round: number; error: string; chars: number; text: string; tail: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
-export const REPLY_TRACE_CHARS = 20_000;
+  | { kind: 'reply-rejected'; round: number; error: string; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
 /** `prompt-only` (default): the schema is only in the prompt. `json-schema`: tool-less tasks also send `response_format` json_schema (server-side grammar); Ajv stays the gate. */
 export type StructuredOutputMode = 'prompt-only' | 'json-schema';
 export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** ADR 0033: the effective interaction profile (config/profile.ts). It fills what an explicit option leaves unset: window, sampling, structured-output mode (with its target, task list and withTools rule) and the reasoning effort sent to the server. An explicit option wins (a `--context-limit` flag is recorded as an override in the profile itself). Reported in the preflight for provenance. */ profile?: EffectiveProfile | null; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
@@ -110,7 +109,7 @@ export function extractJson(text: string): { value?: unknown; error?: string } {
   if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)` };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
-  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message.slice(0, 200)}${nesting ? `; ${nesting}` : ''}` }; }
+  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}` }; }
 }
 
 /** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
@@ -128,11 +127,10 @@ export function turnShape(asst: any[]): string {
       const k = [c.type, name, status].filter(Boolean).join(' '); parts.set(k, (parts.get(k) ?? 0) + 1);
     }
   }
-  const top = [...parts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, n]) => `${k} x${n}`).join(', ');
+  const top = [...parts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} x${n}`).join(', ');
   return `${asst.length} assistant turn(s): ${withText} with text, ${empty} with only reasoning or nothing${top ? `; other parts: ${top}` : '; no other parts'}`;
 }
 
-const WARDEN_DEBUG_CAP = process.env.WARDEN_RUNNER_DEBUG === 'full' ? 400_000 : 40_000;
 const freePort = () => new Promise<number>((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)); }); });
 
 interface Server { base: string; child: ChildProcess; stateDir: string; pid: number; logs: () => string; api: (method: string, p: string, body?: unknown, signal?: AbortSignal) => Promise<{ status: number; body: any }>; stop: () => Promise<void> }
@@ -224,7 +222,7 @@ export class OpenCodeRunner implements AgentRunner {
       if (child.exitCode !== null) break; await new Promise((r) => setTimeout(r, 100));
     }
     const stop = async () => { try { process.kill(-child.pid!, 'SIGTERM'); } catch { /* gone */ } await new Promise((r) => setTimeout(r, 300)); try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ } rmSync(stateDir, { recursive: true, force: true }); };
-    if (!password) { await stop(); throw new Error(`opencode did not start inside the boundary: ${log.slice(0, 300)}`); }
+    if (!password) { await stop(); throw new Error(`opencode did not start inside the boundary: ${log}`); }
     const auth = 'Basic ' + Buffer.from('opencode:' + password).toString('base64');
     const api: Server['api'] = async (method, p, body, sig) => {
       const r = await fetch(base + p, { method, signal: sig, headers: { authorization: auth, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -270,7 +268,7 @@ export class OpenCodeRunner implements AgentRunner {
     if (failures.length === 0) {
       const ws = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-pf-')));
       try { const s = await this.start(ws); try { const r = await this.resolve(s); rep.resolvedModel = r.resolvedModel; failures.push(...r.reasons); } finally { await s.stop(); } }
-      catch (e) { failures.push(String((e as Error).message).slice(0, 200)); } finally { rmSync(ws, { recursive: true, force: true }); }
+      catch (e) { failures.push(String((e as Error).message)); } finally { rmSync(ws, { recursive: true, force: true }); }
     }
     rep.ok = failures.length === 0; return rep;
   }
@@ -303,10 +301,10 @@ export class OpenCodeRunner implements AgentRunner {
       let created = (p.body.data.time?.created ?? 0) - 1; let interrupted = false;
       const onAbort = () => { interrupted = true; void s!.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); };
       if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
-      const seen = new Set<string>(); const key = (m: any) => String(m.id ?? JSON.stringify(m).slice(0, 200));   // messages of earlier rounds, by id (the API's ordering is not relied on)
+      const seen = new Set<string>(); const key = (m: any) => String(m.id ?? JSON.stringify(m));   // messages of earlier rounds, by id (the API's ordering is not relied on)
       // One bounded REPAIR round: a model may end its turn with prose or a tool call that cannot run here (this session has no such tool) instead of the JSON object.
       // It is told once, in the same session, to answer with the object only; the second reply is judged exactly like the first.
-      const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c).slice(0, 360) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '').slice(-6000) } : {}) })) }; }) }).slice(0, WARDEN_DEBUG_CAP)}\n`); };
+      const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '') } : {}) })) }; }) })}\n`); };
       let nudged = false; let selfInterrupt = false; let lastTrace = '';
       for (let round = 0; round < 2; round++) {
         let msgs: any[] = []; let idle: any;
@@ -319,7 +317,7 @@ export class OpenCodeRunner implements AgentRunner {
           const lastIn = Math.max(0, ...asst.map((m) => Number(m.tokens?.input ?? 0)));
           maxIn = Math.max(maxIn, lastIn); maxOut = Math.max(maxOut, ...asst.map((m) => Number(m.tokens?.output ?? 0) + Number(m.tokens?.reasoning ?? 0)));
           if (!nudged && this.o.windowGuard > 0 && lastIn > this.o.windowGuard * this.o.contextLimit) { nudged = true; selfInterrupt = true; if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-guard ${JSON.stringify({ lastIn, threshold: this.o.windowGuard * this.o.contextLimit, contextLimit: this.o.contextLimit, wallMs: Date.now() - t0 })}\n`); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); }
-          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: 'budget-exceeded', reason: `${monitor.exceeded} (${turnShape(asst)})`.slice(0, 300), usage: usage() }; }
+          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: 'budget-exceeded', reason: `${monitor.exceeded} (${turnShape(asst)})`, usage: usage() }; }
           idle = msgs.find((m) => !seen.has(key(m)) && m.type === 'idle' && (m.time?.created ?? 0) >= created);
           if (!idle) await new Promise((res) => setTimeout(res, 400));
         }
@@ -333,7 +331,7 @@ export class OpenCodeRunner implements AgentRunner {
           created = (np.body.data.time?.created ?? 0) - 1; round--; continue;
         }
         if (interrupted || idle.outcome === 'interrupted') return { outcome: 'interrupted', reason: 'session interrupted', usage: usage() };
-        if (idle.outcome !== 'succeeded') return { outcome: 'failed', reason: `session ended ${String(idle.outcome)}: ${JSON.stringify({ idle, errs: msgs.filter((m) => m.error || m.type === 'error').map((m) => m.error ?? m).slice(-2) }).slice(0, 240)}`, usage: usage() };
+        if (idle.outcome !== 'succeeded') return { outcome: 'failed', reason: `session ended ${String(idle.outcome)}: ${JSON.stringify({ idle, errs: msgs.filter((m) => m.error || m.type === 'error').map((m) => m.error ?? m).slice(-2) })}`, usage: usage() };
         dbg(round, msgs);
         const mine = msgs.filter((m) => !seen.has(key(m)) && m.type === 'assistant');
         const final = mine.toSorted((a, b) => (a.time?.created ?? 0) - (b.time?.created ?? 0) || key(a).localeCompare(key(b))).at(-1);
@@ -341,7 +339,7 @@ export class OpenCodeRunner implements AgentRunner {
         lastFinish = typeof final?.finish === 'string' ? final.finish : undefined;
         lastTokens = final?.tokens && typeof final.tokens === 'object' ? { input: Number(final.tokens.input ?? 0), output: Number(final.tokens.output ?? 0), reasoning: Number(final.tokens.reasoning ?? 0) } : undefined;
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
-        if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, error: (j.error ?? misfit)!, chars: text.length, text: text.slice(-REPLY_TRACE_CHARS), tail: text.slice(-200), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
+        if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, error: (j.error ?? misfit)!, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
         if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
         if (round === 0) {
           for (const m of msgs) seen.add(key(m));
@@ -355,10 +353,10 @@ export class OpenCodeRunner implements AgentRunner {
         // Say what the reply actually contained: an empty final text next to reasoning parts is a different failure from malformed JSON.
         const parts = mine.flatMap((m) => (m.content ?? []) as Array<{ type: string }>); const kinds = new Map<string, number>(); for (const c of parts) kinds.set(c.type, (kinds.get(c.type) ?? 0) + 1);
         const shape = `after one repair round; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
-        return { outcome: 'failed', reason: `reply was not JSON: ${j.error} (${shape})`.slice(0, 300), usage: usage() };
+        return { outcome: 'failed', reason: `reply was not JSON: ${j.error} (${shape})`, usage: usage() };
       }
       return { outcome: 'failed', reason: 'no reply', usage: usage() };
-    } catch (e) { return { outcome: signal.aborted ? 'interrupted' : 'failed', reason: String((e as Error).message).slice(0, 300), usage: usage() }; }
+    } catch (e) { return { outcome: signal.aborted ? 'interrupted' : 'failed', reason: String((e as Error).message), usage: usage() }; }
     finally { await s?.stop(); }
   }
 }

@@ -43,7 +43,7 @@ export async function requestStop(o: { storage: InstanceStorage; target: Control
     else if (!s.stopped) rep.remoteDetail = 'label was set but state does not read as stopped: unconfirmed';
     else { rep.remote = 'confirmed'; rep.operatorAttributed = s.lastOperatorEvent !== undefined; rep.remoteDetail = rep.operatorAttributed ? `stop label in force on #${o.target.issue}, attributed to an operator` : `stop label present on #${o.target.issue} but not operator-attributed (acting identity ${o.target.store.actor()} is not in operators)`; }
     rep.acknowledgements = await ackList(o.target.store, o.target.issue);
-  } catch (e) { rep.remoteDetail = `propagation failed: ${String((e as Error).message).slice(0, 120)}`; o.storage.securityAudit('stop-propagation-failed', { scope: rep.scope, error: String((e as Error).message).slice(0, 120) }); }
+  } catch (e) { rep.remoteDetail = `propagation failed: ${String((e as Error).message)}`; o.storage.securityAudit('stop-propagation-failed', { scope: rep.scope, error: String((e as Error).message) }); }
   return rep;
 }
 
@@ -60,7 +60,7 @@ export async function requestResume(o: { storage: InstanceStorage; target: Contr
       const s = await readStop(o.target.store, o.target.issue, new Set(o.operators), o.target.scope, o.stopLabel);
       remote = s.unknown ? 'unknown' : s.stopped ? 'stopped' : 'running';
       if (s.stopped && !s.unknown) notes.push('stop remains in force: ' + s.reasons.join('; '));
-    } catch (e) { notes.push(`could not remove remote stop: ${String((e as Error).message).slice(0, 100)}`); }
+    } catch (e) { notes.push(`could not remove remote stop: ${String((e as Error).message)}`); }
   } else notes.push('no authenticated GitHub access: remote stop state unknown, staying stopped');
   if (remote !== 'running') return { resumed: false, refused: 'remote stop not confirmed cleared; staying stopped (fail closed)', local: readLocalStop(o.storage).stopped ? 'stopped' : 'running', remote, notes };
   o.storage.writeJson(o.target?.scope === 'global' ? o.storage.globalStopPath : o.storage.stopPath, { stopped: false, at: iso(Date.now()), by: o.actor } satisfies LocalStop);
