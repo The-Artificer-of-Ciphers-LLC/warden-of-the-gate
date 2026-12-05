@@ -260,6 +260,87 @@
               }
             }
           }
+        },
+        "profiles": {
+          "type": "object",
+          "description": "Per-model interaction profile (ADR 0033, Proposed), keyed by a modelPool id. Every key is optional and an unset key sends nothing, so the server's own defaults apply; a null window limit means unbounded. Sampling stays in runtime.sampling. Reasoning effort, structured-output method and sampling are the qualification identity (ADR 0022); window and notes are not.",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "reasoning": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "effort": {
+                    "enum": ["default", "off", "xhigh", "high", "medium", "low"],
+                    "description": "Closed set: a server accepts an unknown word silently, so none is allowed. \"default\" sends nothing; \"off\" is stored as intent and rendered per sentVia (none for reasoning_effort, off for chat-template-kwarg, enable_thinking false)."
+                  },
+                  "sentVia": {
+                    "enum": ["chat-template-kwarg", "reasoning_effort", "enable_thinking", "none"],
+                    "description": "How the word is sent. A named effort needs a sentVia other than none."
+                  }
+                }
+              },
+              "structuredOutput": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["mode"],
+                "properties": {
+                  "mode": {
+                    "enum": ["prompt-only", "json-schema"]
+                  },
+                  "target": {
+                    "enum": ["response_format", "sdk-format"]
+                  },
+                  "withTools": {
+                    "enum": ["prompt-only", "json-schema"],
+                    "description": "The method for a request that declares tools (default prompt-only). Some servers skip the grammar when tools are declared, so json-schema here is not a guarantee; Ajv still validates."
+                  },
+                  "tasks": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "if": {
+                  "properties": {
+                    "mode": {
+                      "const": "json-schema"
+                    }
+                  }
+                },
+                "then": {
+                  "required": ["target"]
+                }
+              },
+              "window": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "context": {
+                    "type": ["integer", "null"],
+                    "minimum": 1
+                  },
+                  "output": {
+                    "type": ["integer", "null"],
+                    "minimum": 1
+                  }
+                }
+              },
+              "notes": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
         }
       }
     },
