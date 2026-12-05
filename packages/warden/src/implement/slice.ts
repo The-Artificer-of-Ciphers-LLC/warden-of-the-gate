@@ -32,7 +32,8 @@ import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
 import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
 import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
 import { readFileSync } from 'node:fs';
-import { citationFindings, citationsSchema, resolveCitations } from './citations.ts';
+import { citationFindings, citationsSchema, pinSpec, pinnedSpecSources, resolveCitations } from './citations.ts';
+import type { PinnedSpec } from './citations.ts';
 import type { Citation, UnresolvedCitation } from './citations.ts';
 import type { MutationCfg } from '../verify/mutation.ts';
 
@@ -42,7 +43,7 @@ import type { MutationCfg } from '../verify/mutation.ts';
  *  marker and never claims review or merge. */
 export interface PrPublisher { update?(o: { branch: string; sha: string; workspace: string; prNumber: number }): Promise<void>; open(o: { branch: string; sha: string; title: string; body: string; workspace: string; baseSha: string }): Promise<{ number: number | null; url: string }> }
 export interface IntentSink { submit(i: IntentCore): Promise<{ opid: string }>; confirmClaim(item: number): Promise<boolean> }
-export interface ImplRecord { v: 1; item: number; attempts: { completed: number; launchRetries: number }; branch?: string; pr?: number; /** ADR 0014: the acceptance tests frozen after the test session (path, sha256, base commit). */ frozen?: FrozenSet; lastEvidence?: { sufficient: boolean; reasons: string[] }; /** ADR 0018: citations of the last attempt that did not resolve (W-29, the breach record, consumes this). */ unresolvedCitations?: UnresolvedCitation[]; log: Array<{ at: string; event: string; detail?: string }> }
+export interface ImplRecord { v: 1; item: number; attempts: { completed: number; launchRetries: number }; branch?: string; pr?: number; /** ADR 0014: the acceptance tests frozen after the test session (path, sha256, base commit). */ frozen?: FrozenSet; lastEvidence?: { sufficient: boolean; reasons: string[] }; /** ADR 0018: citations of the last attempt that did not resolve (W-29, the breach record, consumes this). */ unresolvedCitations?: UnresolvedCitation[]; /** ADR 0018 spec source, bugs only: the issue title and body as first seen when implementation started, with a digest. Spec quotations resolve against this, never the live issue. */ specSnapshot?: PinnedSpec; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ImplKV { read(item: number): ImplRecord | null; write(item: number, r: ImplRecord): void }
 export interface ImplConfig { repository: string; source: string; baseSha: string; factoryLogins: string[]; factoryAuthor: { name: string; email: string }; model: string; harness: string; maxFactoryPrs: number; maxAttempts: number; maxLaunchRetries: number;
   budgets: Budgets; localModels: string[]; workRoot?: string; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check (default 3). */ loopTurns?: number }
@@ -167,6 +168,9 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
   // Claim first so a contributor or another factory run cannot race the same issue.
   if (!ownClaim) await o.intents.submit({ v: 1, kind: 'claim', repo: c.repository, item: o.item, itemKind: 'issue', origin: 'deterministic', source: { kind: 'implement', id: `claim:${o.item}:${rec.attempts.completed}`, observedAt: iso(now()) }, actor: c.factoryLogins[0], payload: { claimant: { kind: 'factory', id: c.factoryLogins[0] } } });
   if (!ownClaim && !(await o.intents.confirmClaim(o.item))) return blocked('The claim was not confirmed (a competing claim won). Nothing was started.', 'claim-not-confirmed');
+  // Earliest trusted point for a bug: a bug has no approval to bind to, so the issue text as it stands when Warden first starts implementing it (claim confirmed, before any session) is pinned (only when no attempt has started: a record with attempts but no snapshot is never re-pinned) and every later attempt resolves spec
+  // citations against that snapshot, never the live body. A feature is NOT pinned here: its text is not approved by this step (see the feature branch at the citation check).
+  if (kind === 'bug' && rec.attempts.completed === 0 && !rec.specSnapshot) rec.specSnapshot = pinSpec(it.title, it.body);
   rec.attempts.completed++; note('attempt-started', `${rec.attempts.completed}/${c.maxAttempts}`);   // persisted BEFORE the session
   const fail = (kindOut: ImplKind, notice: string, reason: string, extra: Partial<ImplOutcome> = {}) => { note(kindOut, reason); return out(kindOut, `${notice} ${c.maxAttempts - rec.attempts.completed > 0 ? `Attempt kept on the record; ${c.maxAttempts - rec.attempts.completed} left.` : 'That was the last attempt: a maintainer decides.'}`, { reason, ...extra }); };
   const root = c.workRoot ?? tmpdir(); mkdirSync(root, { recursive: true }); const work = mkdtempSync(join(root, `warden-impl-${o.item}-`)); const ws = join(work, 'cand'); const bws = join(work, 'base'); const packet = join(work, 'packet'); mkdirSync(packet);
@@ -233,7 +237,8 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     }
     const fin = model as ImplOutput; note('verified', `${turn} fix session(s)`);
     // ADR 0018: every rule the session cited must resolve against the TRUSTED BASE (ORDERS programs and effective warden.yml from the policy snapshot; the approved issue text). An unresolved citation blocks the PR.
-    const cites = resolveCitations(fin.citations, { orders: o.policy.orders, config: o.policy.config, spec: [it.title, it.body] });
+    const pin = kind === 'bug' ? pinnedSpecSources(rec.specSnapshot) : { unavailable: 'approved criteria text is not recorded for features (only its digest is), so a spec quotation cannot be checked' };
+    const cites = resolveCitations(fin.citations, { orders: o.policy.orders, config: o.policy.config, spec: 'spec' in pin ? pin.spec : [], specUnavailable: 'unavailable' in pin ? pin.unavailable : undefined });
     if (!cites.ok) { rec.unresolvedCitations = cites.unresolved; return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}`, 'unresolved-citation'); }
     rec.unresolvedCitations = undefined;
     const ev = evidenceFor(kind, cmp, weak); rec.lastEvidence = ev;
