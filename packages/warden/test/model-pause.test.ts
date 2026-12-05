@@ -31,8 +31,8 @@ test('while a model is paused, a verdict it produced cannot make a pull request 
   const kv = mem(); pauseModel(kv, { model: 'm-a', trigger: 't', reason: 'r', now: T0 });
   assert.deepEqual(pauseBlocks(kv, { reviewers: ['m-b'] }), []);
   assert.deepEqual(pauseBlocks(kv, { writer: 'm-b', reviewers: ['m-b', 'm-c'] }), []);
-  assert.match(pauseBlocks(kv, { reviewers: ['m-a', 'm-b'] }).join(' '), /m-a.*paused/);
-  assert.match(pauseBlocks(kv, { writer: 'm-a', reviewers: ['m-b'] }).join(' '), /written by m-a.*paused/);
+  assert.match(pauseBlocks(kv, { reviewers: ['m-a', 'm-b'] }).join(' '), /paused for m-a/);
+  assert.match(pauseBlocks(kv, { writer: 'm-a', reviewers: ['m-b'] }).join(' '), /paused for m-a, which wrote/);
 });
 
 test('with a pause in force, a verdict whose model is unknown blocks (unknown is never a pass); with none in force it is not this check\'s business', () => {
