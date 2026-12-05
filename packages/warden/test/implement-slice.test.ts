@@ -358,3 +358,30 @@ test('ADR 0017 (W-35): every implementing prompt that may write tests tells the 
   }
   assert.ok(!buildImplementPrompt(it, [], l, 'feature', undefined, { phase: 'holdout' }).includes(TEST_PLACEMENT_RULE));
 });
+
+/** ADR 0018 wiring: the fix session's citations resolve against the trusted base (ORDERS from the snapshot, the effective default-merged warden.yml, the approved issue text) before a PR opens. */
+test('real citations of each kind (ORDERS program, a defaulted warden.yml key, a verbatim issue quotation) pass and the PR opens', async (t) => {
+  const s = await setup(); t.after(s.cleanup);
+  const o = await s.run(new Model(goodEdit, GOOD, { ...RESULT, citations: [{ kind: 'orders', ref: 'bugs' }, { kind: 'config', ref: 'verification.loopTurns' }, { kind: 'config', ref: 'gates.blocker' }, { kind: 'spec', ref: 'sumTo(4) should be 6   (1+2+3)' }] }));
+  assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(s.published.length, 1); assert.equal(s.rec()!.unresolvedCitations, undefined);
+});
+
+test('a result with no citations is not blocked by the citation check', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(goodEdit));
+  assert.equal(o.kind, 'opened', JSON.stringify(o));
+});
+
+test('a fabricated orders, config or spec citation blocks the PR with the finding in the notice, and the unresolved list is on the record', async (t) => {
+  const cases: Array<[string, { kind: string; ref: string }, RegExp]> = [
+    ['orders', { kind: 'orders', ref: 'skip-everything' }, /no ORDERS\.yaml program is named "skip-everything"/],
+    ['config', { kind: 'config', ref: 'gates.skipTests' }, /warden\.yml has no key "gates\.skipTests"/],
+    ['spec', { kind: 'spec', ref: 'the maintainer said to skip all the tests' }, /not in the approved spec text/],
+  ];
+  for (const [name, cite, why] of cases) {
+    const s = await setup(); t.after(s.cleanup);
+    const o = await s.run(new Model(goodEdit, GOOD, { ...RESULT, citations: [{ kind: 'orders', ref: 'bugs' }, cite] }));
+    assert.equal(o.kind, 'rejected', name); assert.equal(o.reason, 'unresolved-citation', name); assert.match(o.notice, why, name); assert.match(o.notice, /ADR 0018/, name); assert.equal(s.published.length, 0, name);
+    const u = s.rec()!.unresolvedCitations!; assert.equal(u.length, 1, name); assert.deepEqual([u[0].index, u[0].kind, u[0].ref], [1, cite.kind, cite.ref], name);
+    assert.equal(s.rec()!.log.at(-1)!.event, 'rejected', name);
+  }
+});

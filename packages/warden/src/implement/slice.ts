@@ -32,8 +32,8 @@ import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
 import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
 import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
 import { readFileSync } from 'node:fs';
-import { citationsSchema } from './citations.ts';
-import type { Citation } from './citations.ts';
+import { citationFindings, citationsSchema, resolveCitations } from './citations.ts';
+import type { Citation, UnresolvedCitation } from './citations.ts';
 import type { MutationCfg } from '../verify/mutation.ts';
 
 /** P4 Implement (factory). One issue per invocation, one fresh serial session in a trusted checkout of the base, writable ONLY in that checkout, no shell
@@ -42,7 +42,7 @@ import type { MutationCfg } from '../verify/mutation.ts';
  *  marker and never claims review or merge. */
 export interface PrPublisher { update?(o: { branch: string; sha: string; workspace: string; prNumber: number }): Promise<void>; open(o: { branch: string; sha: string; title: string; body: string; workspace: string; baseSha: string }): Promise<{ number: number | null; url: string }> }
 export interface IntentSink { submit(i: IntentCore): Promise<{ opid: string }>; confirmClaim(item: number): Promise<boolean> }
-export interface ImplRecord { v: 1; item: number; attempts: { completed: number; launchRetries: number }; branch?: string; pr?: number; /** ADR 0014: the acceptance tests frozen after the test session (path, sha256, base commit). */ frozen?: FrozenSet; lastEvidence?: { sufficient: boolean; reasons: string[] }; log: Array<{ at: string; event: string; detail?: string }> }
+export interface ImplRecord { v: 1; item: number; attempts: { completed: number; launchRetries: number }; branch?: string; pr?: number; /** ADR 0014: the acceptance tests frozen after the test session (path, sha256, base commit). */ frozen?: FrozenSet; lastEvidence?: { sufficient: boolean; reasons: string[] }; /** ADR 0018: citations of the last attempt that did not resolve (W-29, the breach record, consumes this). */ unresolvedCitations?: UnresolvedCitation[]; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ImplKV { read(item: number): ImplRecord | null; write(item: number, r: ImplRecord): void }
 export interface ImplConfig { repository: string; source: string; baseSha: string; factoryLogins: string[]; factoryAuthor: { name: string; email: string }; model: string; harness: string; maxFactoryPrs: number; maxAttempts: number; maxLaunchRetries: number;
   budgets: Budgets; localModels: string[]; workRoot?: string; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check (default 3). */ loopTurns?: number }
@@ -232,6 +232,10 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       model = { ...model, ...fo };
     }
     const fin = model as ImplOutput; note('verified', `${turn} fix session(s)`);
+    // ADR 0018: every rule the session cited must resolve against the TRUSTED BASE (ORDERS programs and effective warden.yml from the policy snapshot; the approved issue text). An unresolved citation blocks the PR.
+    const cites = resolveCitations(fin.citations, { orders: o.policy.orders, config: o.policy.config, spec: [it.title, it.body] });
+    if (!cites.ok) { rec.unresolvedCitations = cites.unresolved; return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}`, 'unresolved-citation'); }
+    rec.unresolvedCitations = undefined;
     const ev = evidenceFor(kind, cmp, weak); rec.lastEvidence = ev;
     if (!ev.sufficient) return fail('insufficient-evidence', `Not opened: ${ev.reasons.join('; ')}${turn >= maxTurns && maxTurns > 1 ? ` (after ${turn} fix session(s); the loop limit is ${maxTurns})` : ''}.`, 'insufficient-evidence', { evidence: ev });
     // ADR 0016 mutation evidence: once per attempt, on the candidate's changed lines, judged from the report (never the tool's exit code). Survivors block; only a maintainer's named clearance lifts one.
