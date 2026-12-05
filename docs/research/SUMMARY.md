@@ -1,5 +1,15 @@
 # Project Research Summary
 
+## Repository protection (2026-12-05)
+
+[GitHub repository protection setup](GITHUB-REPO-PROTECTION-SETUP.md)
+records the rulesets, auto-merge, Dependabot and CodeQL facts (primary sources) behind the branch protection, Dependabot config and CodeQL workflow.
+
+## Repository protection (2026-12-05)
+
+[GitHub repository protection setup](GITHUB-REPO-PROTECTION-SETUP.md)
+records the rulesets, auto-merge, Dependabot and CodeQL facts (primary sources) behind the branch protection, Dependabot config and CodeQL workflow.
+
 ## Current harness evaluation research (2026-12-01)
 
 [Evidence-led debugging and dependency-aware agent handoffs](AGENT-HARNESS-EVALUATION.md)
