@@ -74,8 +74,6 @@ export function validateEffective(w: WardenConfig, o: Orders | null, ceiling?: A
     if (r?.sentVia === 'enable_thinking' && r.effort !== undefined && r.effort !== 'default' && r.effort !== 'off') err('profile.effort-channel', `runtime.profiles.${id}.reasoning: enable_thinking can only switch thinking off, it cannot carry effort ${r.effort}`);
     if (p.structuredOutput?.withTools === 'json-schema') warn('profile.schema-with-tools', `runtime.profiles.${id}.structuredOutput.withTools is json-schema: a server may skip the grammar when tools are declared (ADR 0033), so the reply is still checked by Ajv and nothing is guaranteed`);
   }
-  if (w.approvals.actionExpiryHours > 168) err('approvals.expiry', 'action approval expiry above 7 days is unsafe');
-  if (w.approvals.actionExpiryHours > 24) warn('approvals.expiry', `action approval expiry ${w.approvals.actionExpiryHours}h exceeds the 24h default`);
   if (!w.approvals.requireIndependentApprover) warn('approvals.independent', 'independent approver disabled: the author of a change may approve it');
   if (w.mode === 'live') warn('mode.live', 'mode live is a repository default only; live activation requires the separate protected activation step (P7) and never follows from config');
   if (w.maintainers.length === 0) err('maintainers.empty', 'at least one maintainer identity is required');

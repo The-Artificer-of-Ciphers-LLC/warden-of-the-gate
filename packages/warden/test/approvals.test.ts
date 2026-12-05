@@ -65,13 +65,13 @@ test('replayed, conflicting, wrongly bound and unbound decisions are rejected', 
   assert.equal((await decide(r, n, id, 'maint2', 'deny')).reason, 'conflicting-decision');
   assert.equal((await led(r, n)).approvals[id].status, 'approved', 'first recorded decision stands');
 });
-test('24-hour expiry: silence/expiry grants nothing; late approval rejected; use-time check enforces expiry', async () => {
-  const r = rig(); const n = newPr(r); const id = await requested(r, n);
+test('24-hour expiry (when configured): silence/expiry grants nothing; late approval rejected; use-time check enforces expiry', async () => {
+  const r = rig({ approvals: { actionExpiryHours: 24 } }); const n = newPr(r); const id = await requested(r, n);
   r.world.clock = r.world.now() + 25 * 3600_000;
   assert.match((await decide(r, n, id, 'maint1', 'approve')).reason!, /expired/);
   const l = await led(r, n); assert.equal(l.approvals[id].status, 'expired'); assert.equal(checkAuthorized(l, 'merge', r.policy, r.world.now()).ok, false);
   // approved then expires at use time
-  const r2 = rig(); const n2 = newPr(r2); const a = await requested(r2, n2); await decide(r2, n2, a, 'maint1', 'approve');
+  const r2 = rig({ approvals: { actionExpiryHours: 24 } }); const n2 = newPr(r2); const a = await requested(r2, n2); await decide(r2, n2, a, 'maint1', 'approve');
   assert.equal(checkAuthorized(await led(r2, n2), 'merge', r2.policy, r2.world.now() + 23 * 3600_000).ok, true);
   assert.deepEqual(checkAuthorized(await led(r2, n2), 'merge', r2.policy, r2.world.now() + 25 * 3600_000), { ok: false, reason: 'expired' });
 });

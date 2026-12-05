@@ -105,7 +105,7 @@ export async function run(c: Ctx): Promise<Result> {
     const makeSink = (): IntentSink => {
       const sub = be.open('submit'); let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
       return { async submit(i) { if (!sub) throw new Error('submit identity unavailable'); const it = makeIntent(i); await submitIntent(sub, cfg.inbox.inboxIssue, it, journal, undefined, pol.maxIntentBytes); if (c.flags.drain) await writerDrain(c); return { opid: it.opid }; },
-        async confirmClaim(n) { const deadline = c.now() + Number(str(c.flags, 'claim-wait-seconds') ?? 90) * 1000; do { const cm = (await store.listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null; if (led?.owner) return led.owner.kind === 'factory'; await new Promise((r) => setTimeout(r, 1500)); } while (c.now() < deadline); return false; } };
+        async confirmClaim(n) { const cw = str(c.flags, 'claim-wait-seconds'); const deadline = cw === undefined ? Infinity : c.now() + Number(cw) * 1000; do { const cm = (await store.listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null; if (led?.owner) return led.owner.kind === 'factory'; await new Promise((r) => setTimeout(r, 1500)); } while (c.now() < deadline); return false; } };
     };
     // Publisher selection: the LOCAL outbox is the default. `--publisher github` needs pull-request write permission the issues-only App ceiling does not grant,
     // a store that can create pull requests, and an explicit push remote; there is no publish credential in this release, so a real https push stays blocked.
@@ -129,8 +129,8 @@ export async function run(c: Ctx): Promise<Result> {
     if (task === 'retro') {
       // P5 Retro (manual, local): narrow PROPOSALS from this instance's own evidence. Nothing is applied, merged, posted or trained on.
       const { gatherRetro } = await import('../retro/gather.ts'); const rs = await import('../retro/slice.ts');
-      const days = Number(str(c.flags, 'window-days') ?? 30); if (!Number.isInteger(days) || days < 1 || days > 365) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task retro: --window-days must be 1..365' };
-      const packet = await gatherRetro(st, store, { now: c.now(), windowDays: days });
+      const wd = str(c.flags, 'window-days'); const days = wd === undefined ? undefined : Number(wd); if (days !== undefined && (!Number.isInteger(days) || days < 1)) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task retro: --window-days must be a positive integer (omit it to read the whole history)' };
+      const packet = await gatherRetro(st, store, { now: c.now(), ...(days !== undefined ? { windowDays: days } : {}) });
       if (c.flags['dry-run']) return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', packet: { decisions: packet.decisions.length, denials: packet.denials.length, escapes: packet.escapes.length, outcomes: packet.outcomes }, mutations: 0 }, text: `task retro (dry-run): ${packet.decisions.length} decision(s), ${packet.denials.length} denial(s), ${packet.escapes.length} escape(s) in the last ${days} day(s); no model call, nothing written` };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const r = await rs.runRetro({ packet, runner, budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, packetRoot: st.path('retro', 'packets'), stopped: () => ctl.stopped || local.stopped, signal: abort.signal, clock: c.now });

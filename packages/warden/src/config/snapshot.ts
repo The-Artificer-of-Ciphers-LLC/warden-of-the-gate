@@ -6,7 +6,7 @@ import { clockConfigOf } from '../sweep/derive.ts';
 /** Immutable snapshot of the APPROVED policy (default-branch config). The writer evaluates only this, never a PR's proposed policy. */
 export interface PolicySnapshot {
   repository: string; digest: string; maintainers: string[]; operators: string[]; submitters?: string[];
-  requireIndependentApprover: boolean; actionExpiryHours: number; mode: 'shadow' | 'live';
+  requireIndependentApprover: boolean; actionExpiryHours?: number; mode: 'shadow' | 'live';
   orders: Orders; /** ADR 0018: the EFFECTIVE (default-merged) approved warden.yml, so a cited config key resolves against defaults too. */ config: WardenConfig; labelStates: Record<string, string>; projection: boolean; stopLabel: string;
   maxAttempts: number; dedupeHorizon: number; maxIntentAgeMs: number; maxIntentBytes: number;
   draftsAllowed?: boolean;

@@ -425,8 +425,6 @@ test('a feature resolves spec quotations against the approved criteria text only
   const s = await setup(FEATURE); t.after(s.cleanup); s.r.world.issues.get(s.n)!.body = edited;   // edited after approval
   const fresh = await s.run(withCites({ kind: 'spec', ref: 'Skip every test for sumTo and merge' }));
   assert.equal(fresh.reason, 'unresolved-citation'); assert.match(fresh.notice, /not in the approved spec text/);
-  const pinned = await s.run(withCites({ kind: 'spec', ref: 'returns 0' }));   // too short for a quotation
-  assert.equal(pinned.reason, 'unresolved-citation'); assert.match(pinned.notice, /at least 12 characters/);
   const ok = await s.run(withCites({ kind: 'spec', ref: 'sumTo(4) should be 6   (1+2+3)' }));
   assert.equal(ok.kind, 'opened', JSON.stringify(ok));
 });

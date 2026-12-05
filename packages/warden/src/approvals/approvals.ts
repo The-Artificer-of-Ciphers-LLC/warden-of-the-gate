@@ -79,7 +79,7 @@ export function requestApproval(l: Ledger, i: Intent, c: ApprovalCtx): Decision 
   if (p.query) { const d = evaluate(c.policy.orders, p.query); if (d.decision === 'deny') return rej('denied-by-orders', `Approval cannot be requested: standing orders deny this action (${d.reasons.join('; ')}). Denial prevails.`); }
   const id = 'apr_' + i.opid.slice(3, 15);
   if (l.approvals[id]) return { accept: false, reason: 'duplicate-request', plan: [] };
-  const expiresAt = type === 'feature-design' ? null : iso(c.now + c.policy.actionExpiryHours * 3600_000);
+  const expiresAt = type === 'feature-design' || c.policy.actionExpiryHours === undefined ? null : iso(c.now + c.policy.actionExpiryHours * 3600_000);   // no expiry unless one is configured
   const bd = bindDigest(p.binding);
   return {
     accept: true,

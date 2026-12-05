@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { MIN_SPEC_QUOTE, citationFindings, pinSpec, pinnedSpecSources, resolveCitations } from '../src/implement/citations.ts';
+import { citationFindings, pinSpec, pinnedSpecSources, resolveCitations } from '../src/implement/citations.ts';
 import type { CitationSources } from '../src/implement/citations.ts';
 import { implFixSchema, implResultSchema } from '../src/implement/slice.ts';
 import { DEFAULT_WARDEN } from '../src/config/defaults.ts';
@@ -45,10 +45,11 @@ test('a config path must be an own key: prototype names, partial segments, array
   assert.equal(resolveCitations([{ kind: 'config', ref: 'a.0' }], { ...SOURCES, config: { a: ['x'] } }).ok, false);
 });
 
-test('a spec quotation too short to mean anything does not resolve, even when the word is in the spec', () => {
+test('there is no minimum quotation length: a short quotation that is in the spec resolves; an empty one or one absent from the spec does not', () => {
   const short = 'importer';
-  assert.ok(short.length < MIN_SPEC_QUOTE && SPEC.includes(short));
-  assert.equal(resolveCitations([{ kind: 'spec', ref: short }], SOURCES).ok, false);
+  assert.ok(SPEC.includes(short));
+  assert.equal(resolveCitations([{ kind: 'spec', ref: short }], SOURCES).ok, true);
+  assert.equal(resolveCitations([{ kind: 'spec', ref: '   ' }], SOURCES).ok, false); assert.equal(resolveCitations([{ kind: 'spec', ref: 'zzzz' }], SOURCES).ok, false);
   assert.equal(resolveCitations([{ kind: 'spec', ref: 'must reject files' }], { ...SOURCES, spec: [] }).ok, false);
 });
 

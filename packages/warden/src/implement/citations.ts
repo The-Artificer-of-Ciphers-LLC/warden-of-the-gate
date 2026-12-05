@@ -7,8 +7,6 @@ import { sha256 } from '../util.ts';
 export const CITATION_KINDS = ['orders', 'config', 'spec'] as const;
 export type CitationKind = (typeof CITATION_KINDS)[number];
 export interface Citation { kind: CitationKind; ref: string }
-/** Spec quotations shorter than this (after whitespace is collapsed) prove nothing: a single common word "resolves" anywhere. */
-export const MIN_SPEC_QUOTE = 12;
 
 /** The `citations` property of the Implement result schema (ADR 0018). Ajv checks SHAPE only; whether a citation resolves is `resolveCitations`. */
 export const citationsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'ref'],
@@ -52,7 +50,7 @@ function whyUnresolved(c: Citation, s: CitationSources): string | null {
   if (c.kind === 'config') return configHas(s.config, c.ref) ? null : `warden.yml has no key "${c.ref}"`;
   if (s.specUnavailable) return s.specUnavailable;
   const q = squash(c.ref);
-  if (q.length < MIN_SPEC_QUOTE) return `a spec quotation must be at least ${MIN_SPEC_QUOTE} characters`;
+  if (!q.length) return 'a spec quotation is empty';   // no minimum length: owner ruling 2026-12-05, no number that is not the model's or an external system's
   return s.spec.some((t) => squash(t).includes(q)) ? null : 'the quotation is not in the approved spec text';
 }
 

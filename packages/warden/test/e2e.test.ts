@@ -90,12 +90,12 @@ test('config validate: malformed, unsupported version, unknown keys, unsafe defa
   e.write('.github/warden.yml', 'schemaVersion: 1\nrepository: acme/widgets\nmaintainers: [m]\nbogus: 1\ngates: {blocker: false}\nruntime: {remoteFallback: true, isolation: none}\napprovals: {actionExpiryHours: 500}\n');
   r = await e.run('config', 'validate'); assert.equal(r.code, 1); assert.match(r.out, /bogus/); assert.match(r.out, /blocker/);
   e.write('.github/warden.yml', 'schemaVersion: 1\nrepository: acme/widgets\nmaintainers: [m]\nruntime: {isolation: none}\napprovals: {actionExpiryHours: 100}\ninbox: {inboxIssue: 5, controlIssue: 5}\n');
-  r = await e.json('config', 'validate'); const codes = r.data.findings.map((f: any) => f.code); assert.ok(codes.includes('runtime.isolation')); assert.ok(codes.includes('approvals.expiry')); assert.ok(codes.includes('inbox.control-collision'));
+  r = await e.json('config', 'validate'); const codes = r.data.findings.map((f: any) => f.code); assert.ok(codes.includes('runtime.isolation')); assert.ok(!codes.includes('approvals.expiry'), 'no expiry ceiling or default to warn about'); assert.ok(codes.includes('inbox.control-collision'));
   e.write('.github/warden.yml', 'schemaVersion: 1\nrepository: acme/widgets\nmaintainers: [m]\n');
   e.write('.github/ORDERS.yaml', 'schemaVersion: 1\nprograms:\n  - {name: a, tasks: [merge], decision: allow, scope: {paths: [".github/**"]}}\n  - {name: a, tasks: [review], decision: allow}\n');
   r = await e.json('config', 'validate'); assert.equal(r.code, 1); const c2 = r.data.findings.map((f: any) => f.code); assert.ok(c2.includes('orders.self-authority')); assert.ok(c2.includes('orders.duplicate'));
   e.write('.github/ORDERS.yaml', 'schemaVersion: 1\nprograms:\n  - {name: needs-gate, tasks: [merge], decision: require-approval}\n'); r = await e.run('config', 'validate'); assert.match(r.out, /schema/i);
-  const eff = await e.json('config', 'validate', '--show-effective'); assert.equal(eff.data.effective.approvals.actionExpiryHours, 24, 'defaults really materialized');
+  const eff = await e.json('config', 'validate', '--show-effective'); assert.equal(eff.data.effective.approvals.actionExpiryHours, undefined, 'no approval expiry by default');
 });
 
 test('run --task intake --dry-run: proposed transitions, zero mutation; other tasks unsupported; unknown task usage error', async () => {
@@ -162,7 +162,7 @@ test('status: no model, no secrets, shows state/ownership/approvals/credentials/
   const secret = 'ghp_' + 'A'.repeat(36); st.appendLine(join(st.path('journal'), 'journal.jsonl'), { opid: 'op_x', state: 'pending', at: new Date().toISOString(), note: secret });
   await e.run('approvals', 'request', '--item', String(n), '--action', 'merge', '--revision', 'rev1', '--evidence-digest', 'e1', '--drain');
   const r = await e.json('status'); assert.equal(r.code, 0);
-  const item = r.data.remote.items.find((i: any) => i.item === n); assert.equal(item.approvals.length, 1); assert.equal(item.approvals[0].status, 'pending'); assert.ok(item.approvals[0].expiresAt);
+  const item = r.data.remote.items.find((i: any) => i.item === n); assert.equal(item.approvals.length, 1); assert.equal(item.approvals[0].status, 'pending'); assert.equal(item.approvals[0].expiresAt, null, 'no expiry unless one is configured');
   assert.equal(r.data.remote.inbox.pending, 0); assert.ok('automation' in r.data.credentials); assert.ok(Array.isArray(r.data.credentials.controller));
   assert.equal(JSON.stringify(r.data).includes(secret), false, 'no secrets in status output'); assert.ok(r.data.journal.unacked.length >= 1);
   const txt = await e.run('status'); assert.match(txt.out, /local stop: running/); assert.match(txt.out, /last sweep/);
