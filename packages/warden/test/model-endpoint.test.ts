@@ -131,7 +131,7 @@ test('W-7: a remote endpoint with its grant and key passes policy and its own st
   const urls: string[] = [];
   const r = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
   assert.equal(r.code, 4); assert.equal(r.data.reason, 'endpoint-not-loopback'); assert.equal(r.data.conformance.ok, true);
-  assert.ok(urls.every((u) => u.includes('https://models.example.org/v1')));
+  assert.deepEqual(urls, ['GET https://models.example.org/v1/models', 'POST https://models.example.org/v1/chat/completions', 'POST https://models.example.org/v1/chat/completions']);
   assert.ok(!JSON.stringify(r).includes('sekrit'));
   delete e.envVars.R1_KEY;
   const k = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
