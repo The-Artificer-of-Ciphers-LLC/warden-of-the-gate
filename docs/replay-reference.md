@@ -22,6 +22,13 @@ Review cases require file paths, statuses and patches, and either `clean: true`
 or a nonempty `mustFind` list with valid positive line ranges. Alternative and
 verified-real citations also require valid ranges.
 
+Prior decisions (W-48, [#108](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/issues/108)). A Triage or Review case may carry `decisions`,
+a list of maintainer decisions already recorded on its item (`decision`, `action`, `at`, optional `reason` and `by`). They get the ids `d1`, `d2`, ... in list order,
+the same ids a live run takes from the instance decision log, and the session sees them inside a block labelled as data, never instructions. `expect.cites` names the
+ids the session must cite: a Triage cites one as an evidence item of kind `prior-decision` whose detail starts with the id, a Review in its `priorDecisions` array.
+A case that expects a citation it does not get is a miss (a Triage mismatch, or a missed critical Review). A cited id the session was not shown rejects the whole
+result. Live runs retrieve every decision recorded on the item itself and nothing else: only this repository's log, no store, no index, nothing written.
+
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
 `list` tool: `read` lists directories. For search, set `path` to `./repo` and use

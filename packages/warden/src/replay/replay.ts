@@ -17,6 +17,8 @@ import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
 import { checkoutInto } from '../lookup/checkout.ts';
 import type { ContextSummary } from '../review/context.ts';
 import type { DiagnosticHandoff } from '../review/prompt.ts';
+import { priorForItem, priorIdOf } from '../retro/prior.ts';
+import type { DecisionRow } from '../retro/prior.ts';
 
 /** P7 replay and qualification framework. A maintainer-curated set of historical PRs and issues, each with a known-good expectation, is replayed against the
  *  configured local model in a SIMULATED repository (nothing touches GitHub). The result is a measured report and a qualification VERDICT only: this module can
@@ -25,14 +27,17 @@ export interface PullFileCase { path: string; status: string; patch: string }
 export interface FindingLocation { path: string; lineMin: number; lineMax: number }
 export interface ExpectedDefect extends FindingLocation { /** Curator-approved alternative citations for this SAME defect, such as a broken caller. */ alsoAt?: FindingLocation[] }
 /** `head`/`base`: the pull request's commits. `base` serves the optional read-only repository snapshot (`contextFor`); `head` serves the context pack (`lookupClone`). */
-export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[] } }
-export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[] } }
+/** W-48: a maintainer decision already recorded on the case's item when it is replayed. Listed in order, they are given the ids d1, d2, ... exactly as the live decision log gives them. */
+export interface CaseDecision { decision: string; action: string; at: string; reason?: string; by?: string }
+const caseRows = (c: { decisions?: CaseDecision[] }, item: number): DecisionRow[] => (c.decisions ?? []).map((d, i) => ({ ...d, item, approvalId: `replay-${i + 1}` }));
+export interface ReviewCase { id: string; kind: 'review'; title: string; /** W-48: decisions already recorded on this pull request. */ decisions?: CaseDecision[]; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[]; /** W-48: ids (d1, d2, ...) of the case's decisions the review must cite in `priorDecisions`. */ cites?: string[] } }
+export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** W-48: decisions already recorded on this issue. When one settles the item, `expect.cites` names it. */ decisions?: CaseDecision[]; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[]; /** W-48: ids (d1, d2, ...) of the case's decisions the triage must cite as `prior-decision` evidence. */ cites?: string[] } }
 export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolean; cases: Array<ReviewCase | TriageCase> }
 /** PRD section 11 (owner ruling 2026-11-27): 90% maintainer agreement separately on blocking findings and on triage outcomes, each with its denominator; at least 10 blocking findings assessed; every curated critical case detected. */
 export interface Thresholds { minPrs: number; minIssues: number; minBlockingAgreement: number; minTriageAgreement: number; minBlockingFindings: number; minAcceptedRate: number }
 export const DEFAULT_THRESHOLDS: Thresholds = { minPrs: 20, minIssues: 20, minBlockingAgreement: 0.9, minTriageAgreement: 0.9, minBlockingFindings: 10, minAcceptedRate: 0.9 };
 
-export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; /** Changed files the reviewer got whole at the head, and as a patch only. */ files?: { whole: number; patch: number }; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number;
+export interface CaseResult { id: string; /** W-48: the prior-decision ids the session cited, recorded only for a case that expects citations. */ cited?: string[]; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; /** Changed files the reviewer got whole at the head, and as a patch only. */ files?: { whole: number; patch: number }; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number;
   /** Attempts the case used (live and replay get the same number, audit 2026-11-29 item 7), and each session's measured use, for setting per-task budgets (PRD budgets [R]). */
   attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
@@ -76,7 +81,8 @@ function scoreReview(c: ReviewCase, findings: readonly Location[]) {
   const nearMisses = findings.filter((f) => !inRanges(must, f) && !inRanges(real, f) && must.some((m) => m.path === f.path)).length;
   return { hits, expected: must.length, realExtras, falsePositives, nearMisses, matches: findings.map((f) => inRanges(must, f)) };
 }
-const scoreTriage = (c: TriageCase, got: { kind: string; outcome: string }) => oneOf(c.expect.kind, got.kind) && oneOf(c.expect.outcome, got.outcome);
+const scoreTriage = (c: TriageCase, got: { kind: string; outcome: string; cited?: string[] }) => oneOf(c.expect.kind, got.kind) && oneOf(c.expect.outcome, got.outcome) && (c.expect.cites ?? []).every((id) => got.cited?.includes(id));
+const citedBy = (o: TriageOutput): string[] => (o.evidence ?? []).filter((e) => e.kind === 'prior-decision').map((e) => priorIdOf(e.detail));
 const passingReview = (s: ReturnType<typeof scoreReview>) => s.hits === s.expected && s.falsePositives === 0;
 const values = (v: string | string[]) => Array.isArray(v) ? v : [v];
 
@@ -105,7 +111,7 @@ export function validateCases(set: ReplaySet, clone?: string): CaseValidation[] 
     } else {
       const kinds = values(c.expect.kind); const outcomes = values(c.expect.outcome);
       const valid = kinds.every((v) => (KINDS as readonly string[]).includes(v)) && outcomes.every((v) => (OUTCOMES as readonly string[]).includes(v));
-      const reference = { kind: kinds[0], outcome: outcomes[0] };
+      const reference = { kind: kinds[0], outcome: outcomes[0], cited: c.expect.cites };
       record('oracle_max', valid && scoreTriage(c, reference), 'acceptable kinds and outcomes must be producible by the triage schema');
       record('floor_gap', !scoreTriage(c, { kind: '', outcome: '' }), 'an empty triage result must not pass');
       const badKind = KINDS.find((v) => !kinds.includes(v)); const badOutcome = OUTCOMES.find((v) => !outcomes.includes(v));
@@ -130,6 +136,13 @@ export function validateCases(set: ReplaySet, clone?: string): CaseValidation[] 
     return { id: c.id, kind: c.kind, critical: !!c.critical, checks };
   });
 }
+/** A case's seeded decisions and the ids it expects cited: each decision needs its fields, and a cited id must be one of the case's own. */
+function decisionsProblem(c: ReviewCase | TriageCase): string | null {
+  const ds = c.decisions; const cites = c.expect.cites;
+  if (ds !== undefined && (!Array.isArray(ds) || ds.some((d) => !d || typeof d.decision !== 'string' || !d.decision || typeof d.action !== 'string' || !d.action || typeof d.at !== 'string' || Number.isNaN(Date.parse(d.at)) || (d.reason !== undefined && typeof d.reason !== 'string')))) return `case ${c.id}: decisions need a decision, an action and an ISO time`;
+  if (cites !== undefined && (!Array.isArray(cites) || !cites.length || cites.some((id) => typeof id !== 'string' || !(ds ?? []).some((_, i) => `d${i + 1}` === id)))) return `case ${c.id}: expect.cites must name ids (d1, d2, ...) of the case's own decisions`;
+  return null;
+}
 export function validateSet(s: unknown): string | null {
   const x = s as ReplaySet; if (!x || typeof x !== 'object' || !Array.isArray(x.cases) || typeof x.name !== 'string' || !x.name) return 'a replay set needs a name and a cases array';
   if ((x.curatedBy !== undefined && typeof x.curatedBy !== 'string') || (x.synthetic !== undefined && typeof x.synthetic !== 'boolean')) return 'curatedBy must be a string and synthetic must be a boolean';
@@ -150,8 +163,9 @@ export function validateSet(s: unknown): string | null {
           if (defect.alsoAt !== undefined && (!Array.isArray(defect.alsoAt) || !defect.alsoAt.length || defect.alsoAt.some((at) => !validLocation(at)))) return `review case ${c.id}: alsoAt needs non-empty, valid citation ranges`;
         }
       } else if (!('clean' in c.expect) || c.expect.clean !== true) return `review case ${c.id} needs clean:true or mustFind`;
+      { const bad = decisionsProblem(c); if (bad) return bad; }
     }
-    else if (c.kind === 'triage') { if (typeof c.body !== 'string') return `triage case ${c.id} needs a string body`; if (!present(c.expect?.kind) || !present(c.expect?.outcome)) return `triage case ${c.id} needs expect.kind and expect.outcome`; } else return `unknown case kind in ${(c as { id: string }).id}`; }
+    else if (c.kind === 'triage') { if (typeof c.body !== 'string') return `triage case ${c.id} needs a string body`; if (!present(c.expect?.kind) || !present(c.expect?.outcome)) return `triage case ${c.id} needs expect.kind and expect.outcome`; { const bad = decisionsProblem(c); if (bad) return bad; } } else return `unknown case kind in ${(c as { id: string }).id}`; }
   return null;
 }
 
@@ -189,7 +203,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
       const cfg = { maxAttempts: max, budgets: o.taskBudgets?.[c.kind] ?? o.budgets, localModels: o.localModels, expectedModel: o.localModels[0], packetRoot: join(dir, c.id), fileInput: o.fileInput };   // one packet root PER CASE: every simulated case is item 1 at the same fake head, so a shared root would let a case read the previous case's repo snapshot and patches
       if (c.kind === 'review') {
         const n = world.addIssue({ isPr: true, title: c.title, author: 'contributor' }); world.issues.get(n)!.pull = { head: c.head ?? 'a'.repeat(40), base: c.base ?? 'b'.repeat(40), ci: 'passing', files: c.files.map((f) => ({ ...f })) };
-        const rcfg = o.lookupClone ? { ...cfg, diagnosticEvidence: o.diagnosticEvidence?.(c.id), fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfg, diagnosticEvidence: o.diagnosticEvidence?.(c.id), maxPromptChars: o.maxPromptChars };
+        const cfgR = { ...cfg, prior: (item: number) => priorForItem(caseRows(c, item), item) }; const rcfg = o.lookupClone ? { ...cfgR, diagnosticEvidence: o.diagnosticEvidence?.(c.id), fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfgR, diagnosticEvidence: o.diagnosticEvidence?.(c.id), maxPromptChars: o.maxPromptChars };
         const clone = o.lookupClone; const repoFor = clone ? { context: (d: string, pull: { head: string }) => { checkoutInto(clone, pull.head, d); }, contextAt: 'head' as const, requireContext: o.requireRepoContext } : o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d), contextAt: 'base' as const } : {};
         // Same attempts as live: a rejected attempt is retried, up to the live number, as the next live run would.
         let rec: ReviewRecord | null = null; const once = () => runReview({ store, item: n, runner, cfg: rcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
@@ -198,13 +212,13 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         /* the deterministic test-diff scan measures the diff, not the model */ const findings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f));
         // A finding matches a known defect by SAME FILE and SAME CHANGED HUNK (owner ruling 2026-11-27), or by the curated lines themselves.
         const scored = scoreReview(c, findings);
-        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
+        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, ...(c.expect.cites ? { cited: (r.marker?.priorDecisions ?? []).map((d) => d.id) } : {}), findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
-        const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context, orientation: o.orientation });
+        const once = () => runTriage({ store, item: n, runner, cfg: { ...cfg, prior: (item: number) => priorForItem(caseRows(c, item), item) }, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context, orientation: o.orientation });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
-        const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && scoreTriage(c, out), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
+        const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && scoreTriage(c, { kind: out.kind, outcome: out.outcome, cited: citedBy(out) }), ...(c.expect.cites ? { cited: out ? citedBy(out) : [] } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       }
       results[results.length - 1]!.wallMs = Date.now() - t0;
     }
@@ -250,7 +264,7 @@ function gateNumbers(set: ReplaySet, results: CaseResult[]) {
   const findings = rv.reduce((t, x) => t + (x.findings ?? 0), 0); const fps = rv.reduce((t, x) => t + (x.falsePositives ?? 0), 0);
   const misses = rv.reduce((t, x) => t + Math.max(0, (x.expected ?? 0) - (x.hits ?? 0)), 0);
   const den = findings + misses; const crit = set.cases.filter((c) => c.critical); const byId = new Map(results.map((r) => [r.id, r]));
-  const detected = (id: string) => { const r = byId.get(id); return !!r && (r.kind === 'triage' ? !!r.matched : r.outcome === 'accepted' && r.hits === r.expected && (r.expected !== 0 || r.falsePositives === 0)); };
+  const detected = (id: string) => { const r = byId.get(id); return !!r && (r.kind === 'triage' ? !!r.matched : r.outcome === 'accepted' && r.hits === r.expected && (r.expected !== 0 || r.falsePositives === 0) && (set.cases.find((c) => c.id === id) as ReviewCase).expect.cites?.every((x) => r.cited?.includes(x)) !== false); };
   const missed = crit.filter((c) => !detected(c.id)).map((c) => c.id);
   const known = rv.reduce((t, x) => t + (x.expected ?? 0), 0); const found = rv.reduce((t, x) => t + (x.hits ?? 0), 0);
   return { blockingAgreement: den ? { num: findings - fps, den } : null, defectRecall: known ? { num: found, den: known } : null, findingPrecision: findings ? { num: findings - fps, den: findings } : null, nearMisses: rv.reduce((t, x) => t + (x.nearMisses ?? 0), 0), triageAgreement: tr.length ? { num: tr.filter((x) => x.matched).length, den: tr.length } : null,

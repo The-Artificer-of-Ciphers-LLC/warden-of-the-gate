@@ -33,6 +33,7 @@ import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
 import { checkoutInto } from '../lookup/checkout.ts';
 import { eligible, scanReviews } from '../scan/review-scan.ts';
 import { planTriage, runTriage } from '../triage/slice.ts';
+import { priorFrom } from '../retro/prior.ts';
 import { planImplement, runImplement } from '../implement/slice.ts';
 import { familyFromConfig, named, pauseIntent } from '../merge/model-pause.ts';
 import { runRework } from '../implement/rework.ts';
@@ -188,7 +189,7 @@ export async function run(c: Ctx): Promise<Result> {
       const maxAttempts = SESSION_ATTEMPTS;
       if (!str(c.flags, 'item')) {
         // Bounded scan over tracked issues awaiting triage: finite items and wall time, serial, then exit. Shadow only; nothing is scheduled.
-        const ts = await import('../scan/triage-scan.ts'); const tcfg = { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') };
+        const ts = await import('../scan/triage-scan.ts'); const tcfg = { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets'), prior: priorFrom(st) };
         const tcaps = { maxItems: cfg.runtime.budgets.maxItems ?? Infinity, starveAfterHours: Infinity, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, openFactoryImplementationPrs: 0 };
         if (c.flags['dry-run']) { const pick = await ts.eligibleIssues(store, { kvFor: () => tkv, cfg: tcfg, skip, maintainers: cfg.maintainers, urgentLabel: cfg.labels.urgent }); const sel = select(pick.cands, tcaps); return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', run: sel.run.map((x) => x.item), pending: sel.deferred, blocked: sel.blocked, skipped: pick.skipped, mutations: 0 }, text: `task triage (dry-run): would triage ${sel.run.length} issue(s) (${sel.deferred.length} deferred, ${sel.blocked.length} blocked, ${pick.skipped.length} skipped); no model call, no writes` }; }
         const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const sRunner: AgentRunner = mr.runner; const conf = mr.conf;
@@ -200,7 +201,7 @@ export async function run(c: Ctx): Promise<Result> {
       if (c.flags['dry-run']) { const p = await planTriage(store, item, tkv, maxAttempts, pol.digest); return { code: p.action === 'blocked' ? 4 : 0, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task triage (dry-run) #${item}: ${p.action}: ${p.why}; no model call, no repository mutation` }; }
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runTriage({ store, item, runner, kv: tkv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest,
-        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets') } });
+        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'triage'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('triage', 'packets'), prior: priorFrom(st) } });
       return { code: o.kind === 'accepted' || o.kind === 'reused' ? 0 : o.kind === 'rejected' ? 1 : 4, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task triage #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     /** Live mode only: an accepted review is handed to the writer as a `review-record` intent. Shadow mode submits nothing (and the writer would refuse an AI-origin intent anyway). */
@@ -232,7 +233,7 @@ export async function run(c: Ctx): Promise<Result> {
         try { return await differentialCheck({ cfg: dcfg, workKind: led?.facets.workKind as string | undefined, source: str(c.flags, 'source'), base: pull.base, head: pull.head }); }
         catch (e) { return { status: 'unsupported' as const, note: `differential: the check could not run (${String((e as Error).message)}): unsupported is not a pass` }; }
       } : undefined;
-      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
+      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), prior: priorFrom(st), testPaths: cfg.verification.testPaths };
       const caps = { maxItems: cfg.runtime.budgets.maxItems ?? Infinity, starveAfterHours: Infinity, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, openFactoryImplementationPrs: 0 };
       if (!str(c.flags, 'item')) {
         // Bounded scan: finite items and wall time, serial, then exit. Nothing is scheduled, polled or waited on.
@@ -254,7 +255,7 @@ export async function run(c: Ctx): Promise<Result> {
       // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only LM Studio model. Default stays the honest not-ready refusal.
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runReview({ store, item, runner, kv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest, ...headRepo,
-        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), ...lookupCfg } });
+        cfg: { maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), prior: priorFrom(st), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), ...lookupCfg } });
       const code = o.kind === 'accepted' || o.kind === 'reused' || o.kind === 'checks-only' ? 0 : o.kind === 'rejected' ? 1 : 4;
       const recorded = o.kind === 'accepted' && o.marker ? await recordAccepted(item, o.marker) : undefined;
       return { code, data: { task, outcome: o.kind, ...o, ...(recorded ? { recorded } : {}), runner: runner.name, ...harnessOf(runner), ...conf }, text: `task review #${item}: ${o.kind.toUpperCase()}: ${o.notice}${recorded ? ` Recorded for the writer (${'opid' in recorded ? recorded.opid : 'not submitted: ' + recorded.error}); run \`warden writer drain\` to apply.` : ''}` };
