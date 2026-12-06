@@ -11,9 +11,10 @@
   "issue-646",
   "issue-216",
   "issue-381",
-  "issue-1650",
   "issue-1697",
-  "issue-1989"
+  "issue-1989",
+  "pr-3107",
+  "pr-3140"
  ],
  "cases": [
   {
@@ -351,8 +352,8 @@
    "kind": "review",
    "expectation": "clean",
    "title": "fix(#3020): verify graphify tool identity before reporting compatibility",
-   "proposal": "keep",
-   "reason": "Kept: merged 2026-08-06, 3 files; search of later PRs/issues (created after merge) for \"#3107\" found none that cite it. The defect-free skim in prs.json was not redone line by line.",
+   "proposal": "drop",
+   "reason": "Dropped (owner rule 2026-12-06: a PR with a possible defect is not safe to call clean). Defects found on a diff-only read: tests/graphify.test.cjs:611,626,640,654,714 use `cmd === 'graphify' ? X : X` (identical branches) so the mocks are not command-aware as their comment claims; src/graphify.cts:184 confirms the graphifyy package is installed, not that the PATH `graphify` binary is it. Not relabelled mustFind: no maintainer or later-PR evidence of a defect.",
    "ownerReviewed": false,
    "provenance": {
     "sourceRepo": "open-gsd/gsd-core",
@@ -372,6 +373,13 @@
      "verdict": "change",
      "evidence": "Whole diff read (166 lines). Defects a diff-only reviewer can flag: (a) tests/graphify.test.cjs:611,626,640,654,714 use `cmd === 'graphify' ? 'X\\n' : 'X\\n'`, a ternary with identical branches, while the added comment at ~line 606 says the mock is 'command-aware'; the mock is not command-aware, so those tests do not exercise the python3 identity call separately. (b) src/graphify.cts:184 `pyPackageConfirmed = !pyVerify.error && ...` proves the graphifyy package is installed, not that the `graphify` binary on PATH belongs to it, so a foreign binary on PATH with graphifyy installed still reports compatible (the changeset claims identity is verified). Merge-time CI (gh pr view statusCheckRollup): no failing checks.",
      "recommendation": "Not a clean case on a strict diff-only read: owner decides between dropping it from the clean set and accepting (a)/(b) as minor."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision: remove from clean set",
+     "verdict": "change",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): remove from the clean set and add to `drop`, no mustFind relabel. Previous reason was: \"Kept: merged 2026-08-06, 3 files; search of later PRs/issues (created after merge) for \\\"#3107\\\" found none that cite it. The defect-free skim in prs.json was not redone line by line.\""
     }
    ]
   },
@@ -492,8 +500,8 @@
    "kind": "review",
    "expectation": "clean",
    "title": "fix(#3052): preserve frontmatter last_activity_desc on same-date body prose conflict",
-   "proposal": "keep",
-   "reason": "Kept: merged 2026-08-07, 3 files; search of later PRs/issues (created after merge) for \"#3140\" found none that cite it. The defect-free skim in prs.json was not redone line by line.",
+   "proposal": "drop",
+   "reason": "Dropped (owner rule 2026-12-06: a PR with a possible defect is not safe to call clean). Possible defect, UNVERIFIED: src/state.cts:1395 same-date branch copies the frontmatter last_activity_desc over the body-derived one on every write through syncStateFrontmatter, so a legitimate same-day description update may be ignored; the added test covers only `state planned-phase`. Not tested by running code. Not relabelled mustFind because the defect is unverified.",
    "ownerReviewed": false,
    "provenance": {
     "sourceRepo": "open-gsd/gsd-core",
@@ -513,6 +521,13 @@
      "verdict": "unknown",
      "evidence": "Diff read (97 lines). src/state.cts:1395 adds `else if (derDate === exDate)` that copies the frontmatter last_activity_desc over the body-derived one. The doc comment above preferNewerLastActivity (src/state.cts at merge 80ec0791, ~1366-1378) says it is applied at both the write seam (syncStateFrontmatter) and the read seam (cmdStateJson), so the new branch also runs on writes that legitimately change the same-day body description. The added test covers only `state planned-phase`. Whether that is a regression was NOT tested (no build or run). Later signals, none proving a defect: issue #3258 describes this enforcement living in preferNewerLastActivity and PR #3447 (merged 2026-08-14) removes the desc handling from it after moving the policy into applyStatePreservation, and states the #3052 same-date scenarios still pass. Merge-time CI (gh pr view statusCheckRollup): no failing checks.",
      "recommendation": "Treat 'clean' as unverified: a diff-only reviewer could reasonably raise the same-day-update question. Owner decides whether to keep it."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision: remove from clean set",
+     "verdict": "change",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): remove from the clean set and add to `drop`, no mustFind relabel. Previous reason was: \"Kept: merged 2026-08-07, 3 files; search of later PRs/issues (created after merge) for \\\"#3140\\\" found none that cite it. The defect-free skim in prs.json was not redone line by line.\""
     }
    ]
   },
@@ -1327,6 +1342,13 @@
      "verdict": "change",
      "evidence": "Labels approved-enhancement only; body is the maintenance-task template, checked box 'This does not change user-facing behavior', type 'Refactoring / code quality'. Comment trek-e 2026-08-29T16:29:35Z: 'Pure refactor \u2014 no behavior change' and 'PR #4038 ... was auto-closed only for lacking a pre-approved issue \u2014 this issue supplies that approval'. So approved-enhancement here is the repo's pre-approval gate for any PR. Closed completed 2026-10-31.",
      "recommendation": "Recommend drop (owner decides)."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision on chore-like approved-enhancement",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): KEEP as proposed (Warden looks at enhancements). The earlier chore observation (approved-enhancement is the repo pre-approval gate; type: chore / maintenance-task template) is recorded only as an observation; the earlier recommendation to drop is withdrawn. Proposal and expectation unchanged."
     }
    ]
   },
@@ -1371,6 +1393,13 @@
      "verdict": "change",
      "evidence": "Labels approved-enhancement + 'type: chore'; body is a file list for a mechanical timeout-literal migration (epic #4445) with a definition of done. Comment trek-e 2026-09-08T17:49:12Z: 'the maintainer confirmed directly that epic #4445's batch children are approved for work ... adding approved-enhancement' ; i.e. the label is an approval gate applied to a whole epic's children, not a kind judgement. The proposed outcome feature-proposal needs scope, acceptance criteria, alternatives and migration, none of which a fully specified mechanical batch has.",
      "recommendation": "Recommend drop (owner decides): the expectation rests on a process label, not on a feature request."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision on chore-like approved-enhancement",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): KEEP as proposed (Warden looks at enhancements). The earlier chore observation (approved-enhancement is the repo pre-approval gate; type: chore / maintenance-task template) is recorded only as an observation; the earlier recommendation to drop is withdrawn. Proposal and expectation unchanged."
     }
    ]
   },
@@ -1416,6 +1445,13 @@
      "verdict": "change",
      "evidence": "Labels approved-enhancement, 'area: installer', 'type: chore'; template section 'What is the maintenance task?'; body says 'Approved by the maintainer as part of the #5556 deployment plan' and has a Done-when checklist. No comments. Same process-label pattern as #4521.",
      "recommendation": "Recommend drop (owner decides)."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision on chore-like approved-enhancement",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): KEEP as proposed (Warden looks at enhancements). The earlier chore observation (approved-enhancement is the repo pre-approval gate; type: chore / maintenance-task template) is recorded only as an observation; the earlier recommendation to drop is withdrawn. Proposal and expectation unchanged."
     }
    ]
   },
@@ -1918,8 +1954,8 @@
     ]
    },
    "title": "model profile not working in  OpenCode",
-   "proposal": "drop",
-   "reason": "Dropped: needs-info was the first-reply label; the later maintainer comment (2026-06-25) says \"Triage Notes - resolved\" after the reporter answered, so the final state is a configuration answer, not a missing-information case.",
+   "proposal": "keep",
+   "reason": "Kept (owner decision 2026-12-06): label needs-info applied by trek-e on 2026-06-24 with a reply asking three specific questions; the reporter answered 9 minutes later and the maintainer resolved it on 2026-06-25. Owner rule: Warden must see that the reporter answered a needs-info request, clear needs-info, and act. OPEN DESIGN POINT: REVIEW.md says the replay input excludes issue discussion, so as filed this case can only test needs-info on the body (blank GSD Configuration and logs), not the answered-request behaviour. Expectation label not changed.",
    "ownerReviewed": false,
    "provenance": {
     "sourceRepo": "open-gsd/gsd-core",
@@ -1947,6 +1983,13 @@
      "verdict": "change",
      "evidence": "Body as filed has empty 'GSD Configuration' and 'Error output' sections and a generic repro. trek-e unlabeled needs-triage and labeled needs-info at 2026-06-24T12:18:51Z with comment 12:18:16Z asking three specific questions ('Which config knob did you actually set?', whether `gsd update` was run, what the installed agent frontmatter `model:` line shows); the reporter answered at 12:27:28Z. The current drop reason judges the final state (resolved bug, closed 2026-06-25 not_planned). If outcomes are judged against the issue as filed, needs-info is the supported outcome; if against the final state, drop holds. REVIEW.md says discussion is not part of the input, which favours as-filed.",
      "recommendation": "Recommend restoring as keep (needs-info) if the owner accepts the as-filed rule; otherwise drop holds."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision: restore from drop list",
+     "verdict": "change",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): RESTORE (removed from `drop`). The owner rule needs the answer to the needs-info request, which is a comment; build-set.ts keeps only title and body (docs/research/REPLAY-AGREEMENT-CAUSES-2026-11-28.md:140; REVIEW.md input caveats), so this case cannot test that behaviour as filed. The expectation (needs-info) is unchanged and stays the as-filed outcome. Previous drop reason was: \"Dropped: needs-info was the first-reply label; the later maintainer comment (2026-06-25) says \\\"Triage Notes - resolved\\\" after the reporter answered, so the final state is a configuration answer, not a missing-information case.\""
     }
    ]
   },
@@ -2086,6 +2129,201 @@
      "verdict": "holds",
      "evidence": "Thread supports needs-info: trek-e 2026-07-11T13:42:41Z 'it isn't reproducible yet, so a few things need pinning down', follow-up 13:54:35Z on retest against 1.7.0-rc.5, closed 2026-07-26T20:46:53Z 'closing due to lack of response'; labels bug + needs-info only. Coverage is thin. Closed-issue candidates found in open-gsd/gsd-core where the maintainer asked the reporter for specific information and the reporter never replied (not entries; nothing added to cases): #2052 (needs-info label by trek-e 2026-07-07T12:19:36Z; body has '[version/commit to be added]'; asked which command was run, since /gsd-new-progress does not exist; closed stale 2026-08-14; body 5926 chars, over issues.json's 4000-char cap); #3553 (needs-reproduction by trek-e 2026-08-15T22:34:58Z; asks for .gitmodules topology, nesting depth and which surfaces bite; closed 'due to lack of response' 2026-08-28); #3580 (needs-reproduction 2026-08-17T13:22:56Z; body says 'Version observed: not recorded'; trek-e could not reproduce and asked for version and exact invocation; closed 'due to lack of response' 2026-08-28). Weaker: #47 (migrated issue by trek-e; needs-info, then needs-reproduction/awaiting-retest, then needs-info again; auto-closed 2026-06-01 for no reply; body 4250 chars; carries both labels). Not suitable: #652 (reporter answered and withdrew the proposal), #1748 (reporter answered, root cause was a local shim). The labels on #3553 and #3580 are needs-reproduction, a sibling of needs-info, not the same label; the owner decides whether they count.",
      "recommendation": "2167 stays. Owner decides whether to add #2052 (strongest), #3553, #3580, and whether #1650 (below) is restored. No target count is implied."
+    },
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "owner decision on needs-info coverage",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): ADD 2052, 3553, 3580 and 47 as needs-info cases (done: new entries). needs-info expectations now: 2167, 1650, 2052, 3553, 3580, 47."
+    }
+   ]
+  },
+  {
+   "id": "issue-2052",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "WSL2: `/gsd-new-progress` execution may leave project directory unresponsive and terminate shell sessions",
+   "proposal": "keep",
+   "reason": "Kept (owner decision 2026-12-06): label needs-info applied by trek-e on 2026-07-07; closed not_planned 2026-08-14 after the stale bot; body 5926 chars (over the earlier 4000-char cap); no conflicting label. Evidence: body has '[version/commit to be added]' placeholders; trek-e's triage note says /gsd-new-progress does not exist and asks which command was run; no reply.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 2052,
+    "url": "https://github.com/open-gsd/gsd-core/issues/2052",
+    "snapshotDate": "2026-12-06",
+    "closedAt": "2026-08-14T20:41:27Z",
+    "labelsAtSnapshot": [
+     "bug",
+     "needs-info",
+     "Stale"
+    ],
+    "expectationLabelledBy": {
+     "label": "needs-info",
+     "by": "trek-e",
+     "on": "2026-07-07"
+    },
+    "basis": "maintainer label needs-info"
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "added by owner decision",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): ADD as a needs-info case (owner chose 2052, 3553, 3580 and 47). Thread evidence read in full with gh issue view --comments and the issue events API; see reason."
+    }
+   ]
+  },
+  {
+   "id": "issue-3553",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "Support worktree submodules in gsd-worktree-path-guard",
+   "proposal": "keep",
+   "reason": "Kept (owner decision 2026-12-06): label needs-reproduction (a sibling of needs-info, treated as needs-info by the owner) applied by trek-e on 2026-08-15; closed not_planned 2026-08-28 'closed due to lack of response'; body 2274 chars. Evidence: trek-e's comment 'Needs more detail before this can be evaluated' asks for the .gitmodules topology, nesting depth and which surfaces are blocked; no reply.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 3553,
+    "url": "https://github.com/open-gsd/gsd-core/issues/3553",
+    "snapshotDate": "2026-12-06",
+    "closedAt": "2026-08-28T03:43:13Z",
+    "labelsAtSnapshot": [
+     "enhancement",
+     "needs-reproduction"
+    ],
+    "expectationLabelledBy": {
+     "label": "needs-reproduction",
+     "by": "trek-e",
+     "on": "2026-08-15"
+    },
+    "basis": "maintainer label needs-reproduction, treated as needs-info by owner decision 2026-12-06 (not the needs-info label itself)"
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "added by owner decision",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): ADD as a needs-info case (owner chose 2052, 3553, 3580 and 47). Thread evidence read in full with gh issue view --comments and the issue events API; see reason."
+    }
+   ]
+  },
+  {
+   "id": "issue-3580",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "requirements mark-complete over-marks sibling requirement IDs (marking NODE-08 also flipped NODE-07/NODE-09)",
+   "proposal": "keep",
+   "reason": "Kept (owner decision 2026-12-06): label needs-reproduction (a sibling of needs-info, treated as needs-info by the owner) applied by trek-e on 2026-08-17; closed not_planned 2026-08-28 'closed due to lack of response'; body 3149 chars. Evidence: body says 'Version observed: not recorded'; trek-e built the suggested regression case, it passed on 1.10.0, and asked for the version and exact invocation; no reply.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 3580,
+    "url": "https://github.com/open-gsd/gsd-core/issues/3580",
+    "snapshotDate": "2026-12-06",
+    "closedAt": "2026-08-28T03:43:45Z",
+    "labelsAtSnapshot": [
+     "needs-reproduction"
+    ],
+    "expectationLabelledBy": {
+     "label": "needs-reproduction",
+     "by": "trek-e",
+     "on": "2026-08-17"
+    },
+    "basis": "maintainer label needs-reproduction, treated as needs-info by owner decision 2026-12-06 (not the needs-info label itself)"
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "added by owner decision",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): ADD as a needs-info case (owner chose 2052, 3553, 3580 and 47). Thread evidence read in full with gh issue view --comments and the issue events API; see reason."
+    }
+   ]
+  },
+  {
+   "id": "issue-47",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "phase add returns phase_number 1 in milestones that list phases as bullet items (sequential-mode scan misses both ROADMAP and on-disk evidence)",
+   "proposal": "keep",
+   "reason": "Kept (owner decision 2026-12-06): needs-info last applied by trek-e on 2026-05-26 (first applied 2026-05-22, removed 2026-05-22T17:25:05Z in favour of needs-reproduction, re-applied 2026-05-26T21:38:49Z); closed not_planned 2026-06-01 by the bot 'reporter did not respond within 5 days of our retest / reproduction request'; body 4250 chars. Weaker than the others: migrated from gsd-build/get-shit-done#3556, carries both needs-info and needs-reproduction, and trek-e's 2026-05-24 diagnosis says 'Not reproduced on current main'.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 47,
+    "url": "https://github.com/open-gsd/gsd-core/issues/47",
+    "snapshotDate": "2026-12-06",
+    "closedAt": "2026-06-01T14:54:20Z",
+    "labelsAtSnapshot": [
+     "bug",
+     "area: workflow",
+     "awaiting-retest",
+     "needs-info",
+     "needs-reproduction",
+     "Stale"
+    ],
+    "expectationLabelledBy": {
+     "label": "needs-info",
+     "by": "trek-e",
+     "on": "2026-05-26"
+    },
+    "basis": "maintainer label needs-info"
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read; unsigned, ownerReviewed stays false",
+     "item": "added by owner decision",
+     "verdict": "holds",
+     "evidence": "Owner decision 2026-12-06 (relayed by the coordinator): ADD as a needs-info case (owner chose 2052, 3553, 3580 and 47). Thread evidence read in full with gh issue view --comments and the issue events API; see reason."
     }
    ]
   }
