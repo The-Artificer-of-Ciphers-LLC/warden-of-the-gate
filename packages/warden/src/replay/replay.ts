@@ -159,7 +159,7 @@ export function validateSet(s: unknown): string | null {
  *  repository at that head under ./repo (owner ruling 2026-11-28); without it, the reviewer gets the patches only, labeled so. `contextPack`: also add the ADR 0013 context pack
  *  (off by default since PR 187: it lowered agreement). */
 /** `budgets`: the shared session budgets; `taskBudgets`: a task's own, where set (PRD budgets [R]). `maxAttempts`: attempts per case, the live number by default. */
-export interface ReplayOpts { lookupClone?: string; requireRepoContext?: boolean; fileInput?: 'inline' | 'reference'; contextPack?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; /** Opt-in paired handoff, separate from case expectations. */ diagnosticEvidence?: (caseId: string) => DiagnosticHandoff | undefined; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
+export interface ReplayOpts { lookupClone?: string; requireRepoContext?: boolean; fileInput?: 'inline' | 'reference'; contextPack?: boolean; /** Triage ladder arm B (ADR 0028): add the model-free orientation block to each Triage session. Off by default; needs `requireRepoContext`. */ orientation?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; /** Opt-in paired handoff, separate from case expectations. */ diagnosticEvidence?: (caseId: string) => DiagnosticHandoff | undefined; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
 export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayReport> {
   const bad = validateSet(set); if (bad) throw new Error(bad);
   const validation = validateCases(set, o.lookupClone);
@@ -167,6 +167,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   const rejectedIds = new Set(rejected.map((v) => v.id));
   const counted = set.cases.filter((c) => !rejectedIds.has(c.id));
   if (o.fileInput === 'reference' && (!o.lookupClone || !o.requireRepoContext)) throw new Error('reference input requires a lookup clone and required repository context');
+  if (o.orientation && !o.requireRepoContext) throw new Error('orientation needs required repository context (the snapshot it describes)');
   if (o.requireRepoContext) {
     if (!o.lookupClone) throw new Error('requiring repository context needs a local lookup clone');
     for (const c of counted) {
@@ -179,7 +180,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
     let uses: SessionUse[] = [];
     const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, preflight: () => o.runner.preflight(),
       run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, repoContext: !!req.repoContext, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
-        ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason.slice(0, 400) } : {}) }); return r; } };
+        ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason } : {}) }); return r; } };
     const max = o.maxAttempts ?? SESSION_ATTEMPTS;
     for (const c of counted) {
       const t0 = Date.now(); uses = [];
@@ -201,7 +202,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
-        const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context });
+        const once = () => runTriage({ store, item: n, runner, cfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context, orientation: o.orientation });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
         const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && scoreTriage(c, out), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       }

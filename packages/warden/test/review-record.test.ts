@@ -53,7 +53,7 @@ test('review-post: a recorded review is posted as ONE COMMENT review on the revi
   assert.equal(r.world.reviews.length, 1); assert.equal(r.world.checkRuns.length, 1);
 });
 
-test('review-post: refused when the head moved, when the review was not recorded for that head, and in shadow mode; the intent stays small with a full cap of findings', async () => {
+test('review-post: refused when the head moved, when the review was not recorded for that head, and in shadow mode; no default cap or clip: every finding goes out whole', async () => {
   const marker = MARKER({ findings: [FIND('race', 'minor', 2, true)] });
   { const { r, item } = mk(1, 'newhead000000'); await r.send({ ...reviewRecordIntent({ repo: 'acme/widgets', item, marker }) }); await r.send({ ...reviewPostIntent({ repo: 'acme/widgets', item, marker }) }); await r.writer().drain();
     assert.equal(r.world.reviews.length, 0, 'the pull request moved on: nothing is posted against the old head'); }
@@ -63,5 +63,16 @@ test('review-post: refused when the head moved, when the review was not recorded
     await r.send({ ...reviewPostIntent({ repo: 'acme/widgets', item, marker }) }); await r.writer().drain(); assert.equal(r.world.reviews.length, 0); }
   const many = Array.from({ length: 30 }, (_, i) => ({ ...FIND('f' + i, 'minor', 2, true), rationale: 'x'.repeat(900), correction: 'y'.repeat(900) }));
   const big = reviewPostIntent({ repo: 'acme/widgets', item: 7, marker: MARKER({ findings: many }) });
-  assert.ok(Buffer.byteLength(JSON.stringify(makeIntent(big))) < 8192, 'a full cap of clipped findings fits the intent size limit'); assert.equal((big.payload.findings as unknown[]).length, 10); assert.equal(big.payload.omitted, 20);
+  assert.equal((big.payload.findings as unknown[]).length, 30); assert.equal(big.payload.omitted, 0); assert.equal((big.payload.findings as Array<{ rationale: string }>)[0].rationale.length, 900, 'text is not clipped');
+  const capped = reviewPostIntent({ repo: 'acme/widgets', item: 7, marker: MARKER({ findings: many }), cap: 10 }); assert.equal((capped.payload.findings as unknown[]).length, 10); assert.equal(capped.payload.omitted, 20, 'a configured cap still applies');
+});
+
+test('W-23 maintainer-decides: a finding the reviewer is unsure of is posted marked as awaiting the maintainer go/no-go; a confident one is not marked', async () => {
+  const { r, item } = mk(1); const f = (id: string, line: number, confidence: number) => ({ ...FIND(id, 'major', line, false), confidence }); const marker = MARKER({ findings: [f('sure', 2, 0.9), f('unsure', 99, 0.2)] });
+  const rec = reviewRecordIntent({ repo: 'acme/widgets', item, marker }); await r.send({ ...rec });
+  await r.send({ ...reviewPostIntent({ repo: 'acme/widgets', item, marker, causalAfter: makeIntent(rec).opid, uncertain: { option: 'maintainer-decides', minConfidence: 0.5 } }) });
+  await r.writer().drain(); await r.writer().drain();
+  const body = r.world.reviews[0].body;
+  assert.match(body, /Unconfirmed \(confidence 0\.2, below 0\.5\): a maintainer decides whether to act on it[^\n]*Because unsure/);
+  assert.doesNotMatch(body, /Unconfirmed[^\n]*Because sure/);
 });

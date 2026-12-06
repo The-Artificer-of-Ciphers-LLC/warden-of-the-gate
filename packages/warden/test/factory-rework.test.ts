@@ -15,18 +15,18 @@ const attempt = (r: Rig, n: number, payload: Record<string, unknown>, id: string
 const w = (r: Rig) => r.writer({ assignable: () => true });
 
 test('rework accounting: three completed cycles (progress or not) are persisted; success returns to Review; unresolved after the last cycle escalates', async () => {
-  const r = rig(); const n = await seedPr(r);
+  const CAP3 = { clocks: { reworkCycles: 3 } }; const r = rig(CAP3); const n = await seedPr(r);
   await attempt(r, n, { outcome: 'completed', openFindings: 2 }, 'a1'); await w(r).drain();
   let l = await ledgerOf(r, n); assert.equal(l.state, 'needs-review'); assert.equal(l.attempts.reworkCycles, 1);
   for (const k of [2, 3]) { l.state = 'needs-rework'; r.world.issues.get(n); await r.world.view(WRITER).updateComment((await r.world.view('x').listComments(n)).find((c) => c.body.startsWith(LEDGER_MARK))!.id, encodeLedger(l)); await attempt(r, n, { outcome: 'completed', openFindings: 2 }, 'a' + k); r.world.clock = (r.world.clock ?? Date.now()) + 1000; await w(r).drain(); l = await ledgerOf(r, n); }
   assert.equal(l.attempts.reworkCycles, 3); assert.equal(l.state, 'needs-decision', 'unresolved after cycle three escalates, never retried automatically');
-  const ok = rig(); const m = await seedPr(ok, { attempts: { launchRetries: 0, reworkCycles: 2, contributorFixRounds: 0, review: 0 } });
+  const ok = rig(CAP3); const m = await seedPr(ok, { attempts: { launchRetries: 0, reworkCycles: 2, contributorFixRounds: 0, review: 0 } });
   await attempt(ok, m, { outcome: 'completed', openFindings: 0 }, 'z'); await w(ok).drain();
   const s = await ledgerOf(ok, m); assert.equal(s.state, 'needs-review', 'success on cycle three may proceed (Review then gates the merge)'); assert.equal(s.attempts.reworkCycles, 3);
 });
 
 test('launch failures use a separate persistent budget, never consume rework cycles, and exhaustion blocks for a maintainer', async () => {
-  const r = rig(); const n = await seedPr(r);
+  const r = rig({ runtime: { budgets: { maxOperationRetries: 5 } } }); const n = await seedPr(r);
   const max = r.policy.maxAttempts;
   for (let k = 0; k < max; k++) { await attempt(r, n, { outcome: 'launch-failed' }, 'f' + k); await w(r).drain(); }
   const l = await ledgerOf(r, n); assert.equal(l.attempts.launchRetries, max); assert.equal(l.attempts.reworkCycles, 0); assert.equal(l.state, 'blocked'); assert.equal(l.blocker?.resumeTo, 'needs-rework');
@@ -63,4 +63,37 @@ test('PR body: scope, approach, evidence, attribution and Merge Danger are manda
   const commits = [{ sha: '1', authorLogin: 'contrib1', authorName: 'Contrib One', authorEmail: 'c1@x.io', subject: 'a', ported: true }, { sha: '2', authorLogin: 'contrib1', authorName: 'Contrib One', authorEmail: 'C1@x.io', subject: 'b', ported: true }, { sha: '3', authorLogin: 'dependabot[bot]', authorName: 'bot', authorEmail: 'b@x.io', subject: 'c', ported: true }, { sha: '4', authorLogin: 'contrib2', authorName: 'Two', authorEmail: 'c2@x.io', subject: 'd', ported: false }];
   assert.deepEqual(creditTrailers(commits), ['Co-authored-by: Contrib One <c1@x.io>']);
   assert.ok(isExecutionSurface('.husky/pre-commit') && isExecutionSurface('package.json') && isExecutionSurface('scripts/x.sh') && !isExecutionSurface('src/a.ts'));
+});
+
+// WP-8: ADR 0015 amendment (proposed 2026-12-04) / PRD [F]: a model-written blast radius is that session's claim; Warden's derived boundary reach is shown beside it; missing derivation is 'unavailable', never 'none'.
+const claimBody = (reach?: PrBody['danger']['reach']): PrBody => ({ scope: 's', approach: 'a', evidence: ['e'], attribution: { aiAssisted: true, model: 'm', harness: 'h' }, danger: { door: 'two-way', blastRadius: 'auth refresh path only', why: 'revertable', ...(reach ? { reach } : {}) } });
+
+test('PR body labels the model-written blast radius as a claim and shows the derived boundary reach separately', () => {
+  const text = renderPrBody(claimBody({ classes: ['database-schema'], hits: [{ class: 'database-schema', path: 'migrations/001.sql', why: 'touches database-schema' }] }));
+  assert.match(text, /Blast radius \(the model session's claim, not checked by Warden\):\*\* auth refresh path only/);
+  assert.doesNotMatch(text, /(^|\n)[^\n]*Blast radius: auth refresh/, 'the unlabelled form is gone');
+  assert.match(text, /Derived boundary reach \(computed by Warden from the changed paths\):\*\*\n- database-schema: `migrations\/001\.sql`/);
+  assert.ok(text.indexOf('Blast radius (the model') < text.indexOf('Derived boundary reach'), 'claim and derived reach are separate lines');
+});
+
+test('PR body with no derived reach says unavailable, never none; a derivation that found nothing says what it found', () => {
+  const none = renderPrBody(claimBody());
+  assert.match(none, /Derived boundary reach \(computed by Warden from the changed paths\):\*\* unavailable/);
+  assert.doesNotMatch(none.split('Derived boundary reach')[1].split('\n')[0], /\bnone\b/i);
+  const empty = renderPrBody(claimBody({ classes: [], hits: [] }));
+  assert.match(empty, /Derived boundary reach[^\n]*:\*\* no changed path falls in a configured boundary class/);
+  assert.doesNotMatch(empty, /Derived boundary reach[^\n]*:\*\* unavailable/);
+});
+
+test('neither the claim nor the derived reach is a gate: validation ignores reach and the door line is unchanged', () => {
+  assert.equal(validatePrBody(claimBody()), null); assert.equal(validatePrBody(claimBody({ classes: ['x'], hits: [] })), null);
+  for (const r of [undefined, { classes: ['database-schema'], hits: [] }] as Array<PrBody['danger']['reach']>) assert.match(renderPrBody(claimBody(r)), /Merge Danger:\*\* two-way door\. /);
+});
+
+test('doorFor output carries the boundary hits (path, class, why) and the door is unchanged by adding them', async () => {
+  const { doorFor } = await import('../src/implement/slice.ts');
+  const d = doorFor([{ path: 'migrations/001.sql', status: 'added' } as never, { path: 'src/a.ts', status: 'modified' } as never], 'two-way');
+  assert.equal(d.door, 'one-way'); assert.equal(d.floor, true); assert.deepEqual(d.classes, ['database-schema']);
+  assert.deepEqual(d.hits.map((h) => [h.class, h.path]), [['database-schema', 'migrations/001.sql']]);
+  const e = doorFor([{ path: 'src/a.ts', status: 'modified' } as never], 'one-way'); assert.equal(e.door, 'two-way'); assert.deepEqual(e.hits, []);
 });

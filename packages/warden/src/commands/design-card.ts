@@ -14,5 +14,5 @@ export async function designCard(c: Ctx): Promise<Result> {
     const issue = await store.getIssue(item); if (issue.isPr) return { code: 4, data: { item }, text: `design-card: #${item} is a pull request; a design card is for an issue` };
     const l = (await store.listComments(item)).filter((x) => x.body.startsWith(LEDGER_MARK)).map((x) => parseLedger(x.body)).find(Boolean) as Ledger | undefined;
     const text = renderDesignCard({ repo: cfg.repository, issue, ledger: l, classes: cfg.boundaries.classes }); return { code: 0, data: { item, card: text, posted: false }, text };
-  } catch (e) { return { code: 4, data: { item }, text: `design-card: ${redact(String((e as Error).message)).slice(0, 160)}` }; }
+  } catch (e) { return { code: 4, data: { item }, text: `design-card: ${redact(String((e as Error).message))}` }; }
 }

@@ -58,6 +58,10 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 - Whether OpenCode 2.x runs a configured local MCP server inside the contained process is unverified and is a capability-spike item (ADR 0006); this ADR does not assume the answer.
 - Recording the existing surface would initially add provenance, not grant new tools.
 
+## Implementation note (WP-10, step 1 only)
+
+`packages/warden/src/runner/tool-surface.ts` records the descriptor (sorted tool names, servers, digest) in review and Triage provenance (`surface`) and in the configuration key (`toolSurface`). `runValidated` refuses before any session when a runner's preflight reports a live tool or server that is not on the request's surface. The OpenCode runner does not yet report a live surface (whether it can is unverified), so that check is exercised with fakes only. Implement, Rework and Retro sessions are covered by the preflight check but write no provenance record. The replay manifest key carries no surface yet. No MCP is adopted.
+
 ## Owner decision
 
 Pending. The three proposals remain open for owner review.

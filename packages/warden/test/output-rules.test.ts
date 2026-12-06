@@ -3,14 +3,14 @@ import { test } from 'node:test';
 import { auditTable, stated } from '../src/rules/table.ts';
 import type { Rule } from '../src/rules/table.ts';
 import { TRIAGE_RULES } from '../src/triage/rules.ts';
-import { REVIEW_LIMITS, REVIEW_RULES, citedPath, reviewChecks, reviewDrops } from '../src/review/rules.ts';
+import { REVIEW_RULES, citedPath, reviewChecks, reviewDrops } from '../src/review/rules.ts';
 import { triageResultSchema, incomplete } from '../src/triage/schema.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
 import { reviewResultSchema } from '../src/review/schema.ts';
 import type { Finding } from '../src/review/schema.ts';
 import { buildTriagePrompt } from '../src/triage/slice.ts';
 import { buildReviewPrompt } from '../src/review/prompt.ts';
-import { DEFAULT_MAX_POSTED_FINDINGS } from '../src/review/findings.ts';
+import { capFindings } from '../src/review/findings.ts';
 import type { IssueState, PullInfo } from '../src/github/store.ts';
 
 const issue = { number: 7, title: 't', author: 'a', labels: [], body: 'b', state: 'open', isPr: false } as unknown as IssueState;
@@ -35,9 +35,10 @@ test('the audit names a rule with no check, a target above its hard limit, a dup
   for (const re of [/a: no check/, /b: target 9 is above hard 5/, /duplicate id b/, /c: text states a limit but the rule has none/, /d: marked schema but has no hard limit/]) assert.match(got, re);
 });
 
-test('no count or length cap in either result schema; the posted-findings cap stays (PRD section 5 Review [R])', () => {
+test('no count or length cap in either result schema, and no default posted-findings cap', () => {
   assert.deepEqual(capKeys(triageResultSchema), []); assert.deepEqual(capKeys(reviewResultSchema), []);
-  assert.equal(DEFAULT_MAX_POSTED_FINDINGS, REVIEW_LIMITS.posted.hard);
+  const many = Array.from({ length: 400 }, (_, i) => ({ id: `f${i}`, severity: 'minor', path: 'a.ts', line: 1, rationale: 'r', correction: 'c' })) as any;
+  assert.deepEqual(capFindings(many).omitted, 0); assert.equal(capFindings(many).shown.length, 400);
 });
 
 test('the triage prompt states every rule of its table and no limit', () => {

@@ -70,7 +70,7 @@ export async function status(c: Ctx): Promise<Result> {
     mark(`remote: ${be.name}; stop ${ctl.unknown ? 'UNKNOWN (treated as stopped)' : ctl.stopped ? 'IN FORCE' : 'off'}; global dry-run ${ctl.dryRun ? 'ON' : 'off'}; ack envs: ${acks.map((a) => a.env).join(', ') || 'none'}`);
     mark(`inbox: ${pending.length} pending, ${badReceipts} failed/quarantined`);
     for (const it of items) mark(`  #${it.item} ${it.kind} ${it.state}${it.owner ? ` owner ${it.owner}` : ''}${(it.approvals as unknown[] | undefined)?.length ? ` approvals ${(it.approvals as { id: string; status: string }[]).map((a) => `${a.id}:${a.status}`).join(',')}` : ''}${it.blocker ? ` blocked(${(it.blocker as { reason: string }).reason})` : ''}`);
-  } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)).slice(0, 160) }; }
+  } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)) }; }
   const cs = (out.credentials as { controller: { operation: string; state: string }[] }).controller;
   const text = [`warden ${CLI_VERSION} status for ${cfg.repository} (instance ${st.id}, mode ${cfg.mode})`,
     `policy: ${cfgs.trusted.note}${cfgs.trusted.drift.length ? `; NOT in force (working tree differs from the trusted base): ${cfgs.trusted.drift.join(', ')}` : ''}`,

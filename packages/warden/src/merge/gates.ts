@@ -12,7 +12,35 @@ import { changedCode, provenanceBlocks, testProvenance } from '../review/provena
  *  paths, wontfix and a PR authorizing itself need a maintainer; a draft never merges; stop and holds block; origin comes from the verified author
  *  identity, never from a label; a second model session is not an independent GitHub identity. */
 export interface GatesCfg { blocker: true; major: boolean; minor: boolean; nit: boolean }
-export interface BranchRules { requiredApprovals: number; approvals: Array<{ login: string }>; appLogin?: string; factoryLogins?: string[] }
+export interface BranchRules { requiredApprovals: number; approvals: Array<{ login: string }>; appLogin?: string; factoryLogins?: string[];
+  /** W-47: read from the branch's rulesets (`branchRulesFromRulesets`). Absent means the rules were not introspected, and the gates behave as they did before. */
+  requiredChecks?: string[]; /** The "require branches to be up to date" policy. */ strictUpToDate?: boolean;
+  /** Requirements the rules set that Warden has no way to observe (code owner review, last-push approval, review thread resolution): each floors at a maintainer decision. */
+  unverifiable?: string[] }
+type CheckState = 'passing' | 'failing' | 'pending';
+const bad = (what: string): never => { throw new Error(`branch rules unreadable: ${what}`); };
+/** W-47: read the `rules` array GitHub returns for a branch (`GET /repos/{repo}/rules/branches/{branch}`, or the `rules` of a ruleset file) into BranchRules. Several rules take the
+ *  strictest reading. Malformed input throws: unreadable rules must never read as "no rules". Rule types Warden does not model are ignored. Classic branch protection is not read here. */
+export function branchRulesFromRulesets(rules: unknown, who: Pick<BranchRules, 'approvals' | 'appLogin' | 'factoryLogins'>): BranchRules {
+  if (!Array.isArray(rules)) return bad('expected an array of rules');
+  let approvals = 0; let strict = false; const checks = new Set<string>(); const unverifiable = new Set<string>();
+  for (const r of rules) {
+    if (!r || typeof r !== 'object' || typeof (r as { type?: unknown }).type !== 'string') bad('a rule has no type');
+    const { type, parameters: p } = r as { type: string; parameters?: Record<string, unknown> };
+    if (type === 'pull_request') {
+      const n = p?.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('pull_request has no review count');
+      approvals = Math.max(approvals, n as number);
+      if (p!.require_code_owner_review === true) unverifiable.add('code owner review');
+      if (p!.require_last_push_approval === true) unverifiable.add('last-push approval');
+      if (p!.required_review_thread_resolution === true) unverifiable.add('review thread resolution');
+    } else if (type === 'required_status_checks') {
+      const list = p?.required_status_checks; if (!Array.isArray(list) || !list.every((c) => c && typeof (c as { context?: unknown }).context === 'string')) bad('required_status_checks has no check list');
+      for (const c of list as Array<{ context: string }>) checks.add(c.context);
+      if (p!.strict_required_status_checks_policy === true) strict = true;
+    }
+  }
+  return { requiredApprovals: approvals, approvals: who.approvals, appLogin: who.appLogin, factoryLogins: who.factoryLogins, requiredChecks: [...checks], strictUpToDate: strict, unverifiable: [...unverifiable] };
+}
 export interface MergeInput {
   ledger: Ledger; pull: PullInfo; review: { head: string; policyDigest?: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'> } | null; gates: GatesCfg; policy: PolicySnapshot; rules: BranchRules;
   automationLogins: string[]; hold: boolean; stopped: boolean; now: number; policyDigest: string;
@@ -23,6 +51,10 @@ export interface MergeInput {
   testGlobs?: readonly string[];
   /** ADR 0017: the changed source files a pre-existing test exercises, as the executor measured them. Absent means coverage is unknown, and unknown counts as not covered. */
   coverage?: { covered: readonly string[] };
+  /** W-47: the per-check results at the PR head, by check name, for the rules' `requiredChecks`. Absent while checks are required means not observed. */
+  checks?: ReadonlyArray<{ name: string; state: CheckState }>;
+  /** W-47: whether the PR branch is behind its base. Absent means unknown, and unknown counts as behind when the rules require an up-to-date branch. */
+  behindBase?: boolean;
 }
 export type MergeVerdict = { action: 'merge'; origin: Origin; via: 'standing-order' | 'maintainer-approval'; approvalId?: string } | { action: 'wait' | 'escalate' | 'block'; reasons: string[]; origin: Origin };
 export type Origin = 'contributor' | 'factory' | 'automation';
@@ -50,6 +82,12 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
     for (const sev of ['major', 'minor', 'nit'] as const) if (i.gates[sev] && open.includes(sev)) block.push(`an open ${sev} finding gates merge (configured gate on)`);
   }
   if (pull.ci !== 'passing') wait.push(`required checks are ${pull.ci}`);
+  // W-47: the branch's own rules. A named required check must be seen passing at this head; a missing result is never read as a pass.
+  if (i.rules.requiredChecks?.length) {
+    if (!i.checks) wait.push(`required checks were not observed (${i.rules.requiredChecks.length} named by the branch rules)`);
+    else for (const name of i.rules.requiredChecks) { const c = i.checks.find((x) => x.name === name); if (!c) wait.push(`required check "${name}" has no result`); else if (c.state !== 'passing') wait.push(`required check "${name}" is ${c.state}`); }
+  }
+  if (i.rules.strictUpToDate && i.behindBase !== false) wait.push(i.behindBase ? 'the branch is behind its base and the rules require it up to date' : 'the branch rules require the branch up to date and its position against the base is unknown');
   const risk = l.facets.risk ?? 'uncertain';                      // missing risk is uncertain, never low
   const paths = pull.files.map((f) => f.path);
   const kind = (l.facets.workKind as string | undefined) ?? (origin === 'automation' ? 'dependency' : undefined);
@@ -65,7 +103,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   esc.push(...provenanceBlocks(testProvenance(pull.files, i.testGlobs)));
   if (kind === 'bug' || kind === 'refactor') {
     const covered = new Set(i.coverage?.covered ?? []); const bare = changedCode(pull.files, i.testGlobs).filter((p) => !covered.has(p));
-    if (bare.length) esc.push(`no pre-existing test is shown to cover the changed code (${bare.slice(0, 8).join(', ')}${bare.length > 8 ? `, and ${bare.length - 8} more` : ''}); unknown coverage counts as not covered: a maintainer decision is required`);
+    if (bare.length) esc.push(`no pre-existing test is shown to cover the changed code (${bare.join(', ')}); unknown coverage counts as not covered: a maintainer decision is required`);
   }
   const pol = evaluate(i.policy.orders, { task: 'merge', kind, paths, origin, risk });
   let via: 'standing-order' | 'maintainer-approval' = 'standing-order'; let approvalId: string | undefined;
@@ -79,6 +117,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   // Independence: a required GitHub approval must come from a human identity other than the author, the App and the factory identities.
   const independent = i.rules.approvals.filter((a) => a.login !== pull.author && a.login !== i.rules.appLogin && !(i.rules.factoryLogins ?? []).includes(a.login));
   if (i.rules.requiredApprovals > independent.length) esc.push(`required GitHub approvals ${i.rules.requiredApprovals}, independent approvals ${independent.length}: a second model session is not an independent identity and branch rules are never bypassed`);
+  for (const u of i.rules.unverifiable ?? []) esc.push(`the branch rules require ${u}, which Warden cannot check: a maintainer decision is required`);
   if (block.length) return { action: 'block', reasons: block, origin };
   if (esc.length) return { action: 'escalate', reasons: esc, origin };
   if (wait.length) return { action: 'wait', reasons: wait, origin };
@@ -97,4 +136,11 @@ export function deliverable(b: MergeBinding, now: MergeInput): { ok: true } | { 
   if (b.evidenceDigest !== undefined && now.ledger.evidence.evidenceDigest !== b.evidenceDigest) return { ok: false, reason: 'stale: evidence changed' };
   const v = evaluateMerge(now);
   return v.action === 'merge' ? { ok: true } : { ok: false, reason: `no longer eligible: ${v.reasons.join('; ')}` };
+}
+
+/** W-47: which linked issues may be resolved after a merge. Only when GitHub shows the pull request merged AND at the head the merge was bound to; anything else (not merged, a different
+ *  head was merged) leaves the issue open with the reason. Pure: it closes nothing. */
+export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: MergeBinding): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
+  const why = !pull.merged ? 'the pull request is not merged' : pull.head !== b.expectedHead ? `the merged head ${pull.head.slice(0, 8)} is not the head ${b.expectedHead.slice(0, 8)} that was approved` : null;
+  return why ? { resolve: [], keepOpen: linked.map((issue) => ({ issue, reason: why })) } : { resolve: [...linked], keepOpen: [] };
 }

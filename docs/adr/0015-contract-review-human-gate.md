@@ -52,6 +52,8 @@ The door type is already set by code, never by the model (`doorFor` in `implemen
 
 Not taken from the talk: a model-rated Low, Medium or High lane (ADR 0008 and this ADR rule it out); a second model's estimate from the fresh Review session (another unmeasured model claim, and the talk reports no accuracy for any such estimate); a reviewer suggestion of a narrower, more reversible change (a presentation idea with no evidence of need here).
 
+Measured 2026-12-05 (WP-8): `doorFor` returned only the class names, not the paths, so "changed paths grouped by class" was not printable from its output. Its return type gained `hits` (class, path, why) from the `boundaryHits` call it already made; the door and floor logic are unchanged. The PR body prints the claim and the derived reach on separate lines; a missing derivation prints "unavailable". Triage's `blastRadius` is not rendered on any card or PR body today and the Discord approval card prints no blast radius, so only the PR body needed the label; a future renderer of either must use the same claim label.
+
 Acceptance evidence: a test that the rendered PR body and card mark the model-written text as a claim and carry the derived boundary reach; a test that a card with no derived reach says so.
 
 ## Related

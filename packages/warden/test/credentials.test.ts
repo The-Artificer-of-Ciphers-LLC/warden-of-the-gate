@@ -12,7 +12,7 @@ const REQ: CredentialRequest = { operation: 'write', repository: 'acme/widgets',
 const CEIL: AuthorityCeiling = { repositories: ['acme/widgets'], maxPermissions: { issues: 'write' }, automation: 'enabled' };
 function mk(script = [] as ConstructorParameters<typeof ScriptedIssuer>[0], ceiling = CEIL, dir = mkdtempSync(join(tmpdir(), 'cred-'))) {
   const t = { now: 1_000_000 }; const issuer = new ScriptedIssuer(script, () => t.now);
-  const make = () => new CredentialController({ issuer, ceiling, stateDir: dir, now: () => t.now, renewBeforeMs: 60_000, backoff: { baseMs: 1000, maxMs: 8000, maxConsecutive: 3 } });
+  const make = () => new CredentialController({ issuer, ceiling, stateDir: dir, now: () => t.now, renewBeforeMs: 60_000, backoff: { baseMs: 1000, maxMs: 8000 } });
   return { t, issuer, c: make(), make, dir };
 }
 const state = async (p: Promise<unknown>) => p.then(() => 'ok', (e) => (e instanceof CredentialUnavailable ? e.state : 'other:' + e));
@@ -104,4 +104,29 @@ test('the workflows permission is never requested, even when the operator ceilin
   }
   assert.equal(issuer.calls, 0);
   assert.equal(c.readAudit().filter((a) => a.event === 'ceiling-denied').length, 2, 'each refusal is audited');
+});
+
+// W-43 (#103): the publish credential is checked before the session, and a denied credential has an operator path back.
+test('preflight refuses a sticky denied, revoked or backing-off credential WITHOUT calling the issuer or writing audit entries', async () => {
+  for (const [fail, want] of [['denied', 'denied'], ['revoked', 'revoked'], ['unavailable', 'backoff']] as const) {
+    const { c, issuer } = mk([{ fail }]); await state(c.token(REQ)); const calls = issuer.calls; const audits = c.readAudit().length;
+    assert.throws(() => c.preflight(REQ), (e: unknown) => e instanceof CredentialUnavailable && e.state === want, fail);
+    assert.equal(issuer.calls, calls, 'preflight must not mint'); assert.equal(c.readAudit().length, audits, 'preflight is read-only');
+  }
+});
+test('preflight passes for a fresh, valid or acknowledged credential and refuses what the ceiling refuses', async () => {
+  const { c, issuer } = mk(); assert.doesNotThrow(() => c.preflight(REQ)); await c.token(REQ); assert.doesNotThrow(() => c.preflight(REQ));
+  assert.throws(() => c.preflight({ ...REQ, repository: 'acme/other' }), /outside the operator ceiling/); assert.equal(issuer.calls, 1);
+  assert.throws(() => mk([], { ...CEIL, automation: 'opt-out' }).c.preflight(REQ), (e: unknown) => e instanceof CredentialUnavailable && e.state === 'opted-out');
+});
+test('after the operator acknowledges a denied credential the next token() asks the issuer again; acknowledgement is audited and never mints', async () => {
+  const { c, issuer, make } = mk([{ fail: 'denied', message: 'permission not granted' }]);
+  assert.equal(await state(c.token(REQ)), 'denied'); assert.equal(await state(c.token(REQ)), 'denied'); assert.equal(issuer.calls, 1);
+  const c2 = make(); c2.operatorAcknowledgeDenied('maint1'); assert.equal(issuer.calls, 1, 'acknowledging mints nothing');
+  assert.doesNotThrow(() => c2.preflight(REQ)); assert.equal(await state(c2.token(REQ)), 'ok'); assert.equal(issuer.calls, 2);
+  assert.ok(c2.readAudit().some((e) => e.event === 'denial-acknowledged' && /maint1/.test(e.outcome)));
+});
+test('acknowledging a denial does not clear a revocation or a backoff', async () => {
+  const r = mk([{ fail: 'revoked' }]); await state(r.c.token(REQ)); r.c.operatorAcknowledgeDenied('maint1'); assert.equal(await state(r.c.token(REQ)), 'revoked');
+  const b = mk([{ fail: 'unavailable' }]); await state(b.c.token(REQ)); b.c.operatorAcknowledgeDenied('maint1'); assert.equal(await state(b.c.token(REQ)), 'backoff');
 });

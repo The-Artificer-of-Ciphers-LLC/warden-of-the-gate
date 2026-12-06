@@ -2,6 +2,7 @@
 
 **Source:** AI Engineer Code Summit 2026 (San Francisco), Day 1, Tuesday 10 November 2026, 2:20 to 2:45 pm (https://aiewf.app/sessions/s0020). Posted on the AI Engineer YouTube channel on 2026-12-01, length 27:21.
 - Video: https://www.youtube.com/watch?v=sMkeP2FQWbc
+- Re-upload: https://www.youtube.com/watch?v=jluFLznjXSo, posted 2026-12-05 (the original above was posted 2026-12-01). Same 1641 s duration and same description. About 97% of its distinct caption words also appear in this note's transcript copy; that is a similarity measure, not a diff, and the two were not compared line by line.
 - Transcript: [sources/fraser-data-team-context-for-ai-transcript.md](sources/fraser-data-team-context-for-ai-transcript.md). No caption times could be read, so this note cites its segment labels **[S1]** to **[S10]**, which follow the chapter list in the video description.
 
 **Speaker:** George Fraser, CEO and co-founder of Fivetran, CEO of Fivetran + dbt Labs since the merger closed on 1 June 2026 (Fivetran press release, 2026-06-01). He sells the ingestion and modelling layers the talk recommends, so every "you do not need to buy X" in it is also a pitch for his own product line.

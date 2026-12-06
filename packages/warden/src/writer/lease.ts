@@ -5,6 +5,7 @@ const PREFIX = 'warden-lock-epoch-';
 const RE = /^warden-lock-epoch-(\d{6})$/;
 export interface LeaseDesc { holder: string; expiresAt: number; released: boolean }
 export const nameOf = (e: number) => PREFIX + String(e).padStart(6, '0');
+/** Imposed by GitHub: the descriptor is stored as a label description, which GitHub limits to 100 characters (REST API: HTTP 422 on a longer description). The holder is cut to 50 so holder, expiry and flag always fit. */
 const enc = (d: LeaseDesc) => `${d.holder.slice(0, 50)}|${Math.trunc(d.expiresAt)}|${d.released ? 1 : 0}`;
 const dec = (s: string): LeaseDesc => { const [h, e, r] = s.split('|'); const x = Number(e); return Number.isFinite(x) ? { holder: h, expiresAt: x, released: r === '1' } : { holder: '?', expiresAt: Infinity, released: false }; };
 

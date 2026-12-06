@@ -11,7 +11,8 @@ export interface OutgoingRules {
   /** Label names Warden may add or remove. */
   labels: ReadonlySet<string>;
 }
-export const DEFAULT_MAX_OUTGOING_CHARS = 65_000;
+/** Imposed by GitHub: a comment body over 65,536 characters is rejected (REST API: HTTP 422 "Body is too long (maximum is 65536 characters)"). */
+export const DEFAULT_MAX_OUTGOING_CHARS = 65_536;
 
 export class OutgoingBlocked extends Error {}
 

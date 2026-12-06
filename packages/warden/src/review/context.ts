@@ -12,10 +12,7 @@ export interface ContextItem { kind: ContextKind; tier: Tier; why: string; snipp
 export interface ContextSummary { status: 'complete' | 'partial' | 'unavailable'; reason?: string; commit?: string; items: number; chars: number; cut: number; stale: number; ms: number; byTier: Record<Tier, number>; byKind: Partial<Record<ContextKind, number>> }
 export interface ContextPack extends ContextSummary { compiler?: { typescript: string; tsconfigSha256?: string }; coverage: Array<{ path: string; tier: Tier | 'deleted' }>; notes: string[]; list: ContextItem[] }
 
-export const DEFAULT_CONTEXT_CHARS = 16_000;
 const PRIORITY: ContextKind[] = ['removed-still-used', 'definition', 'caller', 'referenced-file', 'enclosing', 'usage'];
-const ITEM_MAX_LINES = 30; const ITEM_MAX_CHARS = 2_500;
-const LIMITS = { definitionsPerFile: 12, symbolsPerFile: 4, callersPerSymbol: 5, tokensPerFile: 8, hitsPerToken: 3, enclosingLines: 60 };
 const DECL = /(?:\bfunction\s*\*?\s+|\b(?:const|let|var|class)\s+|\bexports\.|\bmodule\.exports\.)([A-Za-z_$][\w$]*)/g;
 const COMMON = new Set(['function', 'return', 'require', 'module', 'exports', 'process', 'console', 'undefined', 'string', 'number', 'boolean', 'object', 'length', 'push', 'then', 'catch', 'async', 'await', 'const', 'assert', 'describe', 'before', 'after', 'beforeEach', 'afterEach', 'expect', 'resolve', 'reject', 'filter', 'forEach', 'reduce', 'includes', 'replace', 'split', 'slice', 'trim', 'join', 'toString', 'Promise', 'Object', 'Array', 'String', 'Number', 'JSON', 'Error', 'Buffer', 'Math', 'Date', 'parse', 'stringify']);
 
@@ -39,7 +36,7 @@ export interface BuildOpts { budgetChars?: number; verify?: (rel: string, sha: s
 
 /** Build the pack for the pull request's changed files against a lookup over the HEAD snapshot. Deterministic for a given snapshot and patch. */
 export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {}): ContextPack {
-  const now = o.clock ?? (() => performance.now()); const t0 = now(); const budget = Math.max(0, o.budgetChars ?? DEFAULT_CONTEXT_CHARS);
+  const now = o.clock ?? (() => performance.now()); const t0 = now(); const budget = Math.max(0, o.budgetChars ?? Infinity);
   const changed = new Set(files.map((f) => f.path));
   // Release notes and changelogs echo the change's own wording; they are left out of text search.
   const history = new Set(lk.listFiles().filter((x) => /(^|\/)\.changeset\//.test(x) || /(^|\/)CHANGELOG[^/]*$/i.test(x)));
@@ -49,7 +46,7 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
     if (!s || !s.text.trim()) return; const k = `${s.path}:${s.startLine}-${s.endLine}`; if (seen.has(k)) return; seen.add(k);
     const overlap = (c: ContextItem) => c.snippet.path === s.path && Math.min(c.snippet.endLine, s.endLine) - Math.max(c.snippet.startLine, s.startLine) + 1 > Math.min(s.endLine - s.startLine + 1, c.snippet.endLine - c.snippet.startLine + 1) / 2;
     if (cands.some(overlap)) return;   // mostly shown already
-    const sha = lk.contentSha(s.path); if (!sha) return; cands.push({ kind, tier, why, snippet: clip(s), sha256: sha });
+    const sha = lk.contentSha(s.path); if (!sha) return; cands.push({ kind, tier, why, snippet: s, sha256: sha });
   };
   const around = (site: Site, before = 2, after = 2) => lk.lines(site.path, site.line - before, site.line + after);
 
@@ -62,9 +59,9 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
     // 1. A declaration the change removes that is still used elsewhere: a deterministic fact, ranked first.
     const headText = lk.text(f.path) ?? '';
     const removedNames = new Set<string>(); for (const l of p.removed) for (const m of l.matchAll(DECL)) removedNames.add(m[1]);
-    for (const name of [...removedNames].slice(0, 4)) {
+    for (const name of [...removedNames]) {
       if (name.length < 3 || COMMON.has(name) || new RegExp(`(?:\\bfunction\\s*\\*?\\s+|\\b(?:const|let|var|class)\\s+|\\bexports\\.|\\bmodule\\.exports\\.)${escape(name)}\\b`).test(headText)) continue;
-      const hits = lk.search(name, { limit: 20, exclude: history }).filter((h) => isCode(h.path) && wordAt(lk, h, name)).slice(0, 2);
+      const hits = lk.search(name, { exclude: history }).filter((h) => isCode(h.path) && wordAt(lk, h, name));
       for (const h of hits) push('removed-still-used', h.tier, `\`${name}\` is declared in removed lines of ${f.path} but still appears here`, around(h, 1, 1));
     }
 
@@ -75,19 +72,18 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
       // 2. Definitions of identifiers used on added lines, when they live outside the hunk.
       let defs = 0; const unresolved = new Set<string>();
       const visit = (n: ts.Node) => {
-        if (defs >= LIMITS.definitionsPerFile) return;
         if (ts.isIdentifier(n) && addedLines.has(lineOf(n.getStart(sf))) && !isDeclName(n)) {
           const scope = scopeOf(n, sf, lineOf); const all = lk.definitions(f.path, n.getStart(sf));
           // A local (same function or hunk): follow its initializer one hop, so `const v = readCount(raw)` shows what readCount returns.
           const locals = all.filter((d) => d.path === f.path && (inHunk(d.path, d.line) || (scope && d.line >= scope[0] && d.line <= scope[1])));
-          for (const d of locals) for (const callee of initializerCallees(sf, d, lineOf)) for (const cd of lk.definitions(f.path, callee.getStart(sf)).filter((x) => !inHunk(x.path, x.line)).slice(0, 1)) {
+          for (const d of locals) for (const callee of initializerCallees(sf, d, lineOf)) for (const cd of lk.definitions(f.path, callee.getStart(sf)).filter((x) => !inHunk(x.path, x.line))) {
             const t = followAlias(lk, cd); const snip = declSnippet(lk, t); if (!snip || BUILTIN_IMPORT.test(snip.text)) continue;
             const before = cands.length; push('definition', t.tier, `definition of \`${callee.text}\`, which initializes \`${n.text}\` (used at ${f.path}:${lineOf(n.getStart(sf))})`, snip);
             if (cands.length > before) { defs++; if (t.path === f.path) local.add(cands[cands.length - 1]); }
           }
           const sites = all.filter((d) => !locals.includes(d) && !inHunk(d.path, d.line));
           if (!sites.length) { if (!COMMON.has(n.text) && distinctive(n.text)) unresolved.add(n.text); }
-          for (const d0 of sites.slice(0, 2)) {
+          for (const d0 of sites) {
             const d = followAlias(lk, d0); const snip = declSnippet(lk, d); if (!snip || BUILTIN_IMPORT.test(snip.text)) continue;
             const before = cands.length; push('definition', d.tier, `definition of \`${n.text}\` (used at ${f.path}:${lineOf(n.getStart(sf))})`, snip);
             if (cands.length > before) { defs++; if (d.path === f.path) local.add(cands[cands.length - 1]); }
@@ -97,28 +93,28 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
       };
       visit(sf);
       // 3. Callers of named functions the change declares or edits.
-      const touched = touchedFunctions(sf, addedLines, lineOf).slice(0, LIMITS.symbolsPerFile);
+      const touched = touchedFunctions(sf, addedLines, lineOf);
       for (const fn of touched) {
-        const refs = lk.references(f.path, fn.pos, 40).filter((r) => !(r.path === f.path && r.line >= fn.start && r.line <= fn.end)).slice(0, LIMITS.callersPerSymbol);
+        const refs = lk.references(f.path, fn.pos).filter((r) => !(r.path === f.path && r.line >= fn.start && r.line <= fn.end));
         for (const r of refs) push('caller', r.tier, `use of \`${fn.name}\`, which this change edits (${f.path}:${fn.start})`, around(r));
         if (!refs.length) notes.push(`\`${fn.name}\` (${f.path}:${fn.start}): no uses found outside its own body (${tier})`);
       }
       // 4. The whole enclosing function of each changed region, beyond the patch's 3 context lines.
       for (const e of enclosing(sf, addedLines, lineOf)) push('enclosing', tier, `function enclosing changed lines of ${f.path}`, lk.lines(f.path, e[0], e[1]));
       // 5. Identifiers with no in-repository definition (an API like fs.rmSync): only files NAMED after them (a lint rule, a guard) are shown.
-      for (const name of [...unresolved].slice(0, LIMITS.tokensPerFile)) {
-        const key = norm(name); const named = lk.listFiles().filter((x) => !changed.has(x) && norm(path.basename(x)).includes(key)).slice(0, 2);
+      for (const name of [...unresolved]) {
+        const key = norm(name); const named = lk.listFiles().filter((x) => !changed.has(x) && norm(path.basename(x)).includes(key));
         for (const x of named) { const hit = lk.search(name, { limit: 1, exclude: new Set(lk.listFiles().filter((y) => y !== x)) })[0]; push('usage', 'text', `\`${name}\` has no definition in the repository; this file is named after it`, hit ? around(hit, 3, 8) : lk.lines(x, 1, 20)); }
       }
     } else {
       if (isCode(f.path) && lk.text(f.path) !== null) notes.push(`${f.path}: outside every compiler program; text search only`);
       // Non-code file (Markdown, YAML, JSON, shell): exact-text search for the distinctive tokens the change adds or removes.
-      const toks = tokens([...p.added.values(), ...p.removed]).slice(0, LIMITS.tokensPerFile);
+      const toks = tokens([...p.added.values(), ...p.removed]);
       for (const t of toks) {
         const target = resolvePath(lk, f.path, t);
-        if (target) { push('referenced-file', lk.tierOf(target), `file named by the change (\`${t}\`)`, lk.lines(target, 1, ITEM_MAX_LINES)); continue; }
-        const all = lk.search(t, { limit: 12, exclude: notChanged }); if (new Set(all.map((h) => h.path)).size >= 6) { notes.push(`\`${t}\` appears in many files; not shown`); continue; }
-        const hits = all.sort((a, b) => Number(norm(b.path).includes(norm(t))) - Number(norm(a.path).includes(norm(t)))).slice(0, LIMITS.hitsPerToken);
+        if (target) { push('referenced-file', lk.tierOf(target), `file named by the change (\`${t}\`)`, lk.lines(target, 1, Infinity)); continue; }
+        const all = lk.search(t, { exclude: notChanged });
+        const hits = all.sort((a, b) => Number(norm(b.path).includes(norm(t))) - Number(norm(a.path).includes(norm(t))));
         for (const h of hits) push('usage', 'text', `\`${t}\` (from the change) also appears here`, around(h));
       }
     }
@@ -134,7 +130,7 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
   for (const c of list) { byTier[c.tier]++; byKind[c.kind] = (byKind[c.kind] ?? 0) + 1; }
   const partial = cut > 0 || stale > 0 || coverage.some((c) => c.tier === 'text' && isCode(c.path));
   return { status: partial ? 'partial' : 'complete', commit: lk.commit, items: list.length, chars, cut, stale, ms: Math.round(now() - t0), byTier, byKind,
-    compiler: { typescript: TS_VERSION, tsconfigSha256: lk.tsconfigSha }, coverage, notes: notes.slice(0, 12), list };
+    compiler: { typescript: TS_VERSION, tsconfigSha256: lk.tsconfigSha }, coverage, notes, list };
 }
 
 /** The prompt section. Line-numbered so the reviewer can reason about exact places; every item names its tier and why it was included. */
@@ -167,23 +163,17 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const distinctive = (s: string) => s.length >= 6 && (/[a-z][A-Z]/.test(s) || /_/.test(s));
 function wordAt(lk: CodeLookup, h: Site, name: string): boolean { const line = lk.lines(h.path, h.line, h.line)?.text ?? ''; return new RegExp(`(^|[^\\w$])${escape(name)}([^\\w$]|$)`).test(line); }
-function clip(s: Snippet): Snippet {
-  let lines = s.text.split('\n'); let end = s.endLine;
-  if (lines.length > ITEM_MAX_LINES) { lines = lines.slice(0, ITEM_MAX_LINES); end = s.startLine + ITEM_MAX_LINES - 1; }
-  let text = lines.join('\n'); if (text.length > ITEM_MAX_CHARS) { text = text.slice(0, ITEM_MAX_CHARS); end = s.startLine + text.split('\n').length - 1; }
-  return { ...s, endLine: end, text };
-}
 function isDeclName(n: ts.Identifier): boolean {
   const p = n.parent; return !!p && ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isClassDeclaration(p) || ts.isParameter(p) || ts.isMethodDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p) || ts.isImportSpecifier(p) || ts.isBindingElement(p)) && (p as { name?: ts.Node }).name === n);
 }
-/** The declaration around a definition site, from its first line, capped. */
+/** The declaration around a definition site, from its first line to its last. */
 function declSnippet(lk: CodeLookup, d: Site): Snippet | null {
-  const src = lk.sourceFile(d.path); let end = d.line + 12;
+  const src = lk.sourceFile(d.path); let end = d.line;
   if (src) {
     const pos = src.sf.getPositionOfLineAndCharacter(d.line - 1, Math.max(0, d.col - 1)); let best: ts.Node | undefined;
     const walk = (n: ts.Node) => { if (pos < n.getStart(src.sf) || pos >= n.getEnd()) return; if (ts.isFunctionLike(n) || ts.isVariableStatement(n) || ts.isClassDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || ts.isPropertyAssignment(n) || ts.isEnumDeclaration(n)) best = n; ts.forEachChild(n, walk); };
     walk(src.sf);
-    if (best) { const s = src.sf.getLineAndCharacterOfPosition(best.getStart(src.sf)).line + 1; const e = src.sf.getLineAndCharacterOfPosition(best.getEnd()).line + 1; return lk.lines(d.path, Math.min(s, d.line), Math.min(e, Math.min(s, d.line) + 24)); }
+    if (best) { const s = src.sf.getLineAndCharacterOfPosition(best.getStart(src.sf)).line + 1; const e = src.sf.getLineAndCharacterOfPosition(best.getEnd()).line + 1; return lk.lines(d.path, Math.min(s, d.line), e); }
   }
   return lk.lines(d.path, d.line, end);
 }
@@ -202,7 +192,7 @@ function initializerCallees(sf: ts.SourceFile, d: Site, lineOf: (p: number) => n
     }
     ts.forEachChild(n, walk);
   };
-  walk(sf); return out.slice(0, 3);
+  walk(sf); return out;
 }
 function fnName(n: ts.Node): ts.Identifier | undefined {
   if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name && ts.isIdentifier(n.name)) return n.name;
@@ -229,7 +219,7 @@ function enclosing(sf: ts.SourceFile, added: Set<number>, lineOf: (p: number) =>
     if (out.some(([a, b]) => l >= a && l <= b)) continue; let best: [number, number] | undefined;
     const walk = (n: ts.Node) => { const s = lineOf(n.getStart(sf)), e = lineOf(n.getEnd()); if (l < s || l > e) return; if (ts.isFunctionLike(n) && e - s >= 4) best = [s, e]; ts.forEachChild(n, walk); };
     walk(sf); if (!best) continue;
-    let [s, e] = best; if (e - s + 1 > LIMITS.enclosingLines) { s = Math.max(s, l - 20); e = Math.min(e, s + LIMITS.enclosingLines - 1); }
+    const [s, e] = best;
     out.push([s, e]);
   }
   return out;

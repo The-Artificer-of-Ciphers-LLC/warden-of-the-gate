@@ -5,6 +5,7 @@ import { DEFAULT_WARDEN, deepMerge } from './defaults.ts';
 import { ajvMessages, validateOrdersSchema, validateWardenSchema } from './schemas.ts';
 import { ORDERS_SCHEMA_VERSION, WARDEN_SCHEMA_VERSION } from '../version.ts';
 import { digest } from '../util.ts';
+import { DEFAULT_ENDPOINT_ID, DEFAULT_ENDPOINT_URL, registryProblems } from './endpoints.ts';
 
 export type WardenConfig = typeof DEFAULT_WARDEN & { repository: string; maintainers: string[]; inbox: typeof DEFAULT_WARDEN.inbox & { globalControl?: { repository: string; issue: number } } };
 export interface Program {
@@ -27,7 +28,7 @@ export const workingTree = (root: string): ConfigSource => ({
 const sourceOf = (root: string | ConfigSource): ConfigSource => (typeof root === 'string' ? workingTree(root) : root);
 
 function readYaml(src: ConfigSource, rel: string): { present: boolean; raw?: unknown; error?: string } {
-  try { const text = src.read(rel); if (text === null) return { present: false }; return { present: true, raw: parse(text, { uniqueKeys: true, maxAliasCount: 20 }) }; }
+  try { const text = src.read(rel); if (text === null) return { present: false }; return { present: true, raw: parse(text, { uniqueKeys: true, maxAliasCount: -1 }) }; }
   catch (e) { return { present: true, error: `YAML parse error: ${String((e as Error).message).split('\n')[0]}` }; }
 }
 function versionError(raw: unknown, want: number, file: string): string | null {
@@ -52,6 +53,10 @@ export function loadWarden(root: string | ConfigSource): Loaded<WardenConfig> {
   // The same for a profile (ADR 0033 d1).
   const strayProfiles = Object.keys(w.runtime.profiles).filter((m) => !w.runtime.modelPool.includes(m));
   if (strayProfiles.length) return { ok: false, errors: strayProfiles.map((m) => `${WARDEN_FILE}: /runtime/profiles has an entry for ${m}, which is not in runtime.modelPool`), file, present: true, raw: y.raw };
+  // Back-compat read of the old shape (one release): a file that registers no endpoint gets the built-in mlx-serve entry, listing its modelPool. `provider: local` is accepted and warned about (config/policy.ts).
+  if (w.runtime.endpoints.length === 0) { w.runtime.endpoints = [{ id: DEFAULT_ENDPOINT_ID, apiStyle: 'openai-chat-completions', baseUrl: DEFAULT_ENDPOINT_URL, tier: 'local', models: [...w.runtime.modelPool] }]; w.runtime.defaultEndpoint = DEFAULT_ENDPOINT_ID; }
+  const reg = registryProblems(w.runtime);
+  if (reg.length) return { ok: false, errors: reg.map((m) => `${WARDEN_FILE}: /runtime/endpoints ${m}`), file, present: true, raw: y.raw };
   return { ok: true, value: w, raw: y.raw, errors: [], file, present: true };
 }
 export function loadOrders(root: string | ConfigSource): Loaded<Orders> {

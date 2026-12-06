@@ -10,7 +10,7 @@ export interface VetOpts { changes: Change[]; policy: PolicySnapshot; task: 'imp
 export type Vet = { ok: true } | { ok: false; reason: 'no-change' | 'diff-too-large' | 'authority-path-touched' | 'gate-weakening'; notice: string; weakening?: Weakening[] };
 export function vetChanges(o: VetOpts): Vet {
   const ch = o.changes; if (!ch.length) return { ok: false, reason: 'no-change', notice: 'The session changed nothing.' };
-  if (ch.length > (o.maxFiles ?? 40) || ch.reduce((a, x) => a + x.patch.length, 0) > (o.maxPatchChars ?? 200_000)) return { ok: false, reason: 'diff-too-large', notice: 'The change is larger than the factory may open as one pull request: it must be split.' };
+  if ((o.maxFiles !== undefined && ch.length > o.maxFiles) || (o.maxPatchChars !== undefined && ch.reduce((a, x) => a + x.patch.length, 0) > o.maxPatchChars)) return { ok: false, reason: 'diff-too-large', notice: 'The change is larger than the configured size the factory may open as one pull request: it must be split.' };
   const auth = evaluate(o.policy.orders, { task: o.task, kind: o.kind, paths: ch.map((x) => x.path), origin: 'factory', risk: o.risk ?? 'uncertain' }).reasons.find((r) => /authority\/workflow\/access paths/.test(r));
   if (auth) return { ok: false, reason: 'authority-path-touched', notice: `The change touches authority, workflow or access paths, which a pull request can never authorize for itself: ${auth}` };
   const weak = detectWeakening(ch.filter((x) => x.status !== 'D').map((x) => ({ path: x.path, patch: x.patch })), ch.filter((x) => x.status === 'D').map((x) => x.path));

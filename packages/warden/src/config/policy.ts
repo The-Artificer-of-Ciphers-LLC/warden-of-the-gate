@@ -57,16 +57,23 @@ export function validateEffective(w: WardenConfig, o: Orders | null, ceiling?: A
   const warn = (code: string, message: string) => f.push({ level: 'warning', code, message });
   if (w.gates.blocker !== true) err('gate.blocker', 'blocker findings must always block merge (mandatory)');
   if (w.runtime.remoteFallback) err('runtime.remote-fallback', 'remote fallback is not permitted (ADR 0007)');
-  if (w.runtime.provider !== 'local') err('runtime.provider', 'MVP inference is local-only');
+  if (w.runtime.provider !== undefined) warn('runtime.provider-deprecated', 'runtime.provider is deprecated (W-4) and is read for one release only: register the model server under runtime.endpoints');
+  // Tier policy (MODEL-CONNECTIONS ruling 2026-11-28): a remote or frontier endpoint needs a standing grant naming this endpoint's model and classification. A local endpoint (no per-token cost) needs none.
+  for (const e of w.runtime.endpoints) {
+    if (e.tier === 'local') continue;
+    if (!e.grant) { err('endpoint.grant-missing', `endpoint ${e.id} is tier ${e.tier} and has no standing grant (model, classification, monthly cap, per-task cap)`); continue; }
+    if (!e.models.includes(e.grant.model)) err('endpoint.grant-model', `endpoint ${e.id}: grant names model ${e.grant.model}, which is not in its models`);
+    if (e.classification === undefined || e.grant.classification !== e.classification) err('endpoint.grant-classification', `endpoint ${e.id}: grant classification ${e.grant.classification} must equal the endpoint classification ${e.classification ?? 'unset'}`);
+  }
   if (w.runtime.isolation === 'none') err('runtime.isolation', 'isolation "none" is unsafe: candidate-code execution needs a real OS/container boundary; the affected tasks will be blocked');
   // ADR 0033: the effort word is from a closed set (schema), so which words a model accepts is not hard-coded here; a named word that is never sent, or that its channel cannot carry, would be recorded as if it applied.
   for (const [id, p] of Object.entries(w.runtime.profiles)) {
     const r = p.reasoning; if (r?.effort !== undefined && r.effort !== 'default' && (r.sentVia === undefined || r.sentVia === 'none')) err('profile.effort-unsent', `runtime.profiles.${id}.reasoning names effort ${r.effort} but sentVia is ${r.sentVia ?? 'unset'}: the word would never be sent`);
+    if (r?.sentVia === 'chat-template-kwarg' && r.effort !== undefined && r.effort !== 'default' && !r.kwarg) err('profile.kwarg-unnamed', `runtime.profiles.${id}.reasoning: sentVia chat-template-kwarg needs kwarg, the name of the template variable that carries effort ${r.effort} (a server fact; Warden does not pick one)`);
+    if (r?.kwarg !== undefined && r.sentVia !== 'chat-template-kwarg') err('profile.kwarg-channel', `runtime.profiles.${id}.reasoning: kwarg only applies to sentVia chat-template-kwarg, not ${r.sentVia ?? 'unset'}`);
     if (r?.sentVia === 'enable_thinking' && r.effort !== undefined && r.effort !== 'default' && r.effort !== 'off') err('profile.effort-channel', `runtime.profiles.${id}.reasoning: enable_thinking can only switch thinking off, it cannot carry effort ${r.effort}`);
     if (p.structuredOutput?.withTools === 'json-schema') warn('profile.schema-with-tools', `runtime.profiles.${id}.structuredOutput.withTools is json-schema: a server may skip the grammar when tools are declared (ADR 0033), so the reply is still checked by Ajv and nothing is guaranteed`);
   }
-  if (w.approvals.actionExpiryHours > 168) err('approvals.expiry', 'action approval expiry above 7 days is unsafe');
-  if (w.approvals.actionExpiryHours > 24) warn('approvals.expiry', `action approval expiry ${w.approvals.actionExpiryHours}h exceeds the 24h default`);
   if (!w.approvals.requireIndependentApprover) warn('approvals.independent', 'independent approver disabled: the author of a change may approve it');
   if (w.mode === 'live') warn('mode.live', 'mode live is a repository default only; live activation requires the separate protected activation step (P7) and never follows from config');
   if (w.maintainers.length === 0) err('maintainers.empty', 'at least one maintainer identity is required');

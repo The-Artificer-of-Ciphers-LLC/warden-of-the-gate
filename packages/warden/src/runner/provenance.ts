@@ -1,7 +1,9 @@
 import { harnessLabel } from './agent-runner.ts';
 import type { PreflightReport } from './agent-runner.ts';
-import { EFFORT_WORDS, SENT_VIA, profileDigest, profileIdentityDigest } from '../config/profile.ts';
+import { EFFORT_WORDS, SENT_VIA, configurationKey, profileDigest, profileIdentityDigest } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { cleanSurface } from './tool-surface.ts';
+import type { SurfaceRecord } from './tool-surface.ts';
 
 /** Owner ruling 2026-11-27 (PRD §9, §12): every review and auto-merge verdict records the endpoint tier, the endpoint and the exact model id that produced it, so per-model and per-tier
  *  statistics are possible and a verdict can never be passed off as coming from somewhere it did not. The tier vocabulary is MODEL-CONNECTIONS': only `local-enforced` may say
@@ -11,12 +13,16 @@ export const TIERS = ['local-enforced', 'local-unverified', 'self-hosted-remote'
 export type Tier = (typeof TIERS)[number];
 /** ADR 0033 d3 (Proposed): the effective interaction profile, with its digest and the digest of its qualification identity (ADR 0022: effort, structured-output method, sampling). Absent when the model has no profile
  *  and on every record written before profiles existed; a reader treats absent as "no override", never as a guess. */
-export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string };
-export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile }
+/** `key` is the digest of the configuration key (`configurationKey` in config/profile.ts): model, harness major, effort, sampling and structured-output method. */
+export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string; key: string };
+export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile; /** ADR 0030 d1: the tool surface the session had (names, servers, digest). Absent on records written before it existed. */ surface?: SurfaceRecord }
 
-export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profile?: EffectiveProfile | null): Provenance {
+/** The profile is the one passed in or, when none is, the one the runner reported in its preflight (the profile it actually applied). */
+export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord): Provenance {
+  const profile = profileIn ?? pf.profile;
   const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion) } as Provenance;
-  return profile ? { ...base, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile) } } : base;
+  const withSurface = surface ? { ...base, surface: structuredClone(surface) } : base;
+  return profile ? { ...withSurface, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile), key: configurationKey({ model: base.model, harnessName, harnessVersion: pf.harnessVersion, profile, ...(surface ? { toolSurface: surface.digest } : {}) }).digest } } : withSurface;
 }
 /** `127.0.0.1:11234` from a host:port or a URL; anything with userinfo, a path or a query is reduced to host:port, anything unparsable is null. */
 export function hostPort(e?: string): string | null {
@@ -27,8 +33,8 @@ export function cleanProvenance(x: unknown): Provenance | null {
   if (!x || typeof x !== 'object') return null; const p = x as Record<string, unknown>;
   const ok = (v: unknown, n: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\r\n`<>]/.test(v);
   if (!ok(p.tier, 40) || !(TIERS as readonly string[]).includes(p.tier) || !ok(p.endpoint, 120) || !ok(p.model, 200) || !ok(p.harness, 80)) return null;
-  const profile = cleanProfile(p.profile);
-  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}) };
+  const profile = cleanProfile(p.profile); const surface = cleanSurface(p.surface);
+  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}), ...(surface ? { surface } : {}) };
 }
 const MODES = ['prompt-only', 'json-schema']; const TARGETS = ['response_format', 'sdk-format'];
 const SAMPLING_KEYS = ['temperature', 'topP', 'topK', 'minP', 'presencePenalty', 'repetitionPenalty'];
@@ -39,10 +45,10 @@ function cleanProfile(x: unknown): ProvenanceProfile | null {
   const word = (v: unknown, n: number): v is string => typeof v === 'string' && /^[A-Za-z0-9._-]+$/.test(v) && v.length <= n;
   const pos = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
   const hex = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
-  if (!hex(p.digest) || !hex(p.identity)) return null;
+  if (!hex(p.digest) || !hex(p.identity) || !hex(p.key)) return null;
   if (p.reasoning !== undefined) { const r = p.reasoning; if (!isObj(r)) return null;
-    if ((r.effort !== undefined && !(EFFORT_WORDS as readonly string[]).includes(r.effort as string)) || (r.sentVia !== undefined && !(SENT_VIA as readonly string[]).includes(r.sentVia as string))) return null;
-    out.reasoning = { ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.sentVia !== undefined ? { sentVia: r.sentVia } : {}) }; }
+    if ((r.effort !== undefined && !(EFFORT_WORDS as readonly string[]).includes(r.effort as string)) || (r.sentVia !== undefined && !(SENT_VIA as readonly string[]).includes(r.sentVia as string)) || (r.kwarg !== undefined && !word(r.kwarg, 80))) return null;
+    out.reasoning = { ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.sentVia !== undefined ? { sentVia: r.sentVia } : {}), ...(r.kwarg !== undefined ? { kwarg: r.kwarg } : {}) }; }
   if (p.structuredOutput !== undefined) { const s = p.structuredOutput; if (!isObj(s) || !MODES.includes(s.mode as string) || (s.target !== undefined && !TARGETS.includes(s.target as string)) || (s.withTools !== undefined && !MODES.includes(s.withTools as string))) return null;
     if (s.tasks !== undefined && (!Array.isArray(s.tasks) || s.tasks.length > 20 || !s.tasks.every((t) => word(t, 40)))) return null;
     out.structuredOutput = { mode: s.mode, ...(s.target !== undefined ? { target: s.target } : {}), ...(s.withTools !== undefined ? { withTools: s.withTools } : {}), ...(s.tasks !== undefined ? { tasks: [...(s.tasks as string[])] } : {}) }; }
@@ -52,6 +58,6 @@ function cleanProfile(x: unknown): ProvenanceProfile | null {
   if (p.sampling !== undefined) { const s = p.sampling; if (!isObj(s)) return null; const o: Record<string, number> = {};
     for (const [k, v] of Object.entries(s)) { if (!SAMPLING_KEYS.includes(k) || typeof v !== 'number' || !Number.isFinite(v)) return null; o[k] = v; }
     out.sampling = o; }
-  return { ...(out as EffectiveProfile), digest: p.digest, identity: p.identity };
+  return { ...(out as EffectiveProfile), digest: p.digest, identity: p.identity, key: p.key };
 }
 export const provenanceText = (p: Provenance): string => `${p.model} via ${p.harness} on ${p.tier} endpoint ${p.endpoint}`;

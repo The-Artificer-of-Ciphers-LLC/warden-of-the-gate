@@ -2,6 +2,7 @@
  *  independent facets: none is derived from another. The model can recommend `not-actionable` but `wontfix` is a maintainer decision and is not
  *  representable here. A bug is only ever `likely-bug` from model output: confirmation needs trusted executor evidence (verification work). */
 import { TRIAGE_RULES } from './rules.ts';
+import type { TriageCtx } from './rules.ts';
 export const KINDS = ['bug', 'enhancement', 'feature', 'question', 'other'] as const;
 export const OUTCOMES = ['likely-bug', 'needs-info', 'feature-proposal', 'escalate', 'not-actionable'] as const;
 export type Kind = (typeof KINDS)[number]; export type Outcome = (typeof OUTCOMES)[number];
@@ -26,7 +27,7 @@ export const triageResultSchema = {
 } as const;
 
 /** Outcome-specific completeness. Returns null when complete, else the reason the WHOLE result is rejected. */
-export function incomplete(o: TriageOutput): string | null {
-  for (const r of TRIAGE_RULES) { if (typeof r.check !== 'function') continue; const why = r.check(o, undefined); if (why) return why; }
+export function incomplete(o: TriageOutput, ctx?: TriageCtx): string | null {
+  for (const r of TRIAGE_RULES) { if (typeof r.check !== 'function') continue; const why = r.check(o, ctx); if (why) return why; }
   return null;
 }

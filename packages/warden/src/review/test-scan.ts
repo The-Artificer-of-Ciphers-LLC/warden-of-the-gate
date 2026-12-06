@@ -20,9 +20,9 @@ export function scanFindings(files: readonly PullFile[], testGlobs: readonly str
   const seen = new Map<string, number>();
   return hits.map((w) => {
     const patch = files.find((f) => f.path === w.path)?.patch; const lines = diffLines(patch); const added = patch ? patch.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')) : [];
-    const needle = w.detail.split(' -> ')[0].trim().slice(0, 40); let line = 1; for (const [n, t] of lines) if (needle && t.includes(needle) && added.some((a) => a.slice(1) === t)) { line = n; break; }
+    const needle = w.detail.split(' -> ')[0].trim(); let line = 1; for (const [n, t] of lines) if (needle && t.includes(needle) && added.some((a) => a.slice(1) === t)) { line = n; break; }
     if (line === 1 && lines.size) line = [...lines.keys()][0];
     const k = `${w.kind}`; const idx = (seen.get(k) ?? 0) + 1; seen.set(k, idx);
-    return { id: `${SCAN_PREFIX}${w.kind}-${idx}`, severity: 'major' as const, path: w.path, line, rationale: `Test-diff scan (${w.kind}): ${w.detail}`.slice(0, 280), correction: 'Restore the original strength of the test or configuration, or have the issue state why it must change.' };
+    return { id: `${SCAN_PREFIX}${w.kind}-${idx}`, severity: 'major' as const, path: w.path, line, rationale: `Test-diff scan (${w.kind}): ${w.detail}`, correction: 'Restore the original strength of the test or configuration, or have the issue state why it must change.' };
   });
 }

@@ -127,3 +127,15 @@ test('ADR 0017: a bug fix or refactor needs a pre-existing test over the changed
   assert.equal(evaluateMerge(input({ kind: 'feature', pull: { files: [SRC, ADD_TEST] }, mutate: allow })).action, 'merge', 'new behavior has no older test to point at');
   const part = evaluateMerge(input({ kind: 'bug', pull: { files: [SRC, { path: 'src/b.ts', status: 'modified', patch: hunk('-a', '+b') }] }, mutate: (i) => { allow(i); i.coverage = { covered: ['src/a.ts'] }; } })); assert.match((part as { reasons: string[] }).reasons.join(' '), /src\/b\.ts/); assert.doesNotMatch((part as { reasons: string[] }).reasons.join(' '), /src\/a\.ts/);
 });
+
+test('W-30: a change in each default boundary class cannot merge without a recorded maintainer approval, and merges with one', () => {
+  const dep = '@@ -1,1 +1,2 @@\n x\n+    "left-pad": "^1.3.0",';
+  const files: Record<string, { path: string; status: string; patch?: string }> = {
+    'public-interface': { path: 'types/index.d.ts', status: 'modified' }, 'database-schema': { path: 'migrations/001.sql', status: 'added' }, 'auth-secrets': { path: 'src/auth/login.js', status: 'modified' },
+    dependency: { path: 'package.json', status: 'modified', patch: dep }, 'verification-ci': { path: 'jest.config.js', status: 'modified' }, 'external-effect': { path: 'Dockerfile', status: 'modified' }, 'file-removal': { path: 'src/old.js', status: 'removed' },
+  };
+  for (const [cls, f] of Object.entries(files)) {
+    const bare = evaluateMerge(input({ pull: { files: [f] } })); assert.equal(bare.action, 'escalate', cls); assert.match((bare as { reasons: string[] }).reasons.join(' '), new RegExp(`boundary change \\([^)]*${cls}`), cls);
+    const ok = evaluateMerge(input({ pull: { files: [f] }, mutate: (i) => { i.ledger.approvals['apr_1'] = approved(); } })); assert.equal(ok.action, 'merge', cls); assert.equal((ok as { via: string }).via, 'maintainer-approval', cls);
+  }
+});

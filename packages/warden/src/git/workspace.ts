@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 const SAFE_ENV = { PATH: '/usr/bin:/bin:/opt/homebrew/bin', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '/usr/bin/false', HOME: '/nonexistent' };
 export function git(dir: string | null, args: string[], o: { env?: Record<string, string>; allowFail?: boolean } = {}): string {
   try {
-    return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...(dir ? ['-C', dir] : []), ...args], { encoding: 'utf8', env: { ...SAFE_ENV, ...o.env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
-  } catch (e) { if (o.allowFail) return ''; throw new Error(`git ${args[0]} failed: ${String((e as { stderr?: string }).stderr ?? e).slice(0, 300)}`); }
+    return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.ext.allow=never', ...(dir ? ['-C', dir] : []), ...args], { encoding: 'utf8', env: { ...SAFE_ENV, ...o.env }, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: Infinity});
+  } catch (e) { if (o.allowFail) return ''; throw new Error(`git ${args[0]} failed: ${String((e as { stderr?: string }).stderr ?? e)}`); }
 }
 /** Clone `source` and check out EXACTLY `baseSha` (detached): the trusted base the work starts from. */
 export function cloneBase(source: string, dir: string, baseSha: string): string {

@@ -18,7 +18,7 @@ export async function readLabelControl(store: Store, issue: number, operators: S
     if (op === 'on' && !present) reasons.push(`${scope}: ${label} removed by non-operator; operator setting still in force`);
     return { stopped: present || op === 'on', unknown: false, reasons, lastOperatorEvent: last };
   } catch (e) {
-    return { stopped: true, unknown: true, reasons: [`${scope}: control state unreadable (${String(e).slice(0, 80)}) => fail closed`] };
+    return { stopped: true, unknown: true, reasons: [`${scope}: control state unreadable (${String(e)}) => fail closed`] };
   }
 }
 export const readStop = (s: Store, issue: number, ops: Set<string>, scope: string, label = 'warden:stop') => readLabelControl(s, issue, ops, scope, label);

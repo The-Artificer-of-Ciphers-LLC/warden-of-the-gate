@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden, workingTree } from '../config/load.ts';
+import { effectiveProfile } from '../config/profile.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
 import { trustedSource, workingTreeDrift } from '../config/trusted.ts';
 import type { Orders, WardenConfig } from '../config/load.ts';
 import { InstanceStorage, wardenHome } from '../storage/instance.ts';
@@ -16,7 +18,7 @@ import { HttpStore } from '../github/http.ts';
 
 export type Flags = Record<string, string | boolean>;
 export interface Parsed { cmd: string[]; flags: Flags }
-const BOOL = new Set(['json', 'dry-run', 'confirm', 'global', 'create-config', 'create-orders', 'create-labels', 'approve-ceiling', 'approve-control-read', 'replace', 'show-effective', 'drain', 'pr', 'draft', 'help', 'version', 'validate-only', 'require-repo-context']);
+const BOOL = new Set(['json', 'dry-run', 'confirm', 'global', 'create-config', 'create-orders', 'create-labels', 'approve-ceiling', 'approve-control-read', 'replace', 'show-effective', 'drain', 'pr', 'draft', 'help', 'version', 'validate-only', 'require-repo-context', 'orientation']);
 export function parseArgs(argv: string[]): Parsed {
   const cmd: string[] = []; const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -26,7 +28,7 @@ export function parseArgs(argv: string[]): Parsed {
   }
   return { cmd, flags };
 }
-export interface Ctx { flags: Flags; env: NodeJS.ProcessEnv; cwd: string; now: () => number }
+export interface Ctx { flags: Flags; env: NodeJS.ProcessEnv; cwd: string; now: () => number; /** Notices for the operator (stderr by default). */ err?: (s: string) => void; /** The HTTP client for the endpoint conformance preflight; tests inject one. */ fetch?: typeof fetch }
 export interface Result { code: number; data: Record<string, unknown>; text: string }
 export const str = (f: Flags, k: string): string | undefined => (typeof f[k] === 'string' ? (f[k] as string) : undefined);
 /** `--context-limit` and `--output-limit` for the model runner. A value that is not a number is passed on as NaN so the runner refuses it with a reason. */
@@ -34,6 +36,12 @@ export const modelLimits = (f: Flags): { contextLimit?: number; outputLimit?: nu
   const n = (k: string) => { const v = str(f, k); return v === undefined ? undefined : Number(v); };
   const c = n('context-limit'); const o = n('output-limit');
   return { ...(c !== undefined ? { contextLimit: c } : {}), ...(o !== undefined ? { outputLimit: o } : {}) };
+};
+/** What a runner is built from for one pool model: the window flags as typed (a non-number still reaches the runner so it refuses with a reason) plus the model's effective interaction profile (ADR 0033),
+ *  which already holds the window with any flag override marked, sampling, effort and structured-output mode. With no profile and no flag the request is exactly what it was before profiles existed. */
+export const profileOptions = (cfg: Pick<WardenConfig, 'runtime'>, poolId: string, f: Flags): { contextLimit?: number; outputLimit?: number; profile?: EffectiveProfile } => {
+  const lim = modelLimits(f); const profile = effectiveProfile(cfg, poolId, { contextLimit: lim.contextLimit, outputLimit: lim.outputLimit });
+  return { ...lim, ...(profile ? { profile } : {}) };
 };
 /** `--max-prompt-chars N`: an operator's cap on the prompt, in characters. Unset: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured").
  *  The earlier cap was the window at an estimated 3 characters a token, which nothing measured; each session now records its prompt length and token counts instead. */
@@ -148,6 +156,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
     if (denied) throw new CredentialUnavailable('denied', `publishing is outside the operator ceiling: ${denied}`);
     controller ??= new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     const ctl = controller;
+    ctl.preflight(req);   // W-43: a sticky denied/revoked/backing-off publish credential stops the run here, before any model session
     return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin), token: () => ctl.token(req) };
   };
   return be;

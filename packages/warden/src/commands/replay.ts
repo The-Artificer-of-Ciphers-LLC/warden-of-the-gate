@@ -1,20 +1,22 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { budgetsFor, loadConfigs, modelLimits, openStorage, promptChars, str } from './common.ts';
+import { budgetsFor, loadConfigs, modelLimits, openStorage, profileOptions, promptChars, str } from './common.ts';
+import { configurationKey, configurationKeyText } from '../config/profile.ts';
 import type { Ctx, Result } from './common.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { classifyBaseURL, OpenCodeRunner } from '../runner/opencode.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
+import { emitDeprecations, modelUrlFlag, prepareModel } from './model-endpoint.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
 import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
-import { DEFAULT_CONTEXT_CHARS } from '../review/context.ts';
 
-/** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
+/** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N] [--orientation]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
 export async function replay(c: Ctx): Promise<Result> {
+  emitDeprecations(c);
   const backend = str(c.flags, 'inference-backend') ?? 'mlx-serve';
   if (backend !== 'mlx-serve' && backend !== 'broker') return { code: 2, data: {}, text: 'replay: --inference-backend must be mlx-serve or broker' };
   const brokerURL = str(c.flags, 'model-url');
@@ -61,22 +63,27 @@ export async function replay(c: Ctx): Promise<Result> {
   const contextChars = str(c.flags, 'context-chars') ? Number(str(c.flags, 'context-chars')) : undefined;
   if (contextChars !== undefined && !(Number.isInteger(contextChars) && contextChars >= 0)) return { code: 2, data: {}, text: 'replay: --context-chars must be a non-negative integer' };
   const selectedModel = backend === 'broker' ? modelID! : cfg.runtime.modelPool[0];
-  const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: selectedModel, baseURL: (str(c.flags, 'model-url') ?? str(c.flags, 'lmstudio-url')), ...modelLimits(c.flags), ...(backend === 'mlx-serve' ? { sampling: cfg.runtime.sampling[selectedModel] } : { replayBroker: { endpoint: upstream! } }), maxPromptChars: promptChars(c.flags), ...(str(c.flags, 'compaction') === 'off' ? { autoCompact: false } : {}), ...(str(c.flags, 'window-guard') ? { windowGuard: Number(str(c.flags, 'window-guard')) } : {}), ...(str(c.flags, 'context-limit') ? { contextLimit: Number(str(c.flags, 'context-limit')) } : {}), ...(str(c.flags, 'output-limit') ? { outputLimit: Number(str(c.flags, 'output-limit')) } : {}) }) : new NotReadyRunner();
+  // The endpoint is chosen through the registry and checked once against its API style before any case runs (the broker path is a separate, experimental route and keeps its own checks).
+  let baseURL = modelUrlFlag(c.flags); let conf: Record<string, unknown> = {};
+  if (backend === 'mlx-serve' && str(c.flags, 'runner') === 'opencode') { const g = await prepareModel(c, cfg, 'replay'); if (!g.ok) return g.result; baseURL = g.baseURL; conf = { conformance: g.conformance }; }
+  const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: selectedModel, baseURL, ...(backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags) : { ...modelLimits(c.flags), replayBroker: { endpoint: upstream! } }), maxPromptChars: promptChars(c.flags), ...(str(c.flags, 'compaction') === 'off' ? { autoCompact: false } : {}), ...(str(c.flags, 'window-guard') ? { windowGuard: Number(str(c.flags, 'window-guard')) } : {}), ...(str(c.flags, 'context-limit') ? { contextLimit: Number(str(c.flags, 'context-limit')) } : {}), ...(str(c.flags, 'output-limit') ? { outputLimit: Number(str(c.flags, 'output-limit')) } : {}) }) : new NotReadyRunner();
   // `--context-repo PATH --bases FILE`: a LOCAL git checkout plus {caseId: baseSha}. Each PR case gets a read-only snapshot of that repo at the PR's base (git archive: no network).
   const ctxRepo = str(c.flags, 'context-repo'); const basesFile = str(c.flags, 'bases');
   if (ctxRepo && basesFile) { const bases = JSON.parse(readFileSync(basesFile, 'utf8')) as Record<string, string>; set = { ...set, cases: set.cases.map((x) => (x.kind === 'review' && bases[x.id] ? { ...x, base: bases[x.id] } : x)) }; }
-  const contextFor = ctxRepo && basesFile ? (base: string, dest: string) => { if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('bad base'); mkdirSync(dest, { recursive: true }); const tar = execFileSync('git', ['-C', ctxRepo, 'archive', '--format=tar', base], { maxBuffer: 512 * 1024 * 1024 }); execFileSync('tar', ['-x', '-C', dest], { input: tar }); } : undefined;
+  const contextFor = ctxRepo && basesFile ? (base: string, dest: string) => { if (!/^[0-9a-f]{40}$/.test(base)) throw new Error('bad base'); mkdirSync(dest, { recursive: true }); const tar = execFileSync('git', ['-C', ctxRepo, 'archive', '--format=tar', base], { maxBuffer: Infinity}); execFileSync('tar', ['-x', '-C', dest], { input: tar }); } : undefined;
   // `--max-turns` and `--max-wall-seconds` override every task's budget for this replay only.
   const over = (b: { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }) => ({ ...b, ...(str(c.flags, 'max-turns') ? { maxModelTurns: Number(str(c.flags, 'max-turns')) } : {}), ...(str(c.flags, 'max-wall-seconds') ? { wallTimeMs: Number(str(c.flags, 'max-wall-seconds')) * 1000 } : {}) });
   const taskBudgets = { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) };
-  const rep = await runReplay(set, { lookupClone, requireRepoContext: !!c.flags['require-repo-context'], fileInput, contextPack: !!c.flags['context-pack'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
+  const rep = await runReplay(set, { lookupClone, requireRepoContext: !!c.flags['require-repo-context'], fileInput, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
   if (backend === 'broker') { rep.qualification.qualified = false; rep.qualification.reasons.push('broker replay is experimental and cannot qualify an endpoint'); }
-  const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'],
-    contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? DEFAULT_CONTEXT_CHARS : null,
-    sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null,
+  const profile = backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags).profile ?? null : null;   // the effective profile, window override marked (ADR 0033 d1, d3)
+  const key = configurationKey({ model: selectedModel, harnessName: runner.name, harnessVersion: runner.observedVersion, profile });   // the one function (plan section 2 item 3)
+  const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'],
+    contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? null : null,
+    sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
     windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
-  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, execution, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
-  return { code: 0, data: { ...rep, ...harness, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
+  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, ...conf, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
+  return { code: 0, data: { ...rep, ...harness, ...conf, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
 }
 
 function rejectedLines(rejected: CaseValidation[]): string {

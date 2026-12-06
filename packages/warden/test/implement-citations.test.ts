@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Ajv2020 } from 'ajv/dist/2020.js';
-import { MIN_SPEC_QUOTE, citationFindings, resolveCitations } from '../src/implement/citations.ts';
+import { citationFindings, pinSpec, pinnedSpecSources, resolveCitations } from '../src/implement/citations.ts';
 import type { CitationSources } from '../src/implement/citations.ts';
 import { implFixSchema, implResultSchema } from '../src/implement/slice.ts';
 import { DEFAULT_WARDEN } from '../src/config/defaults.ts';
@@ -45,10 +45,11 @@ test('a config path must be an own key: prototype names, partial segments, array
   assert.equal(resolveCitations([{ kind: 'config', ref: 'a.0' }], { ...SOURCES, config: { a: ['x'] } }).ok, false);
 });
 
-test('a spec quotation too short to mean anything does not resolve, even when the word is in the spec', () => {
+test('there is no minimum quotation length: a short quotation that is in the spec resolves; an empty one or one absent from the spec does not', () => {
   const short = 'importer';
-  assert.ok(short.length < MIN_SPEC_QUOTE && SPEC.includes(short));
-  assert.equal(resolveCitations([{ kind: 'spec', ref: short }], SOURCES).ok, false);
+  assert.ok(SPEC.includes(short));
+  assert.equal(resolveCitations([{ kind: 'spec', ref: short }], SOURCES).ok, true);
+  assert.equal(resolveCitations([{ kind: 'spec', ref: '   ' }], SOURCES).ok, false); assert.equal(resolveCitations([{ kind: 'spec', ref: 'zzzz' }], SOURCES).ok, false);
   assert.equal(resolveCitations([{ kind: 'spec', ref: 'must reject files' }], { ...SOURCES, spec: [] }).ok, false);
 });
 
@@ -66,4 +67,19 @@ test('the Implement result schema accepts a well-formed citations field and reje
     assert.equal(validate(s, { ...BODY, citations: [{ kind: 'spec', ref: 'x', extra: 1 }] }).ok, false);
     assert.equal(validate(s, { ...BODY, citations: 'ORDERS' }).ok, false);
   }
+});
+
+test('a pinned spec resolves only while it hashes to its digest; a missing, malformed or altered pin yields an unavailable reason, and every spec citation then fails with it', () => {
+  const p = pinSpec('Import files', SPEC); assert.ok(p.sha256.length === 64);
+  const ok = pinnedSpecSources(p); assert.ok('spec' in ok); assert.equal(resolveCitations([{ kind: 'spec', ref: 'Rows with a blank id are skipped, not failed.' }], { ...SOURCES, spec: ok.spec }).ok, true);
+  for (const bad of [undefined, null, 'x', { ...p, body: 'edited after pinning' }, { ...p, sha256: 'f'.repeat(64) }, { ...p, title: 7 }, { title: 't', body: 'b' }]) {
+    const u = pinnedSpecSources(bad); assert.ok('unavailable' in u, JSON.stringify(bad));
+    const r = resolveCitations([{ kind: 'spec', ref: 'Rows with a blank id are skipped, not failed.' }], { ...SOURCES, spec: [SPEC], specUnavailable: u.unavailable });
+    assert.equal(r.ok, false); assert.equal(r.unresolved[0].reason, u.unavailable);
+  }
+});
+
+test('a pinned spec is stored whole: no length cap, so a quotation from the tail of a long spec resolves', () => {
+  const p = pinSpec('t'.repeat(900), 'a'.repeat(50_000) + ' tail beyond the old bound'); assert.equal(p.body.length, 50_000 + ' tail beyond the old bound'.length); assert.equal(p.title.length, 900);
+  const s = pinnedSpecSources(p); assert.ok('spec' in s); assert.equal(resolveCitations([{ kind: 'spec', ref: 'tail beyond the old bound' }], { ...SOURCES, spec: s.spec }).ok, true);
 });

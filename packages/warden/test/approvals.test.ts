@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,13 +65,13 @@ test('replayed, conflicting, wrongly bound and unbound decisions are rejected', 
   assert.equal((await decide(r, n, id, 'maint2', 'deny')).reason, 'conflicting-decision');
   assert.equal((await led(r, n)).approvals[id].status, 'approved', 'first recorded decision stands');
 });
-test('24-hour expiry: silence/expiry grants nothing; late approval rejected; use-time check enforces expiry', async () => {
-  const r = rig(); const n = newPr(r); const id = await requested(r, n);
+test('24-hour expiry (when configured): silence/expiry grants nothing; late approval rejected; use-time check enforces expiry', async () => {
+  const r = rig({ approvals: { actionExpiryHours: 24 } }); const n = newPr(r); const id = await requested(r, n);
   r.world.clock = r.world.now() + 25 * 3600_000;
   assert.match((await decide(r, n, id, 'maint1', 'approve')).reason!, /expired/);
   const l = await led(r, n); assert.equal(l.approvals[id].status, 'expired'); assert.equal(checkAuthorized(l, 'merge', r.policy, r.world.now()).ok, false);
   // approved then expires at use time
-  const r2 = rig(); const n2 = newPr(r2); const a = await requested(r2, n2); await decide(r2, n2, a, 'maint1', 'approve');
+  const r2 = rig({ approvals: { actionExpiryHours: 24 } }); const n2 = newPr(r2); const a = await requested(r2, n2); await decide(r2, n2, a, 'maint1', 'approve');
   assert.equal(checkAuthorized(await led(r2, n2), 'merge', r2.policy, r2.world.now() + 23 * 3600_000).ok, true);
   assert.deepEqual(checkAuthorized(await led(r2, n2), 'merge', r2.policy, r2.world.now() + 25 * 3600_000), { ok: false, reason: 'expired' });
 });
@@ -148,4 +149,22 @@ test('GitHub-native path from the CLI: request -> maintainer comment event -> wr
   const rq2 = await e.json('approvals', 'request', '--item', '3', '--item-kind', 'pr', '--action', 'extra-fix-round', '--revision', 'rev2', '--evidence-digest', 'e1', '--drain'); void rq2; assert.equal(JSON.parse(readFileSync(e.world, 'utf8')).clock > 0, true);
   // unrelated comment and non-command are ignored without effect
   const n = await evSim('maint1', 'looks fine to me'); assert.equal(n.data.ignored, 'no-command');
+});
+
+test('criteria revision: the digest is computed from the text (a digest sent with it is ignored), the text is kept on the Evidence, a bare digest is unpinned, over-cap text is rejected, and a changed text invalidates the approval', async () => {
+  const { criteriaDigestOf, criteriaTextOf, pinnedCriteriaSources } = await import('../src/approvals/criteria.ts');
+  const r = rig(); const n = r.world.addIssue();
+  const revise = async (payload: Record<string, unknown>) => { const i = r.intent({ kind: 'revision-update', item: n, actor: 'warden-submit', payload }); await submit(r.submitStore, r.inbox, i, null); return (await r.writer().drain()).processed[0]; };
+  const TEXT = criteriaTextOf('Body.\n\n## Acceptance criteria\n- sumTo(4) is 6\n- negative n returns 0\n\n## Notes\n- not a criterion body text');
+  assert.equal(TEXT, 'sumTo(4) is 6\nnegative n returns 0', 'only the criteriaOf section, never the whole body');
+  await revise({ criteriaText: TEXT, criteriaDigest: 'operator-made-up' });
+  let ev = (await led(r, n)).evidence; assert.equal(ev.criteriaDigest, criteriaDigestOf(TEXT)); assert.equal(ev.criteriaDigest, createHash('sha256').update(TEXT).digest('hex')); assert.equal(ev.criteriaText, TEXT);
+  assert.deepEqual(pinnedCriteriaSources(ev), { spec: [TEXT] });
+  const BIG = 'x'.repeat(20_000); assert.notEqual((await revise({ criteriaText: BIG })).reason, 'invalid-criteria-text', 'no length cap on criteria text'); await revise({ criteriaText: TEXT });
+  assert.equal((await revise({ criteriaText: '' })).reason, 'invalid-criteria-text');
+  ev = (await led(r, n)).evidence; assert.equal(ev.criteriaText, TEXT, 'a rejected revision changes nothing');
+  await revise({ criteriaDigest: 'bare' }); ev = (await led(r, n)).evidence; assert.equal(ev.criteriaDigest, 'bare'); assert.equal(ev.criteriaText, undefined);
+  assert.ok('unavailable' in pinnedCriteriaSources(ev), 'a digest with no text is unpinned');
+  assert.ok('unavailable' in pinnedCriteriaSources({ criteriaDigest: criteriaDigestOf(TEXT), criteriaText: TEXT + ' edited' }), 'a text that does not hash to the digest is unavailable');
+  assert.ok('unavailable' in pinnedCriteriaSources({}), 'no digest at all is unavailable');
 });

@@ -39,8 +39,7 @@
         },
         "prefix": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 20
+          "minLength": 1
         },
         "states": {
           "type": "object",
@@ -73,8 +72,7 @@
           ]
         },
         "signature": {
-          "type": "string",
-          "maxLength": 200
+          "type": "string"
         }
       }
     },
@@ -86,8 +84,7 @@
         "maxPostedFindings": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50,
-          "description": "At most this many findings are shown per review, most severe first."
+          "description": "At most this many findings are shown per review, most severe first. Unset: no cap."
         },
         "uncertainFindings": {
           "enum": [
@@ -110,13 +107,11 @@
       "properties": {
         "maxClosuresPerRun": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 100
+          "minimum": 0
         },
         "maxClosuresPerDay": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 500
+          "minimum": 0
         }
       }
     },
@@ -143,9 +138,45 @@
           }
         },
         "provider": {
+          "description": "Deprecated (W-4): the old single-provider switch, read for one release. Use runtime.endpoints. A value other than local is refused.",
           "enum": [
             "local"
           ]
+        },
+        "defaultEndpoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id of the runtime.endpoints entry a run uses when it names none. With no endpoints written, the built-in mlx-serve entry is the default."
+        },
+        "endpoints": {
+          "type": "array",
+          "description": "Approved model endpoints (W-4, MODEL-CONNECTIONS rulings 2026-11-24..29): runs may use only a listed endpoint. Written entries replace the built-in mlx-serve default. Normal TLS certificate verification is always on; there is no option to change it. The base URL must be https unless it is loopback and must carry no credentials (both checked at load).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "apiStyle", "baseUrl", "tier", "models"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+              "apiStyle": { "enum": ["openai-chat-completions", "openai-responses", "anthropic-messages"] },
+              "baseUrl": { "type": "string", "minLength": 1 },
+              "tier": { "enum": ["local", "self-hosted-remote", "vendor-remote", "frontier"], "description": "local means no per-token cost, declared here; it is not a privacy claim (ruling 2026-11-29)." },
+              "keyEnv": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$", "description": "Name of the environment variable that holds the API key. Never the key itself." },
+              "models": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Exact model ids, no wildcards." },
+              "classification": { "type": "string", "minLength": 1, "description": "Highest repository data classification this endpoint may receive." },
+              "grant": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["model", "classification", "monthlyCap", "perTaskCap"],
+                "description": "Standing grant (ruling 2026-11-28), required for remote and frontier tiers: names the exact model id and the highest classification; any change to the endpoint, model or classification voids it.",
+                "properties": {
+                  "model": { "type": "string", "minLength": 1 },
+                  "classification": { "type": "string", "minLength": 1 },
+                  "monthlyCap": { "type": "number", "exclusiveMinimum": 0 },
+                  "perTaskCap": { "type": "number", "exclusiveMinimum": 0 }
+                }
+              }
+            }
+          }
         },
         "remoteFallback": {
           "const": false
@@ -163,8 +194,7 @@
           "properties": {
             "maxItems": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 500
+              "minimum": 1
             },
             "maxModelTurns": {
               "type": "integer",
@@ -183,13 +213,11 @@
             },
             "maxOperationRetries": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 10
+              "minimum": 1
             },
             "maxFactoryImplementationPrs": {
               "type": "integer",
-              "minimum": 0,
-              "maximum": 20
+              "minimum": 0
             },
             "perTask": {
               "type": "object",
@@ -240,8 +268,7 @@
               },
               "topK": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 1000
+                "minimum": 0
               },
               "minP": {
                 "type": "number",
@@ -255,8 +282,7 @@
               },
               "repetitionPenalty": {
                 "type": "number",
-                "exclusiveMinimum": 0,
-                "maximum": 2
+                "exclusiveMinimum": 0
               }
             }
           }
@@ -282,6 +308,12 @@
                   "sentVia": {
                     "enum": ["chat-template-kwarg", "reasoning_effort", "enable_thinking", "none"],
                     "description": "How the word is sent. A named effort needs a sentVia other than none."
+                  },
+                  "kwarg": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                    "description": "Name of the chat-template kwarg that carries the effort word (sent as chat_template_kwargs.<kwarg>). Required when sentVia is chat-template-kwarg and only then: which kwarg a server's template reads is that server's fact, so Warden does not pick one."
                   }
                 }
               },
@@ -336,8 +368,7 @@
                 }
               },
               "notes": {
-                "type": "string",
-                "maxLength": 2000
+                "type": "string"
               }
             }
           }
@@ -378,13 +409,11 @@
         },
         "contributorFixRounds": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 10
+          "minimum": 1
         },
         "reworkCycles": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 10
+          "minimum": 1
         }
       }
     },
@@ -421,8 +450,7 @@
       "properties": {
         "actionExpiryHours": {
           "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 168
+          "exclusiveMinimum": 0
         },
         "requireIndependentApprover": {
           "type": "boolean"
@@ -457,13 +485,11 @@
       "properties": {
         "transcriptDays": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 3650
+          "minimum": 1
         },
         "securityAuditDays": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 36500
+          "minimum": 1
         }
       }
     },
@@ -503,13 +529,13 @@
         },
         "maxIntentBytes": {
           "type": "integer",
-          "minimum": 512,
-          "maximum": 16384
+          "minimum": 1,
+          "maximum": 65536,
+          "description": "Imposed by GitHub: an intent is posted as an issue comment, and GitHub rejects a comment body over 65,536 characters (HTTP 422, 'Body is too long (maximum is 65536 characters)'). Default and ceiling are that number."
         },
         "dedupeHorizon": {
           "type": "integer",
-          "minimum": 16,
-          "maximum": 1024
+          "minimum": 1
         },
         "maxIntentAgeHours": {
           "type": "number",
@@ -552,16 +578,14 @@
           "items": {
             "type": "string",
             "minLength": 1
-          },
-          "maxItems": 20
+          }
         },
         "factoryLogins": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
-          },
-          "maxItems": 20
+          }
         },
         "requiredApprovals": {
           "type": "integer",
@@ -576,7 +600,6 @@
       "properties": {
         "checks": {
           "type": "array",
-          "maxItems": 12,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -607,13 +630,11 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                },
-                "maxItems": 20
+                }
               },
               "timeoutMs": {
                 "type": "integer",
-                "minimum": 1000,
-                "maximum": 900000
+                "minimum": 1000
               }
             }
           }
@@ -626,43 +647,35 @@
       "properties": {
         "testPaths": {
           "type": "array",
-          "maxItems": 40,
           "items": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 120
+            "minLength": 1
           }
         },
         "loopTurns": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 6
+          "minimum": 1
         },
         "mutation": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "command": {
-              "type": "string",
-              "maxLength": 300
+              "type": "string"
             },
             "args": {
               "type": "array",
-              "maxItems": 20,
               "items": {
-                "type": "string",
-                "maxLength": 300
+                "type": "string"
               }
             },
             "reportPath": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "minLength": 1
             },
             "timeoutMs": {
               "type": "integer",
-              "minimum": 1000,
-              "maximum": 3600000
+              "minimum": 1000
             }
           }
         },
@@ -674,21 +687,17 @@
               "type": "boolean"
             },
             "command": {
-              "type": "string",
-              "maxLength": 300
+              "type": "string"
             },
             "args": {
               "type": "array",
-              "maxItems": 20,
               "items": {
-                "type": "string",
-                "maxLength": 300
+                "type": "string"
               }
             },
             "timeoutMs": {
               "type": "integer",
-              "minimum": 1000,
-              "maximum": 3600000
+              "minimum": 1000
             }
           }
         }
@@ -700,17 +709,14 @@
       "properties": {
         "classes": {
           "type": "object",
-          "maxProperties": 24,
           "propertyNames": {
             "pattern": "^[a-z][a-z0-9-]{0,40}$"
           },
           "additionalProperties": {
             "type": "array",
-            "maxItems": 60,
             "items": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 160
+              "minLength": 1
             }
           }
         }
