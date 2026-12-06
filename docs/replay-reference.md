@@ -22,6 +22,16 @@ Review cases require file paths, statuses and patches, and either `clean: true`
 or a nonempty `mustFind` list with valid positive line ranges. Alternative and
 verified-real citations also require valid ranges.
 
+A review case may also carry `scanMustTrip`, a nonempty list of test-diff scan
+check ids (`assertions`, `tolerances-timeouts`, `retries`, `snapshots`,
+`skip-focus-todo`, `runner-config`, `moved-out`, `own-output`; ADR 0015). The case
+passes that expectation when Review's own output (`marker.testScan`) shows each
+listed check as a finding. It measures Warden's deterministic scan, not the model:
+scan findings are never counted as model findings, the result is reported per case
+(`scan`) and as `metrics.scanCaught` beside the gate, and a miss adds a
+qualification reason because it means the scan regressed. `fixtures/replay/test-weakening.json`
+holds the synthetic cases (a weakened test, a weakened harness and an intact change).
+
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
 `list` tool: `read` lists directories. For search, set `path` to `./repo` and use
