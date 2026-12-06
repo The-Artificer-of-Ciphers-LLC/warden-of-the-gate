@@ -24,8 +24,8 @@ import { assertFactoryBranch, creditTrailers } from '../factory/takeover.ts';
 import type { PullCommit } from '../github/store.ts';
 import type { Weakening } from '../verify/executor.ts';
 import { iso } from '../util.ts';
-import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, propertyTests } from '../verify/frozen.ts';
-import type { FrozenSet } from '../verify/frozen.ts';
+import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, propertyTests, snapshotFrozen } from '../verify/frozen.ts';
+import type { FrozenCopy, FrozenSet } from '../verify/frozen.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import type { BoundaryHit } from '../verify/boundary.ts';
 import { likelyClasses } from '../factory/design-card.ts';
@@ -204,28 +204,28 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     const vetFail = (vet: Extract<ReturnType<typeof vetChanges>, { ok: false }>) => fail('rejected', vet.notice, vet.reason, vet.weakening ? { evidence: { sufficient: false, reasons: vet.weakening.map((w) => `${w.kind}: ${w.path}`) } } : {});
     const revertCode = () => { for (const x of changes(ws, c.baseSha)) { if (isTestPath(x.path, globs)) continue; if (x.status === 'A') rmSync(join(ws, x.path), { force: true }); else git(ws, ['checkout', c.baseSha, '--', x.path]); } };
     const testIds = c.checks.filter((k) => k.kind === 'test').map((k) => k.id);
-    let frozen: FrozenSet | undefined; let model: FixOutput | undefined; let dispute: string | undefined; let denied: string[] = []; let pre: CheckResult[] = [];
+    let frozen: FrozenSet | undefined; let fcopy: FrozenCopy | undefined; let model: FixOutput | undefined; let dispute: string | undefined; let denied: string[] = []; let pre: CheckResult[] = [];
     for (let round = 1; round <= 2 && !model; round++) {
       const tr = await session('test', { dispute }); if (!tr.accepted) return dead(tr);
       const tch = changes(ws, c.baseSha); const tv = vetted(tch); if (!tv.ok) return vetFail(tv);
       const notTests = nonTestChanges(tch, globs); if (notTests.length) return fail('rejected', `The test session changed files that are not tests (${notTests.join(', ')}): only test files may change before the freeze.`, 'test-session-touched-code');
       pre = await runChecks({ workspace: ws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
       if (kind === 'bug' && pre.filter((r) => testIds.includes(r.id)).every((r) => r.code === 0)) return fail('rejected', 'The new tests pass on the unchanged base, so they do not reproduce the bug.', 'tests-pass-on-base');
-      frozen = freezeTests(ws, tch.filter((x) => x.status !== 'D').map((x) => x.path), c.baseSha); rec.frozen = frozen; note('tests-frozen', `${frozen.files.length} file(s) at ${c.baseSha.slice(0, 12)}`);
+      frozen = freezeTests(ws, tch.filter((x) => x.status !== 'D').map((x) => x.path), c.baseSha); rec.frozen = frozen; fcopy = snapshotFrozen(ws, frozen, join(work, 'frozen')); note('tests-frozen', `${frozen.files.length} file(s) at ${c.baseSha.slice(0, 12)}`);   // the executor's own copy, kept outside the workspace the fix session writes (ADR 0014 layer 2)
       const tracked = git(ws, ['ls-files']).split('\n').filter(Boolean); const deny = [...new Set([...frozen.files.map((f) => f.path), ...tracked.filter((p) => isGuardedPath(p, globs))])]; denied = deny;
       const fr = await session('fix', { deny, frozen: frozen.files.map((f) => f.path), feedback: checkFeedback(pre.filter((r) => r.code !== 0 || r.timedOut)) }); if (!fr.accepted) return dead(fr);
       const fo = fr.output as FixOutput;
       if (fo.testDispute) {
-        if (round === 2) return fail('rejected', `The fix session disputes a frozen test a second time (${fo.testDispute.path}: ${fo.testDispute.reason}): a maintainer decides which is right.`, 'test-dispute');
-        dispute = `${fo.testDispute.path}: ${fo.testDispute.reason}`; note('test-dispute', dispute); revertCode(); continue;   // one re-test round, then the test session decides
+        if (round === 2) { note('test-dispute', `${fo.testDispute.path}: ${fo.testDispute.reason} (second dispute: a maintainer decides)`); return fail('rejected', `The fix session disputes a frozen test a second time (${fo.testDispute.path}: ${fo.testDispute.reason}): a maintainer decides which is right.`, 'test-dispute'); }
+        dispute = `${fo.testDispute.path}: ${fo.testDispute.reason}`; note('test-dispute', `${dispute} (first dispute: one more test round)`); revertCode(); continue;   // one re-test round, then the test session decides
       }
       model = fo;
     }
-    if (!model || !frozen) return fail('rejected', 'No frozen tests and fix were produced.', 'no-change');
+    if (!model || !frozen || !fcopy) return fail('rejected', 'No frozen tests and fix were produced.', 'no-change');
     // ADR 0016 verify-and-continue: the executor, never the session, decides it is finished. Failing checks go back to a fresh fix session (same frozen inputs) as the executor's own
     // output, up to `loopTurns` sessions in all; the frozen digests are re-checked every turn and one change to them ends the attempt. Turns are part of this attempt, not rework or retries.
     const maxTurns = Math.max(1, c.loopTurns ?? Infinity); const fp = new Set(frozen.files.map((f) => f.path)); const weak: Weakening[] = [];
-    cloneBase(c.source, bws, c.baseSha); copyPaths(ws, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, never the fix session's own additions
+    cloneBase(c.source, bws, c.baseSha); copyPaths(fcopy.dir, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, from the executor's own copy, never the fix session's own additions or edits
     const base = await runChecks({ workspace: bws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
     // Loop monitor (src/implement/loop-monitor.ts): repeated state only, never a count, a clock or a token total. Escalation: a higher effort word for the next fix session, then the owner; the model is never changed here.
     const prof = (pf as PreflightReport).profile; const events: LoopEvent[] = []; let effortNow: string | undefined;
@@ -246,7 +246,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       if (!ch.some((x) => !isTestPath(x.path, globs))) return fail('rejected', 'The fix session changed no code.', 'no-change');
       const vet = vetted(ch); if (!vet.ok) return vetFail(vet);
       // Evidence comes ONLY from the trusted executor: candidate checks, and the frozen tests run against the unchanged base (fail-before).
-      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
+      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now, frozen: fcopy });   // the frozen tests run from the executor's copy, whatever the workspace holds at those paths
       cmp = compare(base, cand); const failing = cmp.filter((x) => x.candidate === 'fail' && (x.kind === 'test' || x.relation !== 'baseline-failure-persists'));   // the frozen tests fail on the base by design, so a failing test check always counts; other checks that already failed on the base do not
       if (!failing.length) break;
       const verdict = monitor.observe({ turn, tree: treeHash(ch), failing: failing.map((x) => { const r = cand.find((k) => k.id === x.id)!; return { id: r.id, code: r.code, timedOut: r.timedOut, output: r.outputTail }; }) });
@@ -260,7 +260,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       turn++; note('loop-turn', `${turn}${Number.isFinite(maxTurns) ? `/${maxTurns}` : ''}: ${failing.map((x) => x.id).join(', ')}`);
       const feedback = checkFeedback(cand.filter((r) => failing.some((f) => f.id === r.id)));
       const fr = await session('fix', { deny: denied, frozen: [...fp], feedback, ...(effortNow ? { effort: effortNow } : {}) }); if (!fr.accepted) return dead(fr);
-      const fo = fr.output as FixOutput; if (fo.testDispute) return fail('rejected', `The fix session disputes a frozen test (${fo.testDispute.path}: ${fo.testDispute.reason}) after the checks failed: a maintainer decides which is right.`, 'test-dispute');
+      const fo = fr.output as FixOutput; if (fo.testDispute) { note('test-dispute', `${fo.testDispute.path}: ${fo.testDispute.reason} (after the checks failed: a maintainer decides)`); return fail('rejected', `The fix session disputes a frozen test (${fo.testDispute.path}: ${fo.testDispute.reason}) after the checks failed: a maintainer decides which is right.`, 'test-dispute'); }
       model = { ...model, ...fo };
     }
     const fin = model as ImplOutput; note('verified', `${turn} fix session(s)`);

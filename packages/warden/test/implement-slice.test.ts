@@ -16,6 +16,7 @@ import { runRework } from '../src/implement/rework.ts';
 import type { ReworkKV, ReworkRecord } from '../src/implement/rework.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
 import { criteriaDigestOf } from '../src/approvals/criteria.ts';
+import { disputeTrial } from '../src/implement/dispute-trial.ts';
 import type { ImplConfig, ImplKV, ImplRecord, IntentSink, PrPublisher } from '../src/implement/slice.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 import type { Orders } from '../src/config/load.ts';
@@ -521,4 +522,20 @@ test('W-40: a fabricated citation requests a pause of auto-merge for the model t
 test('W-40: the pull request Implement opens records the model that wrote it on its ledger, from the preflight, not from the model\'s own claim', async (t) => {
   const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(goodEdit)); assert.equal(o.kind, 'opened');
   assert.equal((await ledgerOf(s.r, s.published[0].number)).writerModel, 'local-default');
+});
+
+test('W-27 trial: every dispute path leaves a test-dispute event in the Implement record (first, second, and after the checks failed), and the trial counts them against the attempts that froze tests', async (t) => {
+  const DISPUTE = { summary: 'disputing', testDispute: { path: 'test/sum.test.js', reason: 'the test expects 6 but the issue says 5' } };
+  const events = (rec: ImplRecord | null) => rec!.log.map((x) => x.event);
+  // Two disputes in one attempt: the first goes back to the test session, the second to a maintainer.
+  const a = await setup(); t.after(a.cleanup); const ma = new Model(goodEdit); ma.fixQueue = [DISPUTE, DISPUTE]; await a.run(ma);
+  assert.equal(events(a.rec()).filter((e) => e === 'test-dispute').length, 2, 'both disputes are on record');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!], rework: [] }).implement, { records: 1, attempts: 1, frozenAttempts: 1, disputedAttempts: 1, disputes: 2 });
+  // A dispute raised on a later fix turn, after the executor's checks failed.
+  const b = await setup(); t.after(b.cleanup); let fixes = 0; const mb = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), WRONGN(fixes)); } }); mb.fixQueue = [RESULT, DISPUTE];
+  const ob = await b.run(mb); assert.equal(ob.reason, 'test-dispute'); assert.match(ob.notice, /after the checks failed/);
+  assert.equal(events(b.rec()).filter((e) => e === 'test-dispute').length, 1); assert.match(b.rec()!.log.find((x) => x.event === 'test-dispute')!.detail!, /after the checks failed/);
+  // An attempt with no dispute is in the denominator and not in the numerator.
+  const c = await setup(); t.after(c.cleanup); assert.equal((await c.run(new Model(goodEdit))).kind, 'opened');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!, b.rec()!, c.rec()!], rework: [] }).implement, { records: 3, attempts: 3, frozenAttempts: 3, disputedAttempts: 2, disputes: 3 });
 });
