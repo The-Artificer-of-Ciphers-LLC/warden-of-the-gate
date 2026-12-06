@@ -20,10 +20,10 @@ All five are closed in this branch without TypeScript 6:
 On the 32 P7 gsd-core pull requests the review outcomes (defect region in the pack, later-fix files cited) are equal in 32 of 32. 28 packs are byte-identical; the other 4 lose only definition items that TypeScript 6 produced for the undeclared Node global `process` (below). The P0 lookup proof passes 21/21 with the same observed values as the committed TypeScript 6 run.
 
 Not every difference is equal or better. A few come from the TypeScript 7 checker itself, which computes contextual types differently, and Warden cannot reproduce them without reimplementing the checker:
-- in `packages/warden`, 26 of 6761 definitions and 11 of 3597 reference queries;
+- in `packages/warden` (all 219 TypeScript files, `src`, `test` and `scripts`), 357 of 111143 definition queries and 501 of 62778 reference queries (2 definitions and 14 references are better, different or equal, see below);
 - in gsd-core, 6 of 1709 reference queries.
 
-They are classified **worse** below. None changes a P7 outcome. Whether to accept them is an open owner question.
+They are classified **worse** below. None changes a P7 outcome. Of the `packages/warden` differences, only 28 definition queries and 0 reference queries are the kind that the review context pack issues (identifiers that are not declaration names; function names). Whether to accept them is an open owner question.
 
 ## What 7.0.2 exports
 
@@ -61,7 +61,7 @@ The typescript-go server at the tag has no definition or implementation request 
   - TypeScript 7 declares a CommonJS file's `module` / `exports` by the SourceFile. The 6.x answers were measured case by case and reproduced: `module` goes to the first `module` that roots an assignment target; `exports` in `module.exports = <non-object>` goes to that assignment; a bare `exports` in `exports.x = …` goes to `x`.
   - TypeScript 7 has no `getRootSymbols`, so the signature match compares the symbol's own declarations.
 - **`referencesAt`** maps `getReferencedSymbolsForNode` to the 6.x `findReferences` shape. `isDefinition` follows TypeScript 6 `findReferencedSymbols` exactly: "declares the symbol at the queried node", for every group, and only when the queried node is a declaration name (`isDefinitionForReference`); queried anywhere else, 6.x left the flag unset. One reference returned in two groups is listed once, and a string-literal reference is spanned inside its quotes, as 6.x did.
-- **`implementationsAt`** (P0 proof G5) collects the find-references groups whose definition is a concrete declaration (body, initializer or class) and not ambient. It covers the interface-member and abstract-member cases the proof uses. **UNVERIFIED** against the full 6.x `getImplementationAtPosition` (for example, implementations through type aliases or object literals typed by an interface); nothing in Warden calls it outside the proof.
+- **`implementationsAt`** (P0 proof G5) collects the find-references groups whose definition is a concrete declaration (body, initializer or class) and not ambient. It covers the interface-member case with class implementers that the proof uses. **Measured against 6.0.3 `getImplementationAtPosition` (section "Verification of the open items"): 165 of 315 positions equal, 150 different; it is not equivalent beyond that case.** Nothing in Warden calls it outside the proof.
 
 ### Gap 3: `node10` removed (`INFERRED_OPTIONS`)
 
@@ -88,7 +88,11 @@ Each reference difference is split by what each side labelled `isDefinition`.
 | `packages/warden/test/lookup.test.ts` fixture (CommonJS) | 6 | 0 / 0 / 0 differences | 50/50 | 24/27 |
 | P0 proof fixture `lookup-repo` (TypeScript, precise tier) | 6 | 0 / 0 / 0 | 97/97 | 61/61 |
 | gsd-core `core.cjs` + test at P7 PR #577 head (inferred tier, 4 MB repo program) | 2 | 0 / 1 (below) / 0 | 3477/3497 | 1639/1709 |
-| `packages/warden` `src/lookup` + `src/review` (precise tier) | 16 | 0 / 0 / 0 | 6735/6761 | 3586/3597 |
+| `packages/warden` `src/lookup` + `src/review` (precise tier, first run) | 16 | 0 / 0 / 0 | 6735/6761 | 3586/3597 |
+| `packages/warden` all TypeScript files: `src` 128, `test` 86, `scripts` 5 (precise tier; full corpus, 2026-12-05) | 219 | 0 / 0 / 0 | 110784/111143 | 62263/62778 |
+|   of which `src` | 128 | 0 / 0 / 0 | 58345/58653 | 33312/33535 |
+|   of which `test` | 86 | 0 / 0 / 0 | 51087/51138 | 28268/28560 |
+|   of which `scripts` | 5 | 0 / 0 / 0 | 1352/1352 | 683/683 |
 | Resolution fixture (ESM / CommonJS / `.mjs` / directory index) | 8 | 0 / 0 / 0 | 20/22 | 11/12 |
 | Non-ASCII fixture (accents, CJK, astral emoji before symbols) | 2 | 0 / 0 / 0 | 9/11 | 4/6 |
 
@@ -101,10 +105,13 @@ Each difference, classified:
 | No definition or reference for `process`, `process.env` and `process.env.X` in JavaScript. The inferred tier has no Node types (`types: []`), and TypeScript 6 turned every `process.x = …` / `Object.defineProperty(process, …)` in any file into a declaration of a global `process`. So it answered with 113 unrelated test files for `process` and 869 sites for `env`. | gsd-core: 20 definitions, 6 references | **Better** (precision: none of those files defines anything the code uses) |
 | `exports` in `module.exports = () => …`: TypeScript 6 cites the statement start (column 1), TypeScript 7 the `exports` token (column 8), on the same line. | fixture (1 reference) | **Equal** (the context pack works per line) |
 | A string-literal reference (`T['key']`) was spanned one column apart. | `packages/warden` | **Equal**, and now spanned inside the quotes as 6.x did |
-| An object-literal property whose contextual type comes from generic return inference (`const out: TestEntry[] = order.map((t) => ({ label, … }))`): TypeScript 6 gives the interface property (`TestEntry.label`), TypeScript 7 the literal's own property. The TypeScript 7 checker's contextual type there is the literal type (**measured** via `getContextualType`). | `packages/warden`: 24 definitions | **Worse** (the contract is one hop further away) |
-| An object literal returned against a discriminated union (`({ status: 'failed-to-run', note })` as `MutationResult`): TypeScript 6 gives the matching member's property, TypeScript 7 all three members' properties (the 6.x answer included). | `packages/warden`: 2 definitions | **Worse** (less precise) |
-| A property declaration that TypeScript 6 listed among the references of an object-literal property queried at its own name; TypeScript 7 counts it as a declaration of the queried symbol, so `references()` leaves it out. | `packages/warden`: 5 references | **Worse** (one site per query no longer listed) |
-| Two object literals contextually typed by the same mapped type (`Record<Tier, number>`): TypeScript 6 linked their properties as references of each other; TypeScript 7 does not. | `packages/warden`: 6 references | **Worse** (6 positions) |
+| An object-literal property whose contextual type comes from generic return inference (`const out: TestEntry[] = order.map((t) => ({ label, … }))`): TypeScript 6 gives the interface property (`TestEntry.label`), TypeScript 7 the literal's own property. The TypeScript 7 checker's contextual type there is the literal type (**measured** via `getContextualType`). | `packages/warden` full corpus: 122 definitions (109 return only the literal's own property; 13 return the literal's own property in place of the contract property, beside other equal sites) | **Worse** (the contract is one hop further away) |
+| An object literal typed by a union or a mapped type (`Record<Union, V>`, a discriminated union, a `Record<Tier, number>`): TypeScript 6 gives the one matching member's property; TypeScript 7 gives every member's property (the 6.x answer included). All 235 extra sites carry the queried property's name. | `packages/warden` full corpus: 235 definitions (113 with 1 extra site, 53 with 2, 16 with 3, 12 with 6, 17 with 8, 24 with 11) | **Worse** (less precise, nothing lost) |
+| An object literal passed to an overloaded call (`generateKeyPairSync('rsa', { modulusLength: 2048 })`): TypeScript 6 gave no definition for `modulusLength`; TypeScript 7 gives the property itself. | `packages/warden`: 2 definitions (`test/github-app.test.ts:22`, `test/publish-credential.test.ts:15`) | **Better** (a declaration where 6.x gave none) |
+| A property declaration that TypeScript 6 listed among the references of an object-literal property queried at its own name; TypeScript 7 counts it as a declaration of the queried symbol, so `references()` leaves it out. TypeScript 7 still returns the site from `findReferences` with `isDefinition: true`; 6.x returned it with the flag unset. | `packages/warden` full corpus: 445 references (one site per query) | **Worse** for `references()` (one site per query no longer listed); nothing is missing from the TypeScript 7 `findReferences` answer |
+| Two object literals, or an object literal and a `'key' in value` narrowing site, that TypeScript 6 linked through the same contextual type (`Record<Tier, number>`, an interface the literal is assigned to) and TypeScript 7 does not link. | `packages/warden` full corpus: 56 queries lose 144 sites (56 distinct) | **Worse** |
+| TypeScript 7 links an object-literal property in `src/implement/slice.ts:269` to `src/approvals/criteria.ts:10-12`; TypeScript 6 linked it to `src/implement/citations.ts:25`. | `packages/warden`: 6 queries gain 12 sites (8 distinct) | **Different** (which interface is the contextual type was not decided) |
+| The same reference listed twice by TypeScript 6 (43 against 42 entries, 52 against 50), once by TypeScript 7. | `packages/warden` tests: 8 queries | **Equal** (same set) |
 | Test object literals with the same property names as a returned object (`runtime`, `tier`, `overrides`), and a call argument `{ override: 'true' }` against a JSDoc `{ override?: boolean }` parameter: TypeScript 6 linked them, TypeScript 7 does not. | gsd-core: 6 references (2 underlying sites) | **Worse** |
 | The 1 AST difference: TypeScript 7 yields identifiers inside JSDoc type literals (`@returns {{ path: string }}`) that the TypeScript 6 walk does not visit. | gsd-core | **Equal** for lookup (extra query positions only) |
 
@@ -135,11 +142,95 @@ Every item that the 4 differing packs lose is a `definition` item. Every lost ci
 - G1-G6, G8, G10, G14-G17 and G19 have identical observed values, G17's two diagnostics (TS6385, TS6387) included.
 - G7 has the same citation count (19).
 - G9 and G11 differ only by commit hashes; G11 still has 5 then 6 references, all verified.
-- G12: program build 37 ms (was 18), references 7 ms (was 14), RSS 69 MB (was 183). The `tsgo` child process's own memory is not included (**UNVERIFIED**).
+- G12: program build 37 ms (was 18), references 7 ms (was 14), RSS 69 MB (was 183). The `tsgo` child process's own memory is not included here; it is measured below (section "Verification of the open items", item 4).
 
 ### Tests
 
 - `packages/warden`: `npm test` 606/606 and `npm run typecheck` clean on 7.0.2; `test/lookup.test.ts` 7/7.
+
+## Verification of the open items (2026-12-05, `main` at `0497ae4`)
+
+Run on the merged lookup against the pre-migration `main` (`064258e`, `typescript@6.0.3`). Scripts and fixtures: `proof/ts7-lookup/implementations.ts`, `proof/ts7-lookup/memory.ts`, `proof/ts7-lookup/tsconfig-probe.mjs`, `proof/ts7-lookup/fixtures/`; the full-corpus run is `proof/ts7-lookup/compare.ts` with `--dir packages/warden`. Raw reports are not committed (they hold only paths and positions; regenerate with the commands under "Reproduce").
+
+### 1. `implementationsAt` against `getImplementationAtPosition` (FAILED to match; no Warden caller)
+
+Fixtures in `fixtures/implementations/` (7 files, 315 identifier positions): interface methods and properties implemented by classes, getters, function-typed properties and object literals; generic interfaces; overridden methods in a four-deep class chain and an anonymous class expression; abstract classes with abstract methods, properties and accessors, and an abstract intermediate class; type-only declarations (type aliases of object and function types, a union, `declare` function, class and const, overloads, an enum, a namespace); named re-exports, `export *`, `export * as`, import aliases and namespace imports; merged interfaces, `satisfies` and `as` object literals, a construct signature, an index signature. A position is equal when the set of result positions (file, line, column) is equal on both sides.
+
+| Result | Positions |
+|---|---|
+| Equal | 165 of 315 (75 non-empty, 90 empty on both sides) |
+| Different | 150 |
+
+| Difference | Positions | Call |
+|---|---|---|
+| TypeScript 6 returns the implementers (and, for an import or export specifier, the specifier sites); TypeScript 7 returns nothing: an interface, type alias, enum or overloaded function name queried, or a type-only member (`Shape`, `Gen`, `Dup`, `Idx`, `Fn`, `Cb`, `U`, `call`, `id`, `ambientFn`, `AmbientCls.m`, `overloaded`, `En`), at the declaration and at every type reference or re-export. | 61 | **Worse** |
+| TypeScript 7 returns a strict subset: an interface member queried gets the class implementers but not the object literals typed by the interface (`lit`, `lit2`, `objm`); a class queried gets only itself, not its subclasses (`A`, `B`, `C`, `Base`, `Mid`, `Circle`). | 50 | **Worse** (missing implementers) |
+| TypeScript 7 returns a strict superset: a member queried at an implementation (`B.m`, `Impl1.run`, `Circle.area`) returns the base declaration, the sibling overrides and the interface implementers; TypeScript 6 returns that member and the overrides below it only. | 32 | **Worse** (wrong direction: the base and the siblings are not implementations of the queried member) |
+| TypeScript 6 returns a declaration in a `lib.*.d.ts` file (`String`, `length`, `Symbol`, `dispose`); TypeScript 7 filters ambient declarations out. | 5 | **Different** (TypeScript 6 includes ambient lib sites) |
+| `class Lazy { name!: string; area!: () => number }`, queried at the two members: TypeScript 6 returns nothing, TypeScript 7 returns the sibling implementers. | 2 | **Different** (TypeScript 7 answers with the wrong direction again) |
+
+Effect on Warden: `implementationsAt` has one caller, P0 proof G5 (`proof/p0-runtime/src/proofs/lookup.ts:89`), whose fixture has class implementers only; G5 passes with the same observed lines. Warden itself (`packages/warden/src`) never calls it, so no review outcome depends on it. It is **not** a drop-in for `getImplementationAtPosition`: a future caller needs a rebuild of the 6.x implementation-mode search (the heritage-aware walk from the queried symbol to its derived types), which the TypeScript 7 API does not expose (item 5).
+
+### 2. Full-corpus comparison of `packages/warden` (all 219 TypeScript files)
+
+`node proof/ts7-lookup/compare.ts --old <pre-migration main>/packages/warden/src/lookup/service.ts --dir packages/warden --out report.json`. The earlier run covered 16 files. Totals:
+
+| | Files | Tier / AST / function-like differences | Definitions equal | References equal |
+|---|---|---|---|---|
+| All | 219 | 0 / 0 / 0 | 110784 of 111143 (99.68%) | 62263 of 62778 (99.18%) |
+
+Each of the 359 definition differences and 515 reference differences is classified in the "Each difference, classified" table above (the `packages/warden` rows). Counts by class:
+
+| Class | Definition queries | Reference queries |
+|---|---|---|
+| Worse | 357 (235 union or mapped type, nothing lost; 122 own property instead of the contract) | 501 (445 interface-property site now an `isDefinition` and left out of `references()`; 56 lose 144 sites) |
+| Better | 2 | 0 |
+| Different (contextual-type choice) | 0 | 6 |
+| Equal (same set) | 0 | 8 |
+| Total | 359 | 515 |
+
+By construct, all 359 definition differences are on an object-literal property name (331), a shorthand property (26) or the property of a property access (2). The review context pack skips declaration names (`packages/warden/src/review/context.ts:79`, `isDeclName` includes property assignments), so 331 of them are never asked in production; **28** definition queries remain that the pack can issue (26 shorthand properties and 2 property accesses, in `src/merge/gates.ts`, `src/tasks/registry.ts`, `src/runner/opencode.ts`, `src/review/*`, `src/replay/*`, `src/verify/*` and 3 test files). Of the corpus's 82325 identifiers that are not declaration names, those 28 differ. The pack calls `references()` only for the name of a touched function (`context.ts:102`); of the corpus's 781 function-name positions, **0** differ. The pack outcome itself (defect region present, later-fix files cited) was not re-run on `packages/warden` pull requests (see "Not verified").
+
+Wall time of the queries over the 219 files (one run, both sides in one process): 6.0.3 436.6 s, 7.0.2 382.2 s; building the 7.0.2 lookup 323 ms.
+
+### 3. tsconfig `plugins`, `references`, `composite` (VERIFIED: none of them errors)
+
+`node proof/ts7-lookup/tsconfig-probe.mjs` (fixtures in `fixtures/tsconfig-probe/`), 7.0.2:
+
+| tsconfig feature | API behaviour (measured) |
+|---|---|
+| `plugins: [{ "name": "nonexistent-plugin-xyz" }]` | Ignored, no diagnostic. The project's `compilerOptions` has no `plugins` property (neither with the entry nor with the override's `plugins: []`; `dist/api/*.d.ts` has no `plugins` field either); the program and its diagnostics are identical (TS2322 on the fixture's deliberate error, nothing else). |
+| `composite: true`, `include` lists `a.ts` only, `a.ts` imports `b.ts` | Works. `b.ts` is in the program; `composite` and `declaration` are reported in the options; the semantic diagnostics of `a.ts` hold TS6307 ("not listed within the file list of project"), as `tsc` gives. Through Warden's override (`composite: false`, `noEmit`), the program is the same and TS6307 is gone. |
+| `references: [{ path: "../lib" }]` to a composite project | Works without error, and the reference is **not used for resolution**: with a hand-written `lib/dist/lib.d.ts` of a different signature, the program of `app` holds `lib/src/lib.ts` (not the `.d.ts`), no TS2345, no TS6305 ("output file has not been built"). The program is identical when the same tsconfig goes through Warden's override (no `references`). The referenced project opened directly works. |
+
+So the override's `plugins: []` and `composite: false` are inert on 7.0.2 (harmless), and `references` loses nothing for Warden because the import resolves to the source file either way. Not measured: a build mode (`tsc -b`), `disableSourceOfProjectReferenceRedirect`, a plugin package that exists.
+
+### 4. Memory of the `tsgo` child (measurement only)
+
+`node proof/ts7-lookup/memory.ts --dir packages/warden`, macOS arm64, RSS from `ps` in KB; the child is the `lib/tsc --api` process of the per-platform package.
+
+| Phase | `tsgo` child RSS | node process RSS |
+|---|---|---|
+| Before the lookup is built | no child | 89,104 KB |
+| `new CodeLookup(...)` returned (child spawned, `packages/warden` project opened, 219 files) | 162,848 KB (159 MB) | 127,792 KB |
+| First `sourceFile()` | 162,912 KB | 129,296 KB |
+| After 111,143 `definitions()` and 62,778 `references()` over all 219 files | 527,072 KB (515 MB); highest sample between queries 527,072 KB | 306,256 KB |
+| After `dispose()` | child exited | 307,680 KB |
+
+The child grows about 364 MB during the full-corpus run; the project is already loaded after construction (the constructor builds the precise program). A second reading, sampling the child every 2 s during the 6.0.3-versus-7.0.2 full-corpus compare: 413 MB at 14 s, 434 MB at 63 s, 464 MB at 152 s (one run). No limit was added. Larger repositories: unknown.
+
+### 5. Upstream request surface (checked against primary sources)
+
+| Source | Definition / implementation / options-based program |
+|---|---|
+| `microsoft/typescript-go` at the tag `typescript/v7.0.2` (commit `2bd066d87f5bafd315be9f40889d0a60b9e58e0b`, 2026-07-08, equal to the npm `gitHead`): `internal/api/proto.go` method list | No definition or implementation method. `UpdateSnapshotParams` holds `openProjects`, `closeProjects`, `fileChanges`, `openFiles`, `closeFiles` and no compiler options (`proto.go:308-327`). |
+| `microsoft/typescript-go` `main` (archived; README "This Repo Is Closed", development moved to `microsoft/TypeScript`; last push 2026-08-31), `internal/api/proto.go` | Still no definition or implementation method. Added after 7.0.2: `Emit`, `GetConfigFileNames`, `GetSymbolsInScope`, `ParseCommandLine`, `ReadConfigFile`, `Transpile*`, `UpdateTemporarySnapshot` and others. Pull request 4893 "Move language service methods into dedicated namespace" was merged 2026-08-13; issue 4503 "Add APIs that set the compiler options programatically" is closed; `createProgram` (pull request 4914, 2026-08-19) was closed unmerged with the move back to `microsoft/TypeScript`. |
+| npm `typescript@7.1.1-rc` (published 2026-12-04, `gitHead` `75280642094620aaa7fa01077be1f456d0178655`), `dist/api/sync/api.d.ts` | **Options-based program: yes.** `API.createProgram(rootFiles, compilerOptions, createProgramOptions?)` (`api.d.ts:265-267`). `LanguageService` has `getImportAdderEdits`, `getImportEditsForSymbols`, `getReferencedSymbolsForNode`, `getSignatureUsage`, `getCompletionsAtPosition`, `formatNodeForInsertion`: **no definition, no implementation**. |
+| npm `typescript@7.2.0-dev.20261205.1` (`next`, `gitHead` `7141cc0b494f07bdb0171029644c51ac451e267f`) | The same: `createProgram` and `reconfigureProgram` present; no definition or implementation. |
+| npm dist-tags on 2026-12-05 | `latest` 7.0.2, `rc` 7.1.1-rc, `beta` 7.1.0-beta, `next` 7.2.0-dev.20261205.1. The Warden pin (7.0.2) has none of the three; the options-based program is in 7.1 once it is promoted. |
+| Issue searches in `microsoft/typescript-go` and `microsoft/TypeScript` (go to definition, implementation, language service API) | No issue or pull request asking for definition or implementation requests in the API was found; `microsoft/TypeScript#63800` (API usage patterns for editor extensions, closed) discusses what the API exposes. An absent issue is not a statement of plans: **unknown** whether definition or implementation is planned. |
+
+Consequence: on 7.1 the synthesized-tsconfig-through-callbacks workaround (Gap 1) could be replaced by `createProgram`; definitions and implementations still need `ts7.ts`.
 
 ## Dependencies
 
@@ -152,14 +243,16 @@ Every item that the 4 differing packs lose is a `definition` item. Every lost ci
 # baseline: a checkout of main with `npm ci` in packages/warden (typescript 6.0.3); this branch with `npm ci` (7.0.2)
 node proof/ts7-lookup/compare.ts --old <main>/packages/warden/src/lookup/service.ts --dir <repo dir> --out report.json \
   [--files a.cjs,b.ts] [--resolution bundler|node16|nodenext]
+node proof/ts7-lookup/implementations.ts --old <pre-migration main>/packages/warden --dir proof/ts7-lookup/fixtures/implementations --out impl.json
+node proof/ts7-lookup/memory.ts --dir packages/warden --out memory.json
+node proof/ts7-lookup/tsconfig-probe.mjs
 node proof/p7/lookup-check.ts --clone <gsd-core clone with the PR refs> --out p7.json   # run once per checkout, then compare
 cd proof/p0-runtime && npm run proof:lookup
 ```
 
 ## Not verified
 
-- `implementationsAt` beyond the interface and abstract member cases (see Gap 2).
-- `packages/warden` was compared on `src/lookup` and `src/review` (16 files), not on all 213 TypeScript files: the 6.x side queries every identifier and was slow on the whole package.
-- How `tsgo` treats tsconfig `plugins` (the override still sets `plugins: []`).
-- The memory of the `tsgo` child process, and review latency on repositories larger than gsd-core.
-- Whether upstream will add definition, implementation or options-based program requests; nothing in 7.0.2 says so.
+- Review latency on repositories larger than gsd-core.
+- Whether upstream will add definition or implementation requests to the API: not in 7.0.2, 7.1.1-rc or 7.2.0-dev.20261205.1 (below); no plan was found in the issue tracker.
+- The memory of the `tsgo` child on repositories larger than `packages/warden` (measured below on `packages/warden` only).
+- The review-pack outcome (defect region present, later-fix files cited) on TypeScript pull requests: it was measured on gsd-core (JavaScript) only. For `packages/warden` only the lookup answers were compared.

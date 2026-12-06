@@ -1,0 +1,1 @@
+{ "compilerOptions": { "target": "ES2023", "module": "NodeNext", "strict": true, "noEmit": true, "skipLibCheck": true, "types": [], "plugins": [{ "name": "nonexistent-plugin-xyz", "opt": 1 }] }, "include": ["src"] }
