@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InstanceStorage } from '../storage/instance.ts';
+import type { Ledger, ModelPause } from '../state/model.ts';
+import type { IntentCore } from '../writer/protocol.ts';
 import { iso } from '../util.ts';
 import { pilotGateOf } from '../metrics/pilot.ts';
 import type { StoredReport } from '../metrics/pilot.ts';
@@ -9,13 +11,21 @@ import { citationFindings } from '../implement/citations.ts';
 
 /** ADR 0018 (decided 2026-11-26, W-40): a breach pauses auto-merge for THAT model. Its other work continues, but its verdicts cannot make a pull request eligible for auto-merge until the pause is lifted. Only a maintainer lifts it,
  *  and only after the model passes its replay tests again; the live rate drifting back never lifts it. A model is identified by the exact model id that verdict provenance (`Provenance.model`) and the replay report (`model`) record.
- *  Wired (W-40): the citation trigger in `implement/slice.ts`, the writer's model on the pull request ledger (`writerModel`, recorded at `link-pr`), `pauseBlocks` in `evaluateMerge`, and `warden model-pause lift` (`commands/model-pause.ts`). Not built: the `family` grouping (the endpoint registry has no such field), the Retro flag, and scorecard triggers (W-41, W-42). */
-export interface ModelPause { model: string; trigger: string; reason: string; at: string; evidence: string[] }
+ *  Wired (W-40, #100): the citation trigger in `implement/slice.ts` (a `model-pause` intent), the pauses on the control issue's ledger read by every writer, the writer's model on the pull request ledger (`writerModel`, recorded at `link-pr`), `pauseBlocks` in `evaluateMerge`, and `warden model-pause list|lift|migrate` (`commands/model-pause.ts`). Not built: the `family` grouping (the endpoint registry has no such field), the Retro flag, and scorecard triggers (W-41, W-42). */
+export type { ModelPause };
 export interface PauseFile { v: 1; paused: Record<string, ModelPause> }
 export interface PauseKV { read(): PauseFile | null; write(f: PauseFile): void }
+/** #100: the ONE source of truth is the ledger of the instance control issue (`Ledger.modelPauses`), read by every writer. `pauseModel` and `liftPause` work on any `PauseKV`; inside the reducer the KV is this view of the ledger. */
+export const ledgerPauseKV = (l: Ledger): PauseKV => ({
+  read: () => ({ v: 1, paused: l.modelPauses ?? {} }),
+  write: (f) => { if (Object.keys(f.paused).length) l.modelPauses = f.paused; else delete l.modelPauses; },
+});
+/** The pauses a ledger carries (none when the ledger is absent), as a detached copy: a command can run `liftPause` against it to check a lift without changing anything. Real changes go through writer intents. */
+export const pausesOf = (l: Ledger | null | undefined): PauseKV => { let f: PauseFile = { v: 1, paused: structuredClone(l?.modelPauses ?? {}) }; return { read: () => f, write: (x) => { f = x; } }; };
+/** RETIRED as a source of truth (#100): the per-instance `model-pauses.json` only exists on a machine with instance storage, so a writer on an Actions runner never saw it. It is read now only to migrate its entries into the ledger (`warden model-pause migrate`) and to refuse merges while it still holds unmigrated pauses. */
 export const fileModelPauseKV = (st: InstanceStorage): PauseKV => ({ read: () => st.readJson<PauseFile>(st.path('model-pauses.json')), write: (f) => st.writeJson(st.path('model-pauses.json'), f) });
 
-const named = (m: string): boolean => !!m.trim() && m.trim().toLowerCase() !== 'unknown';
+export const named = (m: string): boolean => !!m.trim() && m.trim().toLowerCase() !== 'unknown';
 const load = (kv: PauseKV): PauseFile => { const f = kv.read(); return f && f.v === 1 && f.paused && typeof f.paused === 'object' ? f : { v: 1, paused: {} }; };
 
 /** Pause a model. Idempotent: a model already paused keeps its first record. A breach by a model that cannot be named pauses nothing (`unattributed`): the caller reports it. */
@@ -74,3 +84,18 @@ export function citationBreach(check: CitationCheck, ctx: { model: string; item:
   if (check.ok) return null;
   return { model: ctx.model, trigger: 'unresolved-citation', reason: citationFindings(check).join(' '), evidence: [`item ${ctx.item}`] };
 }
+
+/** The intent that records a pause on the control issue's ledger (`model-pause`). `at` keeps the original time when a legacy file entry is migrated (a lift needs a replay from after it). */
+export function pauseIntent(o: { repo: string; controlIssue: number; model: string; trigger: string; reason: string; evidence?: string[]; now: number; at?: string; actor?: string; source?: string }): IntentCore {
+  return { v: 1, kind: 'model-pause', repo: o.repo, item: o.controlIssue, itemKind: 'issue', origin: 'deterministic', actor: o.actor ?? 'warden-implement',
+    source: { kind: 'model-pause', id: o.source ?? `${o.model}:${o.trigger}:${o.evidence?.join(',') ?? ''}`, observedAt: iso(o.now) },
+    payload: { model: o.model, trigger: o.trigger, reason: o.reason, evidence: [...(o.evidence ?? [])], ...(o.at ? { at: o.at } : {}) } };
+}
+/** The intent that ends a pause (`model-pause-lift`). The writer re-checks that the actor is a configured maintainer and that the model is paused; the replay requirement is checked by `liftPause` in the command, which has the replay reports. */
+export function liftIntent(o: { repo: string; controlIssue: number; model: string; actor: string; replay: string; now: number }): IntentCore {
+  return { v: 1, kind: 'model-pause-lift', repo: o.repo, item: o.controlIssue, itemKind: 'issue', origin: 'deterministic', actor: o.actor,
+    source: { kind: 'model-pause-lift', id: `${o.model}:${o.replay}`, observedAt: iso(o.now) }, payload: { model: o.model, replay: o.replay } };
+}
+
+/** What the Implement slice calls on a breach: record the pause (through the writer, on the control ledger) and say what happened. `requested`: an intent was submitted; the pause is in force once a writer applies it. */
+export type PauseRequest = (b: { model: string; trigger: string; reason: string; evidence: string[]; now: number }) => Promise<{ kind: 'requested' | 'already-paused' | 'unattributed' }>;
