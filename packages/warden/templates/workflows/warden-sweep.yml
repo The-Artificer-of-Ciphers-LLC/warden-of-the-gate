@@ -20,11 +20,15 @@ jobs:
         with: { ref: '${{ github.event.repository.default_branch }}', persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: '26' }
-      # The reviewed release-candidate tarball is the pinned artifact here, so there is no lockfile to install from.
-      - run: npm install --no-audit --no-fund --ignore-scripts ./vendor/taoc-warden-0.1.0-p4.tgz # zizmor: ignore[adhoc-packages]
+      # Install and build Warden from this checkout of the default branch (the packages/warden directory): the lockfile pins every dependency,
+      # no lifecycle script runs, and nothing is fetched from a vendored tarball or from the pull request.
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+        working-directory: packages/warden
+      - run: npm run build
+        working-directory: packages/warden
       - run: |
-          npx warden run --task sweep --submit-auth actions-secret
-          npx warden run --task claim --submit-auth actions-secret
+          node packages/warden/dist/cli.js run --task sweep --submit-auth actions-secret
+          node packages/warden/dist/cli.js run --task claim --submit-auth actions-secret
         env:
           # Policy is read from this default-branch checkout's commit (PRD §3 trusted base), never from a pull request's head.
           WARDEN_TRUSTED_REF: refs/remotes/origin/${{ github.event.repository.default_branch }}
