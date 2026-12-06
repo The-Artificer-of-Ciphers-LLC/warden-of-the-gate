@@ -1,4 +1,5 @@
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
+import { attentionFor, groupByClass } from '../verify/attention.ts';
 import { cleanFrozen } from '../verify/frozen.ts';
 import { cleanProvenance, provenanceText } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
@@ -440,7 +441,7 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);
-  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead }] };
+  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead, record: { origin: v.origin, attention: groupByClass(attentionFor(pull.files, c.policy.orders.attention, c.policy.boundaries, { origin: v.origin, author: pull.author, maintainers: c.policy.maintainers }).after) } }] };
 }
 
 /** #100: record a per-model auto-merge pause on the control issue's ledger, so every writer reads it. Deterministic origin only; recording is idempotent (the first record is kept). The breaching model's family comes from the trusted config's profile for it, never from the intent: a model with a family pauses that family, one without pauses its exact id. Silent: the control issue gets no comment. */

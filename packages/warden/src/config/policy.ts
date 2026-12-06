@@ -97,6 +97,8 @@ export function validateEffective(w: WardenConfig, o: Orders | null, ceiling?: A
         if (p.tasks.includes('merge') && p.scope?.kinds?.some((k) => k === 'feature' || k === 'enhancement')) warn('orders.feature-merge', `program ${p.name} allows merge of features: scope/acceptance approval is still required separately`);
       }
     }
+    const classes = new Set<string>();
+    for (const a of o.attention ?? []) { if (classes.has(a.name)) err('orders.attention-duplicate', `duplicate attention class name ${a.name}`); classes.add(a.name); }
     // conflicts: an allow and a deny/approval program with identical task+scope kinds
     for (const a of o.programs.filter((x) => x.decision === 'allow'))
       for (const d of o.programs.filter((x) => x.decision !== 'allow'))
