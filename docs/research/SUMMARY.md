@@ -407,6 +407,10 @@ Read at source 2026-12-04 (HIGH for what they are; LOW for any benefit to Warden
 Researched 2026-12-04. Qwen4-35B-A3B on mlx-serve: template and effort levels, tool format, server-supported grammar json_schema (unused by Warden), sampling parity; no per-model profile exists in the repo. No inference was run for this note. [QWEN4-INTERACTION-PROFILE.md](QWEN4-INTERACTION-PROFILE.md); [ADR 0033](../adr/0033-per-model-interaction-profile.md) (Proposed).
 Researched 2026-12-05. Direct-API harness vs the OpenCode path for mlx-serve, LiteLLM and Foundry (Kubernetes/Compose portability): the evidence does not favour a rewrite for quality; real harness costs are observability, structured-output plumbing and loopback-only assumptions; a Linux sandbox is needed under every option. [RUST-DIRECT-API-HARNESS-COMPARISON.md](RUST-DIRECT-API-HARNESS-COMPARISON.md) (Proposed, comparison only).
 
+### Qwen4 baseline replay (WP-9 step 1, 2026-12-05)
+
+Measured 2026-12-05. Full 64-case replay on Qwen4-35B-A3B (OpenCode 2.4.1, default effort, prompt-only, lookup clone): blocking-finding agreement 28 of 79 (35.4%), triage agreement 17 of 32 (53.1%), 10 of 14 known defects found, 28 of 75 findings agreed, 64 of 64 accepted, wall time 16380 s; not qualified, one run on a previously seen set. Finish reasons and the applied effort were not recorded. [QWEN4-BASELINE-REPLAY-2026-12-05.md](QWEN4-BASELINE-REPLAY-2026-12-05.md)
+
 ### External check: AI software factories, claims versus evidence (research run, Nov 2026)
 
 Multi-source research on agent PR pipelines, AI review and "dark factories", with claims checked by three verifiers each, then compared with the PRD and source on 2026-11-24. Full analysis and proposed (not applied) changes: [FACTORY-CLAIMS-VS-EVIDENCE.md](FACTORY-CLAIMS-VS-EVIDENCE.md). Most evidence is 2026 preprints on one dataset; vendor throughput figures are self-reported and unnormalized.
