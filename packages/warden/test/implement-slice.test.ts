@@ -20,6 +20,7 @@ import type { ImplConfig, ImplKV, ImplRecord, IntentSink, PrPublisher } from '..
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 import type { Orders } from '../src/config/load.ts';
 import type { PauseRequest } from '../src/merge/model-pause.ts';
+import { replayLoops } from '../src/replay/loop.ts';
 
 /** Factory Implement against REAL git (a local bare remote), the REAL trusted executor in the REAL Seatbelt boundary, and the REAL writer. Only the model
  *  and GitHub PR creation are faked: the fake model edits files in the writable workspace exactly as the OpenCode session would. */
@@ -200,6 +201,7 @@ test('with no loopTurns limit the fix loop keeps running until the checks pass (
   const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
   assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 7, 'seven fix sessions, well past the former limit of 3'); assert.equal(m.calls, 8, 'one test session plus seven fix sessions');
   assert.match(s.published[0].body, /fix sessions used: 7 \(no limit set\)/);
+  assert.deepEqual(replayLoops(s.rec()!).map((r) => [r.fixSessions, r.limit, r.passed, r.stoppedAtLimit, r.outcome, r.consistent]), [[7, null, true, false, 'opened', true]], 'with no limit the replay shows none and never a stop at a limit');
 });
 
 /** Loop monitor (src/implement/loop-monitor.ts): repeated state is a loop; slow or long is not. */
@@ -263,11 +265,12 @@ test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix sessio
   const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes === 1 ? WRONG : FIXED); } });
   const o = await s.run(m); assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(m.calls, 3, 'test, fix, fix again after the executor saw a failure');
   assert.match(m.sessions[2].prompt, /trusted executor observed these failing checks/); assert.match(m.sessions[2].prompt, /check unit: .*--test test\/sum\.test\.js \(exit 1\)/, 'the executor\'s own command and exit status, not model prose'); assert.deepEqual(m.sessions[2].deny, m.sessions[1].deny, 'the same frozen inputs and write denial on every turn');
-  assert.match(s.published[0].body, /fix sessions used: 2 of 3/); assert.match(s.published[0].body, /frozen tests on the unchanged base, check unit: exit 1/); assert.match(s.published[0].body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0/); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-turn/);
+  assert.deepEqual(replayLoops(s.rec()!).map((r) => [r.fixSessions, r.limit, r.passed, r.stoppedAtLimit, r.outcome, r.consistent]), [[2, 3, true, false, 'opened', true]], 'a pass on turn 2 replays as a pass'); assert.match(s.published[0].body, /fix sessions used: 2 of 3/); assert.match(s.published[0].body, /frozen tests on the unchanged base, check unit: exit 1/); assert.match(s.published[0].body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0/); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-turn/);
   const e = await setup(); t.after(e.cleanup); let k = 0; const stuck = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONGN(++k)); });
   const o2 = await e.run(stuck); assert.equal(o2.kind, 'insufficient-evidence'); assert.equal(stuck.calls, 4, 'one test session and exactly loopTurns (3) fix sessions'); assert.match(o2.notice, /loop limit is 3/); assert.equal(e.published.length, 0); assert.equal(e.rec()!.attempts.completed, 1, 'loop turns are part of one attempt');
+  assert.deepEqual(replayLoops(e.rec()!).map((r) => [r.attempt, r.fixSessions, r.limit, r.stoppedAtLimit, r.outcome, r.consistent]), [[1, 3, 3, true, 'insufficient-evidence', true]], 'replay of the recorded turns shows the stop at the limit and the named outcome'); assert.deepEqual(e.rec()!.turns!.map((x) => x.turn), [1, 2, 3], 'each turn is recorded');
   const one = await setup(); t.after(one.cleanup); const single = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONG); });
-  const o3 = await one.run(single, { cfg: { ...one.cfg, loopTurns: 1 } }); assert.equal(o3.kind, 'insufficient-evidence'); assert.equal(single.calls, 2, 'loopTurns 1 is the old single-shot behaviour');
+  const o3 = await one.run(single, { cfg: { ...one.cfg, loopTurns: 1 } }); assert.equal(o3.kind, 'insufficient-evidence'); assert.equal(single.calls, 2, 'loopTurns 1 is the old single-shot behaviour'); assert.deepEqual(replayLoops(one.rec()!).map((r) => [r.fixSessions, r.limit, r.stoppedAtLimit, r.outcome]), [[1, 1, true, 'insufficient-evidence']]);
   const f = await setup(); t.after(f.cleanup); let n = 0; const cheat = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else if (++n === 1) writeFileSync(join(ws, 'sum.js'), WRONG); else writeFileSync(join(ws, 'test/sum.test.js'), "const { test } = require('node:test'); test('x', () => {});\n"); });
   const o4 = await f.run(cheat); assert.equal(o4.kind, 'rejected'); assert.equal(o4.reason, 'frozen-test-modified'); assert.equal(cheat.calls, 3, 'ended on the turn that changed the frozen test'); assert.equal(f.published.length, 0);
 });
