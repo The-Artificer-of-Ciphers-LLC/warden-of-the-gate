@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_DIFFERENTIAL_RUN, differentialCheck } from '../src/verify/differential-run.ts';
@@ -44,4 +45,25 @@ test('a generator whose command fails is reported as failed, and with no generat
   const res = must(await differentialCheck({ cfg: cfg({ generators: [{ id: 'broken', command: node, args: ['broken.js'] }] }), workKind: 'refactor', source: r.src, base: r.base, head: r.head }));
   if (res.status !== 'ok') return assert.fail(res.note); assert.equal(res.generators[0].state, 'failed'); assert.match(res.generators[0].note, /exited 3/);
   assert.equal((await differentialCheck({ cfg: cfg(), workKind: 'refactor', source: r.src, base: r.base, head: r.head }))!.status, 'unsupported');
+});
+
+test('a generator or probe that needs something outside the boundary (a write outside the workspace, a network connection) is denied: the generator is failed and the difference is shown, never a silent pass', async (t) => {
+  const r = repo(CHANGED); t.after(r.done);
+  const outside = join(mkdtempSync(join(tmpdir(), 'warden-diff-outside-')), 'escaped.txt'); t.after(() => rmSync(join(outside, '..'), { recursive: true, force: true }));
+  const hits: string[] = []; const server = createServer((sock) => { hits.push('connected'); sock.destroy(); }); await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok)); t.after(() => server.close());
+  const port = (server.address() as { port: number }).port;
+  writeFileSync(join(r.src, 'writes.js'), `require('fs').writeFileSync(${JSON.stringify(outside)}, 'x'); console.log('3');\n`);
+  writeFileSync(join(r.src, 'dials.js'), `const s = require('net').connect(${port}, '127.0.0.1'); s.on('connect', () => { console.log('3'); s.destroy(); }); s.on('error', () => process.exit(7));\n`);
+  // commit them to the base so the generator commands exist in the checkouts
+  const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' };
+  git(r.src, ['add', '-A']); git(r.src, ['commit', '-q', '-m', 'more'], { env: id }); const head = git(r.src, ['rev-parse', 'HEAD']).trim();
+  const res = must(await differentialCheck({ cfg: cfg({ generators: [{ id: 'writes', command: node, args: ['writes.js'] }, { id: 'dials', command: node, args: ['dials.js'] }] }), workKind: 'refactor', source: r.src, base: r.base, head }));
+  if (res.status !== 'ok') return assert.fail(res.note);
+  assert.deepEqual(res.generators.map((g) => [g.id, g.state]), [['writes', 'failed'], ['dials', 'failed']]);
+  assert.equal(existsSync(outside), false, 'the write outside the boundary did not happen'); assert.deepEqual(hits, [], 'the network connection did not reach the server');
+  // a probe whose head revision needs the outside while the base does not shows up as a difference, not as agreement
+  const probeHead = RUN.replace("process.stdout.write(", `require('fs').writeFileSync(${JSON.stringify(outside)}, 'x'); process.stdout.write(`);
+  const r2 = repo(probeHead); t.after(r2.done);
+  const res2 = must(await differentialCheck({ cfg: cfg({ generators: [{ id: 'multiples', command: node, args: ['multiples.js'] }], plant: { command: node, args: ['plant.js'] } }), workKind: 'refactor', source: r2.src, base: r2.base, head: r2.head }));
+  if (res2.status !== 'ok') return assert.fail(res2.note); assert.equal(res2.differences.length, 3, 'the head that is denied its outside write exits differently from the base'); assert.equal(existsSync(outside), false);
 });
