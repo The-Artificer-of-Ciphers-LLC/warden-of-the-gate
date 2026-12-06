@@ -92,6 +92,20 @@ export function fingerprint(f: Pick<Finding, 'id' | 'path' | 'line'>, files: rea
   return createHash('sha256').update([ruleOf(f.id), f.path, anchor].join('\n')).digest('hex').slice(0, 16);
 }
 
+/** Patch equivalence (W-21, the interdiff): a digest of WHAT a pull request changes, with every position stripped. Per file (by path, with its status and previous path) it covers the added and removed
+ *  lines in order, exactly, whitespace included; hunk headers and context lines are left out, so a rebase that only moves the change or alters its surroundings gives the same digest and any change to an
+ *  added or removed line gives another. Null when a file's patch is not available (GitHub omits it for very large or binary files): equivalence cannot then be shown, so the caller reviews. */
+export function patchId(files: readonly PullFile[]): string | null {
+  const h = createHash('sha256');
+  for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    if (f.patch === undefined) return null;
+    h.update(JSON.stringify([f.path, f.previousPath ?? null, f.status]) + '\n');
+    for (const raw of f.patch.split('\n')) if (raw.startsWith('+') || raw.startsWith('-') || raw.startsWith('\\')) h.update(raw + '\n');
+    h.update('\u0000');
+  }
+  return h.digest('hex').slice(0, 32);
+}
+
 /** True when GitHub could place a review comment at this path and line (the line is part of the diff). */
 export const isInlineable = (f: Pick<Finding, 'path' | 'line'>, files: readonly PullFile[]): boolean => diffLines(files.find((x) => x.path === f.path)?.patch).has(f.line);
 
