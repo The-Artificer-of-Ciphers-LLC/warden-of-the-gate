@@ -403,7 +403,9 @@ function reviewPost(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const gates = c.policy.merge?.gates; const sevs = fs.map((f) => String(f.severity));
   const gated = (s: string) => s === 'blocker' || (gates ? gates[s as 'major' | 'minor' | 'nit'] : true);   // same gates the merge decision uses
   const conclusion = !fs.length ? 'success' as const : sevs.some(gated) ? 'action_required' as const : 'neutral' as const;
-  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; return u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number' ? `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it. ` : ''; };
+  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; if (!(u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number')) return ''; const fp = typeof f.fingerprint === 'string' && /^[0-9a-f]{8,16}$/.test(f.fingerprint) ? f.fingerprint : null;
+    // The maintainer's go/no-go (W-23): acting on the finding is the go; `/warden dismiss` is the no-go the dismiss command already provides, so the comment names it.
+    return `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it${fp ? `; to decide no-go, comment \`/warden dismiss ${fp}\`` : ''}. `; };
   const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${unconfirmed(f)}${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
   const inline = fs.filter((f) => f.inline === true).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
   const rest = fs.filter((f) => f.inline !== true).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);

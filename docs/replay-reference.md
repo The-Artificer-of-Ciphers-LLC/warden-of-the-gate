@@ -76,6 +76,25 @@ qualified by `warden status`. The public-set builder preserves the complete
 current issue body, but does not reconstruct issue-time discussion or verify
 labels.
 
+### Unconfirmed findings (`review.uncertainFindings`)
+
+Replay applies the `review.uncertainFindings` and `review.minConfidence` settings
+from `warden.yml` to every accepted review, through the same function live
+posting uses, and records both in the report's `execution` block. A finding
+counts as affected only when the model reported a confidence below the minimum;
+a finding with no confidence, or one exactly at the minimum, is never affected.
+
+- `maintainer-decides`: every finding is scored; each affected one carries an
+  `uncertain` mark in its case's `items`, and the case's `uncertain.flagged`
+  counts them.
+- `drop-below-confidence`: affected findings are not scored (they would not be
+  posted), and the case's `uncertain.dropped` names each with its fingerprint
+  and confidence. The live ledger still keeps them.
+
+Replay does not ask the model for a confidence: the review prompt does not
+request one yet, so with a model that never reports one neither option changes
+a replayed finding.
+
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).
 

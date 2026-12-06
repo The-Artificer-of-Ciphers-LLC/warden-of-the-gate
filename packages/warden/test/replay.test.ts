@@ -288,3 +288,56 @@ test('triage orientation (ladder arm B) needs the required repository snapshot a
   await assert.rejects(runReplay(set(), { ...o(m), orientation: true }), /orientation needs required repository context/);
   assert.equal(m.calls, 0);
 });
+
+// W-23 (issue 84): each `review.uncertainFindings` option is replayed through the replay harness, which applies it exactly as live posting does.
+const uncertainCase = (): ReplaySet => {
+  const base = set(); const pr = base.cases[0]; if (pr.kind !== 'review') throw new Error('expected review fixture');
+  const other = { path: 'src/other.js', status: 'modified', patch: '@@ -1,3 +1,3 @@\n a\n-b\n+c\n d' };
+  return { ...base, cases: [{ ...pr, files: [...pr.files, other] }] };
+};
+const confident = new Model(() => ({ verdict: 'changes needed', findings: [
+  { id: 'real', severity: 'major', path: 'src/sum.js', line: 3, confidence: 0.9, rationale: 'off by one', correction: 'use <=' },
+  { id: 'unsure', severity: 'minor', path: 'src/other.js', line: 2, confidence: 0.2, rationale: 'maybe wrong', correction: 'check it' },
+  { id: 'edge', severity: 'minor', path: 'src/other.js', line: 3, confidence: 0.5, rationale: 'exactly at the minimum', correction: 'check it' },
+  { id: 'silent', severity: 'minor', path: 'src/other.js', line: 1, rationale: 'reports no confidence', correction: 'check it' },
+] }));
+
+test('W-23 replay, no option given: every finding is scored and none is marked', async () => {
+  const rep = await runReplay(uncertainCase(), o(confident));
+  const r = rep.results[0]; assert.equal(r.findings, 4); assert.equal(r.uncertain, undefined); assert.ok(r.items!.every((i) => i.uncertain === undefined));
+});
+
+test('W-23 replay, maintainer-decides: every finding is surfaced and only the one below the minimum is marked, with the option recorded on it', async () => {
+  const rep = await runReplay(uncertainCase(), { ...o(confident), uncertain: { option: 'maintainer-decides', minConfidence: 0.5 } });
+  const r = rep.results[0];
+  assert.equal(r.findings, 4, 'nothing is dropped'); assert.equal(r.hits, 1);
+  assert.deepEqual(r.items!.filter((i) => i.uncertain).map((i) => i.id), ['unsure'], 'a finding AT the minimum, and one with no confidence, are untouched');
+  assert.deepEqual(r.items!.find((i) => i.id === 'unsure')!.uncertain, { option: 'maintainer-decides', confidence: 0.2, minConfidence: 0.5 });
+  assert.deepEqual(r.uncertain, { option: 'maintainer-decides', minConfidence: 0.5, flagged: 1, dropped: [] });
+});
+
+test('W-23 replay, drop-below-confidence: the below-minimum finding is not surfaced or scored, and is named with the option that dropped it', async () => {
+  const rep = await runReplay(uncertainCase(), { ...o(confident), uncertain: { option: 'drop-below-confidence', minConfidence: 0.5 } });
+  const r = rep.results[0];
+  assert.equal(r.findings, 3); assert.deepEqual(r.items!.map((i) => i.id).sort(), ['edge', 'real', 'silent']); assert.ok(r.items!.every((i) => i.uncertain === undefined));
+  assert.equal(r.falsePositives, 2, 'the dropped finding no longer counts as a false positive');
+  assert.equal(r.uncertain!.option, 'drop-below-confidence'); assert.equal(r.uncertain!.flagged, 0);
+  assert.equal(r.uncertain!.dropped.length, 1); assert.equal(r.uncertain!.dropped[0].confidence, 0.2); assert.match(r.uncertain!.dropped[0].fingerprint, /^[0-9a-f]{16}$/);
+});
+
+test('W-23: warden.yml selects each option and the replay command records the option it used', async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { InstanceStorage } = await import('../src/storage/instance.ts');
+  const cwd = mkdtempSync(join(tmpdir(), 'warden-replay-uncertain-')); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, '.github'));
+  const home = join(cwd, 'state'); InstanceStorage.open(home, 'a/b', { create: true });
+  const file = join(cwd, 'set.json'); writeFileSync(file, JSON.stringify(set()));
+  for (const [review, want] of [['', { uncertainFindings: 'maintainer-decides', minConfidence: 0.5 }], ['review: { uncertainFindings: maintainer-decides, minConfidence: 0.3 }\n', { uncertainFindings: 'maintainer-decides', minConfidence: 0.3 }], ['review: { uncertainFindings: drop-below-confidence, minConfidence: 0.8 }\n', { uncertainFindings: 'drop-below-confidence', minConfidence: 0.8 }]] as const) {
+    writeFileSync(join(cwd, '.github/warden.yml'), `schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n${review}`);
+    const result = await replay({ cwd, env: { WARDEN_HOME: home }, now: Date.now, flags: { set: file } });
+    assert.equal(result.code, 0, result.text);
+    const report = JSON.parse(readFileSync(String(result.data.reportFile), 'utf8'));
+    assert.equal(report.execution.uncertainFindings, want.uncertainFindings); assert.equal(report.execution.minConfidence, want.minConfidence);
+  }
+});
