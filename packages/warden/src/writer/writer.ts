@@ -10,6 +10,7 @@ import type { Intent, Receipt } from './protocol.ts';
 import { newLedger } from '../state/model.ts';
 import type { Effect, Ledger, OpRec } from '../state/model.ts';
 import { reduce } from './reduce.ts';
+import type { PauseKV } from '../merge/model-pause.ts';
 import { linkedIssueResolution } from '../merge/gates.ts';
 import type { PolicySnapshot } from '../config/snapshot.ts';
 import { DEFAULT_MAX_OUTGOING_CHARS, OutgoingBlocked, checkOutgoingLabels, checkOutgoingText } from './outgoing.ts';
@@ -23,6 +24,7 @@ export interface WriterConfig {
   policy: PolicySnapshot; env: string; holder: string;
   leaseTtlMs: number; leaseWaitMs: number; fenceMarginMs: number; fenceCacheMs: number;
   maxIntentsPerRun: number; maxPasses: number; causalTimeoutMs: number; maxCreatesPerRun: number;
+  /** W-40: the per-model pause store the merge decision reads. Absent when this writer has none (a runner with no instance storage). */ pause?: PauseKV;
   ledgerKey?: string; assignable: (login: string) => boolean; holdMs?: number;
   /** Outgoing comments longer than this are blocked (PRD section 3 [R]); default is GitHub's own 65,536-character limit. */ maxOutgoingChars?: number;
 }
@@ -214,7 +216,7 @@ export class Writer {
         const claimant = intent.kind === 'claim' ? (intent.payload as { claimant?: { kind?: string; id?: string } }).claimant : undefined;
         const claimantOk = claimant?.kind === 'contributor' && claimant.id && this.store.canAssign ? await this.store.canAssign(claimant.id) : undefined;   // GitHub's own answer, read at decision time; a failed lookup retries, it never guesses
         const assignable = (login: string) => (claimantOk !== undefined && login === claimant!.id ? claimantOk : this.cfg.assignable(login));
-        dec = reduce(intent, l, { policy: pol, now: this.store.now(), sourceVerified, assignable, observed, item: iss, linkedPr, pull: pullObs, replaced });
+        dec = reduce(intent, l, { policy: pol, now: this.store.now(), sourceVerified, assignable, observed, item: iss, linkedPr, pull: pullObs, replaced, pause: this.cfg.pause });
       }
       const unsafe = this.planProblem(dec.plan);                           // checked BEFORE the plan is recorded: an unsafe text must not be stored in the ledger either
       if (unsafe) dec = { accept: false, reason: 'outgoing-blocked: ' + unsafe, plan: [] as Effect[] };

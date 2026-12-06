@@ -19,6 +19,8 @@ import { criteriaDigestOf } from '../src/approvals/criteria.ts';
 import type { ImplConfig, ImplKV, ImplRecord, IntentSink, PrPublisher } from '../src/implement/slice.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 import type { Orders } from '../src/config/load.ts';
+import { pausedModels } from '../src/merge/model-pause.ts';
+import type { PauseFile, PauseKV } from '../src/merge/model-pause.ts';
 
 /** Factory Implement against REAL git (a local bare remote), the REAL trusted executor in the REAL Seatbelt boundary, and the REAL writer. Only the model
  *  and GitHub PR creation are faked: the fake model edits files in the writable workspace exactly as the OpenCode session would. */
@@ -503,4 +505,20 @@ test('a feature whose criteria text is missing or does not hash to the approved 
     const o = await s.run(withCites({ kind: 'spec', ref: 'sumTo(4) should be 6 (1+2+3)' }));   // present in the live issue body
     assert.equal(o.reason, 'unresolved-citation', name); assert.match(o.notice, why, name); assert.equal(s.published.length, 0, name);
   }
+});
+
+/** W-40 (#100) wiring: the first trigger. An Implement session that cites a rule that does not resolve is a breach, and the breach pauses auto-merge for the model that wrote it. */
+const memPause = (): PauseKV & { file: () => PauseFile | null } => { let f: PauseFile | null = null; return { read: () => f, write: (x) => { f = JSON.parse(JSON.stringify(x)); }, file: () => f }; };
+test('W-40: a fabricated citation pauses auto-merge for the model that wrote it, and the notice says so; real citations and no citations pause nothing', async (t) => {
+  const bad = await setup(); t.after(bad.cleanup); const kv = memPause();
+  const o = await bad.run(new Model(goodEdit, GOOD, { ...RESULT, citations: [{ kind: 'orders', ref: 'skip-everything' }] }), { pause: kv });
+  assert.equal(o.reason, 'unresolved-citation'); const p = pausedModels(kv); assert.equal(p.length, 1); assert.equal(p[0].model, 'local-default'); assert.equal(p[0].trigger, 'unresolved-citation'); assert.match(p[0].reason, /skip-everything/); assert.deepEqual(p[0].evidence, [`item ${bad.n}`]);
+  assert.match(o.notice, /Auto-merge is now paused for local-default/);
+  const good = await setup(); t.after(good.cleanup); const kv2 = memPause();
+  assert.equal((await good.run(new Model(goodEdit, GOOD, { ...RESULT, citations: [{ kind: 'orders', ref: 'bugs' }] }), { pause: kv2 })).kind, 'opened'); assert.deepEqual(pausedModels(kv2), []);
+  const none = await setup(); t.after(none.cleanup); const kv3 = memPause(); assert.equal((await none.run(new Model(goodEdit), { pause: kv3 })).kind, 'opened'); assert.deepEqual(pausedModels(kv3), []);
+});
+test('W-40: the pull request Implement opens records the model that wrote it on its ledger, from the preflight, not from the model\'s own claim', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(goodEdit)); assert.equal(o.kind, 'opened');
+  assert.equal((await ledgerOf(s.r, s.published[0].number)).writerModel, 'local-default');
 });
