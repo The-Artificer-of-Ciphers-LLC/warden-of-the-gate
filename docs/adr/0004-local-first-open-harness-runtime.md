@@ -61,6 +61,8 @@ No live gateway request, model capability, backend location, billing policy or r
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 
+> Historical record. The proofs below ran against LM Studio, which Warden no longer uses (owner, 2026-11-28; see the amendment above). Where this record names LM Studio, `lms ps` or its loopback port, that describes the proof environment, not a current requirement of the runner. The current runtime is mlx-serve, and the runner's preflight is the one listed in [ADR 0006](0006-agentrunner-adapter-seam.md).
+
 Evidence: [`proof/p0-runtime`](../../proof/p0-runtime/README.md) — `results/runtime.json` (44/44 checks), `results/isolation.json` (28/28), commands in the README. These are spikes, not production modules. Host: Apple silicon, macOS 27.2.1, Node 26.13.0.
 
 **Chosen and pinned**
@@ -91,7 +93,7 @@ Evidence: [`proof/p0-runtime`](../../proof/p0-runtime/README.md) — `results/ru
 3. **Local failure hangs instead of erroring** (dead endpoint → no response). The adapter must probe the endpoint before launch and enforce a wall-clock interrupt.
 4. **Recovery uses a fresh session.** Re-prompting a crashed session also answers its dangling prompt (12.6 k characters of unbounded work observed). Killing the harness aborts the in-flight LM Studio generation (~0.14 s), so the accepted request is lost, not completed: report it as "accepted, result discarded".
 5. **No per-process memory cap exists on macOS** (`ulimit -v` fails with EINVAL). Memory is bounded only by the model/context budget, the wall-clock kill and host monitoring. Reasoning tokens are not strictly bounded by `limit.output` (141 vs cap 48 observed); wall-clock is the hard bound.
-6. LM Studio can list models served by *other* devices (LM Link). `lms ps` device must be `Local` for a model to count as local.
+6. (Proof environment only.) LM Studio could list models served by *other* devices (LM Link), so the proof also required `lms ps` to show device `Local`. The runner never performed that check and LM Studio is no longer used; the runner decides by the resolved loopback endpoint alone.
 7. **Tool-call budget is the runner's job.** `steps` bounds model steps; one step can batch several tool calls (observed: 5 tools executed in 2 assistant messages in a verification run). The adapter must poll the message log and interrupt past its budget (E1c shows the mechanism works but is time-bounded, not exact: calls batched in one step may execute before the poll sees them).
 
 **Unverified / not claimed:** other macOS majors, Docker/Apple container backends, nested sandboxing (Swift macro plugins, tools that call `sandbox_init`), CPU/GPU contention while the factory and the maintainer share the Mac, statistical reliability of structured output beyond 5 runs of one model and schema, and OpenCode MCP/LSP/plugin surfaces (disabled or unused in the proof). If the boundary is unavailable the dependent work (any candidate-code execution) stays blocked; nothing is weakened.

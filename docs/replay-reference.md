@@ -58,6 +58,15 @@ Saved reports include:
   shows "not recorded".
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+- `implementTrial` (ADR 0014 trial, W-27): how often a session disputed a frozen test
+  (`test-dispute`), counted from the Implement and Rework records in the instance
+  (`implement/` and `rework/`) at the time the report is written. For Implement it gives
+  the attempts started, the attempts that froze tests, the attempts that ended in a
+  dispute and the disputes in all (an attempt can dispute twice: the first goes back to
+  the test session, the second to a maintainer); for Rework, the attempts and the
+  disputes. The replay set holds no Implement cases, so these counts come from recorded
+  runs, not from the replay itself; `warden metrics` shows the same line. No threshold
+  is applied: the owner judges the number.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and
   determinism checks as pass, fail or not applicable. `rejected` retains failed
   cases and reasons; rejected cases are not run or counted. A rejected critical
