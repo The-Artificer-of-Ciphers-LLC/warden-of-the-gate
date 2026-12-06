@@ -1,6 +1,6 @@
 # PLACEHOLDER for the launchd dispatch test (ADR 0026). It does no sweep work and holds no secret: it only logs that it was dispatched, which proves
 # a LaunchAgent that dispatches this workflow by name can start a sweep through workflow_dispatch. Replace it with
-# packages/warden/templates/workflows/warden-sweep.yml.example when the real sweep is installed.
+# packages/warden/templates/workflows/warden-sweep.yml when the real sweep is installed.
 name: warden-sweep
 on:
   workflow_dispatch:
