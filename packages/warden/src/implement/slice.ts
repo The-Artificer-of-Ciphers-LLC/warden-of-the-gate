@@ -41,8 +41,8 @@ import type { MutationCfg } from '../verify/mutation.ts';
 import { LoopMonitor, describeSignature, treeHash } from './loop-monitor.ts';
 import type { Decision, LoopSignature, ModelOffer } from './loop-monitor.ts';
 import { provenanceOf } from '../runner/provenance.ts';
-import { citationBreach, pauseModel } from '../merge/model-pause.ts';
-import type { PauseKV } from '../merge/model-pause.ts';
+import { citationBreach } from '../merge/model-pause.ts';
+import type { PauseRequest } from '../merge/model-pause.ts';
 
 /** P4 Implement (factory). One issue per invocation, one fresh serial session in a trusted checkout of the base, writable ONLY in that checkout, no shell
  *  for the model, no network. The executor (never the model) produces the evidence; weakened gates, authority-path edits and oversize diffs are refused whole.
@@ -57,7 +57,7 @@ export interface ImplKV { read(item: number): ImplRecord | null; write(item: num
 export interface ImplConfig { repository: string; source: string; baseSha: string; factoryLogins: string[]; factoryAuthor: { name: string; email: string }; model: string; harness: string; maxFactoryPrs: number; maxAttempts: number; maxLaunchRetries: number;
   budgets: Budgets; localModels: string[]; workRoot?: string; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check (default 3). */ loopTurns?: number }
 export interface ImplementOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig; runner: AgentRunner; kv: ImplKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number;
-  /** W-40 (ADR 0018): where the per-model pauses are kept. A breach (an unresolved citation) pauses auto-merge for the model that wrote the session. Absent: breaches are still refused, nothing is recorded. */ pause?: PauseKV }
+  /** W-40 (ADR 0018, #100): records a breach (an unresolved citation) as a pause of auto-merge for the model that wrote the session, on the control issue's ledger through the writer. Absent: breaches are still refused, nothing is recorded. */ pause?: PauseRequest }
 export type ImplKind = 'opened' | 'prepared' | 'blocked' | 'rejected' | 'insufficient-evidence' | 'interrupted' | 'owner-decision';
 export interface ImplOutcome { kind: ImplKind; notice: string; reason?: string; pr?: { number: number | null; url: string }; evidence?: { sufficient: boolean; reasons: string[] }; /** Loop monitor: the loops this run detected (signature, escalation or stop). */ loop?: { events: LoopEvent[] }; attempts: { completed: number; max: number; launchRetries: number } }
 
@@ -271,8 +271,8 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       rec.unresolvedCitations = cites.unresolved;
       // W-40: the first trigger. The breach pauses auto-merge for the model that wrote this session, named by the exact id the runner's preflight reported (never by the model itself).
       const breach = citationBreach(cites, { model: provenanceOf(pf as PreflightReport, c.harness).model, item: o.item });
-      const paused = breach && o.pause ? pauseModel(o.pause, { ...breach, now: now() }) : null;
-      const pauseNote = !o.pause ? '' : paused?.kind === 'paused' ? ` Auto-merge is now paused for ${breach!.model}: only a maintainer lifts it, after that model passes its replay tests again.` : paused?.kind === 'already-paused' ? ` Auto-merge is already paused for ${breach!.model}.` : ' The breach could not be attributed to a model, so no pause was recorded.';
+      const paused = breach && o.pause ? await o.pause({ ...breach, now: now() }) : null;
+      const pauseNote = !o.pause ? '' : paused?.kind === 'requested' ? ` Auto-merge is paused for ${breach!.model} once the writer records it on the control ledger; only a maintainer lifts it, after that model passes its replay tests again.` : paused?.kind === 'already-paused' ? ` Auto-merge is already paused for ${breach!.model}.` : ' The breach could not be attributed to a model, so no pause was recorded.';
       return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}${pauseNote}`, 'unresolved-citation');
     }
     rec.unresolvedCitations = undefined;

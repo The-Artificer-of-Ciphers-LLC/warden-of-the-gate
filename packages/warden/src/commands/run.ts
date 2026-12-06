@@ -34,7 +34,7 @@ import { checkoutInto } from '../lookup/checkout.ts';
 import { eligible, scanReviews } from '../scan/review-scan.ts';
 import { planTriage, runTriage } from '../triage/slice.ts';
 import { planImplement, runImplement } from '../implement/slice.ts';
-import { fileModelPauseKV } from '../merge/model-pause.ts';
+import { named, pauseIntent } from '../merge/model-pause.ts';
 import { runRework } from '../implement/rework.ts';
 import type { ReworkKV } from '../implement/rework.ts';
 import type { ImplKV, IntentSink } from '../implement/slice.ts';
@@ -158,7 +158,12 @@ export async function run(c: Ctx): Promise<Result> {
         budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns ?? Infinity, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
       if (c.flags['dry-run']) { const p = await planImplement({ store, item, policy: pol, cfg: implCfg, kv: ikv, stopped: () => ctl.stopped || local.stopped, intents }); return { code: p.eligible ? 0 : 4, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task implement (dry-run) #${item}: ${p.eligible ? `eligible (${p.kind}${p.resume ? ', resuming own claim' : ''})` : `blocked: ${p.notice}`}; no claim, no session, no repository mutation` }; }
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
-      const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, pause: fileModelPauseKV(st) });
+      const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, pause: async (b) => {
+        if (!named(b.model)) return { kind: 'unattributed' };
+        const lc = (await store.listComments(cfg.inbox.controlIssue)).find((x) => x.body.startsWith(LEDGER_MARK)); const cur = lc ? parseLedger(lc.body) : null;
+        if (cur?.modelPauses?.[b.model]) return { kind: 'already-paused' };
+        await intents.submit(pauseIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...b })); return { kind: 'requested' };
+      } });
       return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'owner-decision' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     if (task === 'rework') {

@@ -76,6 +76,9 @@ export type Effect =
   | { t: 'review'; commitId: string; body: string; comments: Array<{ path: string; line: number; body: string }> }
   | { t: 'check-run'; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string };
 
+/** A per-model auto-merge pause (ADR 0018, W-40). Kept on the instance control issue's ledger (`Ledger.modelPauses`), so every writer reads the same record. */
+export interface ModelPause { model: string; trigger: string; reason: string; at: string; evidence: string[] }
+
 export interface Ledger {
   v: 1; repository: string; item: number; kind: ItemKind; epoch: number; seq: number;
   state: WorkflowState; facets: Facets; owner: Owner | null; blocker?: Blocker;
@@ -90,6 +93,8 @@ export interface Ledger {
   review?: { head: string; base: string; verdict: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'>; /** parallel to `severities`: which finding each severity belongs to, so a dismissal can remove it */ fingerprints?: string[]; policyDigest?: string; /** tier, endpoint and exact model of the session that produced it (owner ruling 2026-11-27); absent on reviews recorded before it existed, never guessed */ provenance?: { tier: string; endpoint: string; model: string; harness: string }; acceptedAt: string };
   /** W-40: the exact model id of the session that wrote this factory PR, recorded from the runner's preflight when Implement links the PR (never from the model's own claim). Absent on a PR not written by the factory, and on any recorded before it existed. */
   writerModel?: string;
+  /** #100: the per-model auto-merge pauses in force, by exact model id. Only the ledger of the instance control issue carries it: a pause is an instance fact, not an item fact, and the ledger is the one record every writer (the Mac, an Actions runner) reads. */
+  modelPauses?: Record<string, ModelPause>;
   /** A maintainer asked for a full review of this PR (`/warden review`); cleared when a review accepted after that moment is recorded. */
   forceReview?: { by: string; at: string };
   /** Findings a maintainer dismissed (`/warden dismiss <fingerprint>`); a dismissed finding stays dismissed while its code is unchanged (the fingerprint includes the anchor text). */

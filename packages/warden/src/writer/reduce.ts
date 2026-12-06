@@ -14,10 +14,11 @@ import type { IssueState, PullInfo } from '../github/store.ts';
 import { bindingFor, evaluateMerge, readBranchRules } from '../merge/gates.ts';
 import type { BranchRules } from '../merge/gates.ts';
 import type { PauseFile, PauseKV } from '../merge/model-pause.ts';
+import { ledgerPauseKV, named, pauseModel } from '../merge/model-pause.ts';
 import { decideIntake } from '../tasks/intake.ts';
 import { clockItemFrom, isFresh, type SweepObs } from '../sweep/derive.ts';
 
-export interface ReduceCtx { policy: PolicySnapshot; now: number; sourceVerified: boolean; assignable: (login: string) => boolean; /** Writer-observed GitHub facts for sweep-action, read at decision time (never taken from the intent). */ observed?: SweepObs; /** Current GitHub item read by the writer at decision time (title/body/assignees/...): intake and claim re-check against it. */ item?: IssueState; /** For `submission`: the linked PR as GitHub shows it now. */ linkedPr?: IssueState; /** For `merge-request`: the pull request as GitHub shows it now. */ pull?: PullInfo; /** For `carry-accounting`: the replaced PR's ledger, read by the writer (never taken from the intent). */ replaced?: Ledger; /** For `merge-request`: where the per-model pauses are kept (W-40). Absent when this writer has no pause store. */ pause?: PauseKV }
+export interface ReduceCtx { policy: PolicySnapshot; now: number; sourceVerified: boolean; assignable: (login: string) => boolean; /** Writer-observed GitHub facts for sweep-action, read at decision time (never taken from the intent). */ observed?: SweepObs; /** Current GitHub item read by the writer at decision time (title/body/assignees/...): intake and claim re-check against it. */ item?: IssueState; /** For `submission`: the linked PR as GitHub shows it now. */ linkedPr?: IssueState; /** For `merge-request`: the pull request as GitHub shows it now. */ pull?: PullInfo; /** For `carry-accounting`: the replaced PR's ledger, read by the writer (never taken from the intent). */ replaced?: Ledger; /** For `merge-request`: the per-model pauses, read by the writer from the control issue's ledger at decision time (#100). A read that throws stops the merge. */ pause?: PauseKV; /** The instance control issue: the only item whose ledger carries pauses (`model-pause`, `model-pause-lift`). */ controlIssue?: number }
 const note = (text: string): Effect => ({ t: 'comment', text });
 const rej = (reason: string, text: string): Decision => ({ accept: false, reason, plan: [note(text)] });
 
@@ -102,6 +103,8 @@ export function reduce(i: Intent, l: Ledger, c: ReduceCtx): Decision {
     case 'critical-escape': return criticalEscape(l, i, c);
     case 'resume-scope': return resumeScope(l, i, c);
     case 'link-pr': return linkPr(l, i, c);
+    case 'model-pause': return modelPauseRecord(l, i, c);
+    case 'model-pause-lift': return modelPauseLift(l, i, c);
   }
 }
 
@@ -436,6 +439,28 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);
   return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead }] };
+}
+
+/** #100: record a per-model auto-merge pause on the control issue's ledger, so every writer reads it. Deterministic origin only; recording is idempotent (the first record is kept). Silent: the control issue gets no comment. */
+function modelPauseRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
+  const silent = (reason: string): Decision => ({ accept: false, reason, plan: [] });
+  if (i.origin !== 'deterministic') return silent('model-pause-origin');
+  if (c.controlIssue === undefined || i.item !== c.controlIssue) return silent('model-pause-not-control-issue');
+  const pl = i.payload as { model?: unknown; trigger?: unknown; reason?: unknown; evidence?: unknown; at?: unknown };
+  const model = typeof pl.model === 'string' ? pl.model : ''; if (!named(model)) return silent('model-pause-unattributed');
+  if (typeof pl.trigger !== 'string' || typeof pl.reason !== 'string' || (pl.evidence !== undefined && !(Array.isArray(pl.evidence) && pl.evidence.every((e) => typeof e === 'string')))) return silent('model-pause-malformed');
+  const at = typeof pl.at === 'string' && Number.isFinite(Date.parse(pl.at)) ? Date.parse(pl.at) : c.now;
+  return { accept: true, plan: [], apply: (led) => { pauseModel(ledgerPauseKV(led), { model, trigger: pl.trigger as string, reason: pl.reason as string, evidence: pl.evidence as string[] | undefined, now: at }); } };
+}
+/** #100: end a pause. Only a configured maintainer, and only a model that is paused. The passing replay that must precede a lift is checked by `warden model-pause lift` (it has the replay reports); the actor is the submitter's claim, as for every deterministic intent. */
+function modelPauseLift(l: Ledger, i: Intent, c: ReduceCtx): Decision {
+  const silent = (reason: string): Decision => ({ accept: false, reason, plan: [] });
+  if (i.origin !== 'deterministic') return silent('model-pause-origin');
+  if (c.controlIssue === undefined || i.item !== c.controlIssue) return silent('model-pause-not-control-issue');
+  if (!i.actor.trim() || !c.policy.maintainers.some((m) => m.toLowerCase() === i.actor.toLowerCase())) return silent('model-pause-lift-not-maintainer');
+  const model = String((i.payload as { model?: unknown }).model ?? '');
+  if (!l.modelPauses?.[model]) return silent('model-pause-lift-not-paused');
+  return { accept: true, plan: [], apply: (led) => { const p = led.modelPauses; if (p) { delete p[model]; if (!Object.keys(p).length) delete led.modelPauses; } } };
 }
 
 /** Persistent rework accounting (three cycles, configurable). A COMPLETED attempt consumes a cycle even with no progress; a failed LAUNCH consumes the
