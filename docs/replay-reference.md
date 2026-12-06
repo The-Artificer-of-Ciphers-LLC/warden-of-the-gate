@@ -58,6 +58,15 @@ Saved reports include:
   shows "not recorded".
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+- `implementTrial` (ADR 0014 trial, W-27): how often a session disputed a frozen test
+  (`test-dispute`), counted from the Implement and Rework records in the instance
+  (`implement/` and `rework/`) at the time the report is written. For Implement it gives
+  the attempts started, the attempts that froze tests, the attempts that ended in a
+  dispute and the disputes in all (an attempt can dispute twice: the first goes back to
+  the test session, the second to a maintainer); for Rework, the attempts and the
+  disputes. The replay set holds no Implement cases, so these counts come from recorded
+  runs, not from the replay itself; `warden metrics` shows the same line. No threshold
+  is applied: the owner judges the number.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and
   determinism checks as pass, fail or not applicable. `rejected` retains failed
   cases and reasons; rejected cases are not run or counted. A rejected critical
@@ -70,6 +79,21 @@ In the manifest, a null output or prompt limit means no finite client limit;
 null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
+
+### Mutation cases (W-32, ADR 0016)
+
+A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the
+mutation-testing-elements JSON that Stryker writes, and must then set `expect.mutation` to
+`fails` or `passes`. Warden judges the report with the same function the live check uses
+(`evaluateReport` in `src/verify/mutation.ts`) on the case's changed lines, with no model and no tool
+run. `fails` means a mutant survives on a changed line: a `Survived` or `NoCoverage` mutant, or an
+`Ignored` one (an inline `// Stryker disable` comment counts as weakening). `cleared` lists the mutant
+ids a maintainer cleared; an id includes the text of the mutated line, so a clearance for an
+older line does not apply once that line changes. A case whose judged result differs from its
+expectation is rejected by validation before any run; results carry `mutation` with the survivors
+and `metrics.mutationAgreement`. [`fixtures/replay/mutation.json`](../packages/warden/fixtures/replay/mutation.json)
+holds five synthetic cases whose reports are real Stryker 10.1.1 output
+([proof](../proof/mutation-stryker/README.md)).
 
 A curator may add `alsoAt` ranges to a known review defect for alternative
 citations of that **same** verified defect. These ranges do not add another
@@ -85,6 +109,25 @@ qualify. Older reports without case-validation evidence are not treated as
 qualified by `warden status`. The public-set builder preserves the complete
 current issue body, but does not reconstruct issue-time discussion or verify
 labels.
+
+### Unconfirmed findings (`review.uncertainFindings`)
+
+Replay applies the `review.uncertainFindings` and `review.minConfidence` settings
+from `warden.yml` to every accepted review, through the same function live
+posting uses, and records both in the report's `execution` block. A finding
+counts as affected only when the model reported a confidence below the minimum;
+a finding with no confidence, or one exactly at the minimum, is never affected.
+
+- `maintainer-decides`: every finding is scored; each affected one carries an
+  `uncertain` mark in its case's `items`, and the case's `uncertain.flagged`
+  counts them.
+- `drop-below-confidence`: affected findings are not scored (they would not be
+  posted), and the case's `uncertain.dropped` names each with its fingerprint
+  and confidence. The live ledger still keeps them.
+
+Replay does not ask the model for a confidence: the review prompt does not
+request one yet, so with a model that never reports one neither option changes
+a replayed finding.
 
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).

@@ -133,7 +133,12 @@ export async function run(c: Ctx): Promise<Result> {
       const { gatherRetro } = await import('../retro/gather.ts'); const rs = await import('../retro/slice.ts');
       const wd = str(c.flags, 'window-days'); const days = wd === undefined ? undefined : Number(wd); if (days !== undefined && (!Number.isInteger(days) || days < 1)) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task retro: --window-days must be a positive integer (omit it to read the whole history)' };
       const packet = await gatherRetro(st, store, { now: c.now(), controlIssue: cfg.inbox.controlIssue, ...(days !== undefined ? { windowDays: days } : {}) });
-      if (c.flags['dry-run']) return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', packet: { decisions: packet.decisions.length, denials: packet.denials.length, escapes: packet.escapes.length, outcomes: packet.outcomes }, mutations: 0 }, text: `task retro (dry-run): ${packet.decisions.length} decision(s), ${packet.denials.length} denial(s), ${packet.escapes.length} escape(s) in the last ${days} day(s); no model call, nothing written` };
+      // W-59 (ADR 0020): the weekly digest of `read-after` changes goes out with Retro. It is built from ledger records, needs no model, and does not depend on the model run below: a refused or blocked Retro still sends it. Nothing waits on it.
+      const dg = await (await import('../retro/digest.ts')).runDigest(st, store, { repo: cfg.repository, now: c.now(), dryRun: Boolean(c.flags['dry-run']) });
+      let digestBranch: unknown = null;
+      if (dg.report && str(c.flags, 'source')) { const baseSha = str(c.flags, 'base-sha') ?? await store.getBranchHead(cfg.defaultBranch).catch(() => ''); if (baseSha) digestBranch = await rs.prepareRetroBranch({ source: String(str(c.flags, 'source')), baseSha, report: dg.report, now: c.now(), author: { name: 'warden', email: 'warden@users.noreply.invalid' }, publisher: new LocalOutboxPublisher(st.path('outbox.git')), workRoot: st.path('retro', 'work'), kind: 'digest' }); }
+      const digest = { entries: dg.entries, items: dg.items, file: dg.file ?? null, branch: digestBranch };
+      if (c.flags['dry-run']) return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', packet: { decisions: packet.decisions.length, denials: packet.denials.length, escapes: packet.escapes.length, outcomes: packet.outcomes }, digest, mutations: 0 }, text: `task retro (dry-run): ${packet.decisions.length} decision(s), ${packet.denials.length} denial(s), ${packet.escapes.length} escape(s) in the last ${days} day(s); ${dg.entries} read-after change(s) would go in the digest; no model call, nothing written` };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const r = await rs.runRetro({ packet, runner, budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, packetRoot: st.path('retro', 'packets'), stopped: () => ctl.stopped || local.stopped, signal: abort.signal, clock: c.now });
       let branch: unknown = null;
@@ -141,7 +146,7 @@ export async function run(c: Ctx): Promise<Result> {
         const baseSha = str(c.flags, 'base-sha') ?? await store.getBranchHead(cfg.defaultBranch).catch(() => ''); if (baseSha) branch = await rs.prepareRetroBranch({ source: String(str(c.flags, 'source')), baseSha, report: rs.renderRetroReport(packet, r, c.now()), now: c.now(), author: { name: 'warden', email: 'warden@users.noreply.invalid' }, publisher: new LocalOutboxPublisher(st.path('outbox.git')), workRoot: st.path('retro', 'work') });
       }
       if (r.kind === 'proposed' || r.kind === 'no-change') { mkdirSync(st.path('retro'), { recursive: true, mode: 0o700 }); st.writeJson(st.path('retro', `report-${new Date(c.now()).toISOString().slice(0, 10)}.json`), { packet, result: r }); }
-      return { code: r.kind === 'proposed' || r.kind === 'no-change' || r.kind === 'no-data' ? 0 : r.kind === 'rejected' ? 1 : 4, data: { task, outcome: r.kind, ...r, branch, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task retro: ${r.kind.toUpperCase()}: ${r.notice}` };
+      return { code: r.kind === 'proposed' || r.kind === 'no-change' || r.kind === 'no-data' ? 0 : r.kind === 'rejected' ? 1 : 4, data: { task, outcome: r.kind, ...r, branch, digest, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task retro: ${r.kind.toUpperCase()}: ${r.notice}${dg.entries ? ` Digest: ${dg.entries} read-after change(s) listed${dg.file ? ` in ${dg.file}` : ''}.` : ''}` };
     }
     if (task === 'implement') {
       // P4 Implement (factory): ONE issue, a trusted checkout of the default-branch tip, a writable-only-there session with no shell, trusted-executor evidence.
@@ -251,7 +256,7 @@ export async function run(c: Ctx): Promise<Result> {
         const cm = (await store.listComments(item).catch(() => [])).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null; const rec0 = kv.read(item);
         if (rec0 && mustReviewAgain(led, rec0.marker)) kv.write(item, { ...rec0, marker: null });
       }
-      // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only LM Studio model. Default stays the honest not-ready refusal.
+      // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only model server. Default stays the honest not-ready refusal.
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runReview({ store, item, runner, kv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest, ...headRepo,
         cfg: { maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], familyOf: familyFromConfig(cfg), packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), ...lookupCfg } });

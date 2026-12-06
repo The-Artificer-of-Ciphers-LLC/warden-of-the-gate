@@ -24,8 +24,8 @@ export function changedLines(changes: readonly Change[], testGlobs?: readonly st
   for (const c of changes) { if (c.status === 'D' || isTestPath(c.path, testGlobs)) continue; const lines = [...parsePatch(c.patch).added.keys()].sort((a, b) => a - b); if (lines.length) out.set(c.path, lines); }
   return out;
 }
-const rangesOf = (lines: number[]): string[] => { const r: string[] = []; let a = lines[0]; let b = a; for (const n of lines.slice(1)) { if (n === b + 1) b = n; else { r.push(a === b ? `${a}` : `${a}-${b}`); a = b = n; } } r.push(a === b ? `${a}` : `${a}-${b}`); return r; };
-/** `{mutate}` in the configured args becomes the comma-separated `file:start-end` list Stryker's `--mutate` accepts. */
+const rangesOf = (lines: number[]): string[] => { const r: string[] = []; let a = lines[0]; let b = a; for (const n of lines.slice(1)) { if (n === b + 1) b = n; else { r.push(`${a}-${b}`); a = b = n; } } r.push(`${a}-${b}`); return r; };
+/** `{mutate}` in the configured args becomes the comma-separated `file:start-end` list Stryker's `--mutate` accepts. A single line is written `N-N`: verified against Stryker 10.1.1, a bare `file:N` is read as a glob, matches no file and mutates nothing (a silent pass). */
 export const mutateArg = (lines: Map<string, number[]>): string => [...lines].flatMap(([p, ls]) => rangesOf(ls).map((r) => `${p}:${r}`)).join(',');
 export const mutantId = (path: string, mutator: string, replacement: string, anchorLine: string): string => sha256([path, mutator, replacement, anchorLine.trim()].join('\0')).slice(0, 12);
 
@@ -55,7 +55,7 @@ export async function runMutation(o: { workspace: string; changes: readonly Chan
   if (!o.cfg.command) return { status: 'unsupported', note: 'no mutation tool is configured for this repository (verification.mutation): unsupported, and unsupported is not a pass' };
   const changed = changedLines(o.changes, o.testGlobs); if (!changed.size) return { status: 'ok', total: 0, killed: 0, invalid: 0, score: null, survivors: [], cleared: [], note: 'no changed non-test lines to mutate' };
   const args = o.cfg.args.map((a) => a.replace('{mutate}', mutateArg(changed)));
-  const [res] = await runChecks({ workspace: o.workspace, revision: 'candidate', checks: [{ id: 'mutation', kind: 'test', command: o.cfg.command, args, timeoutMs: o.cfg.timeoutMs }], readonlyPaths: o.readonlyPaths, now: o.now });
+  const [res] = await runChecks({ workspace: o.workspace, revision: 'candidate', checks: [{ id: 'mutation', kind: 'test', command: o.cfg.command, args, timeoutMs: o.cfg.timeoutMs }], readonlyPaths: o.readonlyPaths, now: o.now, loopbackServices: true });
   const file = join(o.workspace, o.cfg.reportPath);
   if (res.timedOut || !existsSync(file)) return { status: 'failed-to-run', note: `the mutation tool ${res.timedOut ? 'timed out' : `wrote no report at ${o.cfg.reportPath}`} (exit ${res.code}): ${res.outputTail.trim().split('\n').join(' | ')}` };
   let report: unknown; try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { return { status: 'failed-to-run', note: 'the mutation report is not valid JSON' }; }

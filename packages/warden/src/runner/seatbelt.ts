@@ -23,6 +23,10 @@ export interface ContainmentSpec {
   allowTcp?: Array<{ port: number }>;
   /** Loopback ports the contained process may listen on (e.g. a harness server). */
   listenPorts?: number[];
+  /** Opt-in for tools that run their own loopback worker pool (real Stryker): loopback bind, inbound and outbound on any port, the libinfo
+   *  name lookup that resolves `localhost`, and read of /etc/hosts. Loopback only; the profile stays deny-by-default for everything else.
+   *  Set only by the mutation check (owner decision, 2026-12-06); off for every other profile. */
+  loopbackServices?: boolean;
   /** Extra env passed through (explicit, e.g. PATH additions). Secrets must never be listed here. */
   env?: Record<string, string>;
 }
@@ -94,6 +98,15 @@ export function buildProfile(spec: ContainmentSpec): string {
     // Evaluated last so the deny wins over the workspace write allowance above.
     ...(spec.denyWrite ?? []).map((p) => `(deny file-write* (literal ${q(path.join(ws, p))}))`),
     ...(spec.listenPorts ?? []).flatMap((p) => [`(allow network-bind (local ip "localhost:${p}"))`, `(allow network-inbound (local ip "localhost:${p}"))`]),
+    ...(spec.loopbackServices
+      ? [
+          '(allow network-bind (local ip "localhost:*"))',
+          '(allow network-inbound (local ip "localhost:*"))',
+          '(allow network-outbound (remote ip "localhost:*"))',
+          '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
+          '(allow file-read* (literal "/private/etc/hosts") (literal "/etc/hosts"))',
+        ]
+      : []),
   ];
   return lines.filter(Boolean).join('\n') + '\n';
 }

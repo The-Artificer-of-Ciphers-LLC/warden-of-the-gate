@@ -16,6 +16,7 @@ import { runRework } from '../src/implement/rework.ts';
 import type { ReworkKV, ReworkRecord } from '../src/implement/rework.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
 import { criteriaDigestOf } from '../src/approvals/criteria.ts';
+import { disputeTrial } from '../src/implement/dispute-trial.ts';
 import type { ImplConfig, ImplKV, ImplRecord, IntentSink, PrPublisher } from '../src/implement/slice.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 import type { Orders } from '../src/config/load.ts';
@@ -29,7 +30,7 @@ const BUGGY = 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i <= n; i++) 
 const FIXED = 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i < n; i++) t += i; return t; };\n';
 const TEST = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(4) is 1+2+3', () => assert.strictEqual(sumTo(4), 6));\n";
 const RESULT = { summary: 'Fix off-by-one in sumTo', approach: 'Loop below n, with a test that failed before the fix', danger: { door: 'two-way', blastRadius: 'sumTo only', why: 'pure function, revertable' } };
-const done = (o: unknown = RESULT): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } });
+const done = (o: unknown = RESULT): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1, maxInputTokens: 123, maxOutputTokens: 45 } });
 
 /** ADR 0014: Implement runs a TEST session (tests only) and then a FIX session (frozen tests denied to it). Rework still runs one session ('other'). */
 type Phase = 'test' | 'fix' | 'holdout' | 'other';
@@ -79,7 +80,7 @@ test('a bug is fixed end to end: claim, trusted base checkout, model edits, exec
   assert.match(model.sessions[1].prompt, /check unit: .*--test test\/sum\.test\.js \(exit 1\)/);
   assert.match(model.sessions[1].prompt, /10 !== 6/, 'the observed expected/actual mismatch is handed to the fixer');
   const p = s.published[0]; assert.equal(p.branch, `warden/bug-${s.n}`); assert.equal(git(s.bare, ['rev-parse', `refs/heads/${p.branch}`]).trim(), p.sha, 'the branch really reached the remote');
-  assert.match(p.body, /Merge Danger:\*\* two-way door/); assert.match(p.body, /model local-default via opencode 2\.2\.7/); assert.match(p.body, /unit: base fail, candidate pass \(fixed\)/); assert.match(p.body, /nothing here claims a review or a merge/); assert.match(p.body, /Frozen acceptance tests\*\* \(written in a separate session[^\n]*\n- test\/sum\.test\.js/); assert.doesNotMatch(p.body, /Tests added by the fix session/);
+  assert.match(p.body, /Merge Danger:\*\* two-way door/); assert.match(p.body, /model local-default via opencode 2\.2\.7/); assert.match(p.body, /unit: base fail, candidate pass \(fixed\)/); assert.match(p.body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0 at candidate, output sha256 [0-9a-f]{12}/, 'ADR 0016: the proof lines are the executor record (command, exit, revision, output digest)'); assert.ok(!p.body.includes(RESULT.summary + ' passes'), 'no model claim is offered as proof'); assert.match(p.body, /nothing here claims a review or a merge/); assert.match(p.body, /Frozen acceptance tests\*\* \(written in a separate session[^\n]*\n- test\/sum\.test\.js/); assert.doesNotMatch(p.body, /Tests added by the fix session/);
   assert.deepEqual(s.rec()!.frozen!.files.map((f) => f.path), ['test/sum.test.js']); assert.equal(s.rec()!.frozen!.baseCommit, s.cfg.baseSha);
   const issue = await ledgerOf(s.r, s.n); assert.equal(issue.owner?.kind, 'factory'); assert.equal(issue.state, 'in-review'); assert.deepEqual(issue.linked, [p.number]);
   const prl = await ledgerOf(s.r, p.number); assert.equal(prl.state, 'needs-review'); assert.deepEqual(prl.linked, [s.n]); assert.equal(prl.review, undefined, 'Implement never advances or records a review');
@@ -310,13 +311,14 @@ test('ADR 0016 hidden checks pilot: a feature gets a holdout session that never 
   const hs = m.sessions.find((x) => x.phase === 'holdout')!; assert.ok(hs, 'a holdout session ran'); assert.doesNotMatch(hs.prompt, /FROZEN|test\/sum\.test\.js|exports\.sumTo/, 'it never sees the coding session or the frozen tests'); assert.match(hs.prompt, /sumTo\(4\) should be 6|sumTo includes n/, 'it reads the issue');
   const body = s1.published[0].body; assert.match(body, /hidden acceptance checks \(pilot, not a gate\): 1 run, 1 passed/); assert.doesNotMatch(body, /HIDDEN-SECRET|sumTo\(3\)|holdout_a/, 'no check content or name reaches the PR');
   assert.equal(statSync(dir).mode & 0o777, 0o700); const f = readdirSync(join(dir, String(s1.n))); assert.equal(f.length, 1); assert.equal(statSync(join(dir, String(s1.n), f[0])).mode & 0o777, 0o600);
-  const led = await ledgerOf(s1.r, s1.published[0].number); assert.deepEqual(led.holdout?.results, [{ id: f[0].replace('.json', ''), pass: true }]); assert.equal(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs.length, 1); assert.equal(typeof JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].ms, 'number', 'W-33: the executor run time of each pilot run is recorded');
+  const led = await ledgerOf(s1.r, s1.published[0].number); assert.deepEqual(led.holdout?.results, [{ id: f[0].replace('.json', ''), pass: true }]); assert.equal(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs.length, 1); assert.equal(typeof JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].ms, 'number', 'W-33: the executor run time of each pilot run is recorded'); assert.deepEqual(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].author, { toolCalls: 0, modelTurns: 1, wallMs: 1, maxInputTokens: 123, maxOutputTokens: 45 }, 'W-33: the checks-writing session usage, as the runner reported it, is recorded');
   const s2 = await setup(FEATURE); t.after(s2.cleanup); const dir2 = join(s2.root, 'holdouts'); const c2 = { ...s2.cfg, holdoutDir: dir2, holdouts: hcfg.holdouts };
   const o2 = await s2.run(holdModel(HOLD_FAIL), { cfg: c2 }); assert.equal(o2.kind, 'opened', 'a failed hidden check gates nothing'); const id = readdirSync(join(dir2, String(s2.n)))[0].replace('.json', ''); assert.match(s2.published[0].body, new RegExp(`FAILED ${id}: the maintainer judges each as a real defect or a wrong check`));
   const pr = s2.published[0].number; const say = async (as: string, kindWord: string, check = id) => { const cid = await s2.r.comment(as, pr, `/warden holdout ${check} ${kindWord} reason`); await s2.r.send({ kind: 'holdout-verdict', item: pr, itemKind: 'pr', origin: 'maintainer', actor: as, payload: { check, verdict: kindWord, reason: 'reason' }, source: { kind: 'gh-comment', id: String(cid), observedAt: new Date(s2.r.world.now()).toISOString() } }); await s2.r.writer({ assignable: () => true }).drain(); };
   await say('rando', 'defect'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts, undefined, 'a non-maintainer cannot judge');
   await say(OPERATOR, 'defect', 'aaaaaaaaaa'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts, undefined, 'an unknown check cannot be judged');
   await say(OPERATOR, 'defect'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts?.[id]?.verdict, 'defect'); await say(OPERATOR, 'wrong-check'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts?.[id]?.verdict, 'defect', 'judged once');
+  const reach = await setup(FEATURE); t.after(reach.cleanup); const mr = new Model(goodEdit); const orr = await reach.run(mr, { cfg: { ...reach.cfg, holdoutDir: join(reach.root, 'holdouts'), readonlyPaths: [reach.root], holdouts: hcfg.holdouts } }); assert.equal(orr.kind, 'opened'); assert.ok(!mr.sessions.some((x) => x.phase === 'holdout'), 'a granted path that reaches the store stops the pilot before any session'); assert.match(reach.published[0].body, /hidden acceptance checks \(pilot\): not run: a path granted to sessions .* reaches the operator store/);
   const bug = await setup(); t.after(bug.cleanup); const mb = new Model(goodEdit); assert.equal((await bug.run(mb, { cfg: { ...bug.cfg, holdoutDir: join(bug.root, 'holdouts'), holdouts: hcfg.holdouts } })).kind, 'opened'); assert.ok(!mb.sessions.some((x) => x.phase === 'holdout'), 'features only'); assert.doesNotMatch(bug.published[0].body, /hidden acceptance checks/);
   const off = await setup(FEATURE); t.after(off.cleanup); const mo = new Model(goodEdit); await off.run(mo); assert.ok(!mo.sessions.some((x) => x.phase === 'holdout'), 'off unless enabled'); assert.doesNotMatch(off.published[0].body, /hidden acceptance checks/);
 });
@@ -520,4 +522,20 @@ test('W-40: a fabricated citation requests a pause of auto-merge for the model t
 test('W-40: the pull request Implement opens records the model that wrote it on its ledger, from the preflight, not from the model\'s own claim', async (t) => {
   const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(goodEdit)); assert.equal(o.kind, 'opened');
   assert.equal((await ledgerOf(s.r, s.published[0].number)).writerModel, 'local-default');
+});
+
+test('W-27 trial: every dispute path leaves a test-dispute event in the Implement record (first, second, and after the checks failed), and the trial counts them against the attempts that froze tests', async (t) => {
+  const DISPUTE = { summary: 'disputing', testDispute: { path: 'test/sum.test.js', reason: 'the test expects 6 but the issue says 5' } };
+  const events = (rec: ImplRecord | null) => rec!.log.map((x) => x.event);
+  // Two disputes in one attempt: the first goes back to the test session, the second to a maintainer.
+  const a = await setup(); t.after(a.cleanup); const ma = new Model(goodEdit); ma.fixQueue = [DISPUTE, DISPUTE]; await a.run(ma);
+  assert.equal(events(a.rec()).filter((e) => e === 'test-dispute').length, 2, 'both disputes are on record');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!], rework: [] }).implement, { records: 1, attempts: 1, frozenAttempts: 1, disputedAttempts: 1, disputes: 2 });
+  // A dispute raised on a later fix turn, after the executor's checks failed.
+  const b = await setup(); t.after(b.cleanup); let fixes = 0; const mb = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), WRONGN(fixes)); } }); mb.fixQueue = [RESULT, DISPUTE];
+  const ob = await b.run(mb); assert.equal(ob.reason, 'test-dispute'); assert.match(ob.notice, /after the checks failed/);
+  assert.equal(events(b.rec()).filter((e) => e === 'test-dispute').length, 1); assert.match(b.rec()!.log.find((x) => x.event === 'test-dispute')!.detail!, /after the checks failed/);
+  // An attempt with no dispute is in the denominator and not in the numerator.
+  const c = await setup(); t.after(c.cleanup); assert.equal((await c.run(new Model(goodEdit))).kind, 'opened');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!, b.rec()!, c.rec()!], rework: [] }).implement, { records: 3, attempts: 3, frozenAttempts: 3, disputedAttempts: 2, disputes: 3 });
 });
