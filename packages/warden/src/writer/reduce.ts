@@ -434,7 +434,7 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   try { const r = readBranchRules(pull, who); if (r) rules = { ...r, requiredApprovals: Math.max(r.requiredApprovals, m.requiredApprovals) }; }
   catch (e) { return silent(`merge-branch-rules-unreadable:${(e as Error).message}`); }
   const input = { ledger: l, pull, review: l.review ? { head: l.review.head, policyDigest: l.review.policyDigest, severities: l.review.severities, model: l.review.provenance?.model } : null, pause, gates: m.gates, policy: c.policy,
-    rules, checks: pull.checks, behindBase: pull.behindBase, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
+    rules, checks: pull.checks, checksNote: pull.statusesError, behindBase: pull.behindBase, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);

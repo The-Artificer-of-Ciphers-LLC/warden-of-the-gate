@@ -1,0 +1,33 @@
+import { execFileSync } from 'node:child_process';
+import { HttpStore } from '../../packages/warden/src/github/http.ts';
+import { Writer, defaultWriterConfig } from '../../packages/warden/src/writer/writer.ts';
+import { buildPolicy } from '../../packages/warden/src/config/snapshot.ts';
+import { DEFAULT_WARDEN, deepMerge } from '../../packages/warden/src/config/defaults.ts';
+import { makeIntent, encodeLedger } from '../../packages/warden/src/writer/protocol.ts';
+import { newLedger } from '../../packages/warden/src/state/model.ts';
+import { submit } from '../../packages/warden/src/writer/journal.ts';
+import { ORDERS } from '../../packages/warden/test/helpers.ts';
+import { Faults } from '../../packages/warden/src/util.ts';
+const token = execFileSync('gh', ['auth', 'token'], { encoding: 'utf8' }).trim();
+const REPO = 'The-Artificer-of-Ciphers-LLC/warden-p0-sandbox'; const ME = 'trek-e';
+const [issue, inbox, control, pr1, pr2] = [233, 234, 235, 236, 237];
+const store = new HttpStore(REPO, { token: async () => token } as any, { operation: 'write', repository: REPO, permissions: {} } as any, ME);
+const cfg: any = deepMerge({ ...DEFAULT_WARDEN, repository: REPO, maintainers: [ME], mode: 'live' } as any, { mode: 'live' });
+const policy = buildPolicy(cfg, { schemaVersion: 1, programs: [{ name: 'live107', tasks: ['merge', 'review'], decision: 'allow', scope: { kinds: ['documentation'], paths: ['live107-*.txt'] } }] } as any);
+const step = process.argv[2];
+const ledger = (item: number, kind: 'pr' | 'issue', linked: number[], merge: boolean) => { const l = newLedger(REPO, item, kind); l.linked = linked; if (merge) { l.state = 'merge-ready'; l.facets = { risk: 'low', workKind: 'documentation' }; } return l; };
+const put = async (item: number, l: any) => { const ex = (await store.listComments(item)).find((c) => c.body.startsWith('<!-- warden-ledger:v1 -->')); if (ex) await store.updateComment(ex.id, encodeLedger(l)); else await store.createComment(item, encodeLedger(l)); };
+const intent = (c: any) => makeIntent({ v: 1, repo: REPO, itemKind: 'issue', origin: 'deterministic', source: { kind: 'test', id: String(Math.random()), observedAt: new Date().toISOString() }, actor: ME, payload: {}, ...c });
+const mk = () => new Writer(store, defaultWriterConfig({ repository: REPO, inboxIssue: inbox, controlIssue: control, policy, submitters: [ME], writerIdentities: [ME], leaseTtlMs: 60000 }), new Faults());
+const merge = async (pr: number) => {
+  const p = await store.getPull(pr);
+  console.log(`PR ${pr}: ci=${p.ci} checks=${JSON.stringify(p.checks)} behind=${p.behindBase} rules=${JSON.stringify(p.branchRules)} protection=${JSON.stringify(p.branchProtection)}`);
+  await submit(store, inbox, intent({ kind: 'review-record', item: pr, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: p.head, base: p.base, verdict: 'no findings', severities: [], policyDigest: policy.digest } }), null);
+  const rep1 = await mk().drain(); console.log('review-record', JSON.stringify(rep1.processed.map((x: any) => x.result + ':' + (x.reason ?? ''))));
+  await submit(store, inbox, intent({ kind: 'merge-request', item: pr, itemKind: 'pr', actor: 'warden-actions', payload: { expectedHead: p.head }, source: { kind: 'event', id: 'm' + pr, observedAt: new Date().toISOString() } }), null);
+  const rep = await mk().drain(); console.log('merge-request', JSON.stringify(rep.processed.map((x: any) => x.result + ':' + (x.reason ?? ''))));
+  console.log(`after: PR ${pr} merged=${(await store.getPull(pr)).merged}; issue ${issue} state=${(await store.getIssue(issue)).state}`);
+};
+if (step === 'setup') { await put(issue, ledger(issue, 'issue', [pr1, pr2], false)); await put(pr1, ledger(pr1, 'pr', [issue], true)); await put(pr2, ledger(pr2, 'pr', [issue], true)); console.log('ledgers written'); }
+else if (step === 'm1') await merge(pr1);
+else if (step === 'm2') await merge(pr2);

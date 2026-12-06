@@ -197,3 +197,26 @@ test('#107: ruleset and classic protection together take the stricter reading; a
   const e = await tryMerge((p) => { p!.branchRules = RULES; p!.branchProtection = { error: 'GET protection -> 403' }; }); assert.equal(merged(e.r, e.n), false); assert.match(e.reasons, /merge-branch-rules-unreadable:GET protection -> 403/);
   const a = await tryMerge((p) => { p!.branchProtection = { protection: { required_pull_request_reviews: { required_approving_review_count: 2 } } }; }); assert.equal(merged(a.r, a.n), false); assert.match(a.reasons, /required GitHub approvals 2/);
 });
+
+// #107: the legacy commit-status reason, a review count GitHub did not give, and a change split across pull requests.
+test('#107: a required check no result exists for names why when the commit statuses could not be read', async () => {
+  const x = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = []; p!.behindBase = false; p!.statusesError = 'GET statuses -> 403: reading commit statuses needs the GitHub App permission Commit statuses: read'; });
+  assert.equal(merged(x.r, x.n), false); assert.match(x.reasons, /required check "build" has no result \(.*Commit statuses: read\)/);
+});
+test('#107: a protection or ruleset review requirement with no approval count stops the merge as unreadable', async () => {
+  const a = await tryMerge((p) => { p!.branchProtection = { protection: { required_pull_request_reviews: { required_approving_review_count: null } } }; }); assert.equal(merged(a.r, a.n), false); assert.match(a.reasons, /merge-branch-rules-unreadable:.*no review count/);
+  const b = await tryMerge((p) => { p!.branchRules = { rules: [{ type: 'pull_request', parameters: {} }] }; }); assert.equal(merged(b.r, b.n), false); assert.match(b.reasons, /merge-branch-rules-unreadable:.*no review count/);
+});
+const withSplit = async (sibling: 'open' | 'closed' | 'merged') => {
+  const { r, n, issue } = await withIssue(); const sib = r.world.addIssue({ isPr: true, title: 'second part' }); r.world.issues.get(sib)!.pull = { head: 'sib', base: 'y', ci: 'none', files: [] };
+  if (sibling !== 'open') { r.world.issues.get(sib)!.state = 'closed'; if (sibling === 'merged') r.world.issues.get(sib)!.pull!.merged = true; }
+  const il = newLedger(REPO, issue, 'issue'); il.linked = [n, sib];
+  await r.world.view(WRITER).createComment(issue, encodeLedger(il));
+  await record(r, n); await request(r, n); await r.writer().drain();
+  return { r, n, issue };
+};
+test('#107: a change split across pull requests: the issue stays open while the other pull request is open, and closes once it is merged or abandoned', async () => {
+  const open = await withSplit('open'); assert.equal(merged(open.r, open.n), true); assert.equal(open.r.world.issues.get(open.issue)!.state, 'open', 'partly merged: the other part is still open');
+  const done = await withSplit('merged'); assert.equal(done.r.world.issues.get(done.issue)!.state, 'closed');
+  const gone = await withSplit('closed'); assert.equal(gone.r.world.issues.get(gone.issue)!.state, 'closed', 'a replaced pull request closed unmerged is not a part still to come');
+});

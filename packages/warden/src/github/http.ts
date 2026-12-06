@@ -49,12 +49,36 @@ export class HttpStore implements Store {
     const baseRef = String(p.base.ref);
     let branchRules: PullInfo['branchRules']; try { branchRules = { rules: await this.paged(`/rules/branches/${encodeURIComponent(baseRef)}`) }; } catch (e) { branchRules = { error: String((e as Error).message ?? e) }; }
     // #107: classic branch protection, the other place a branch's requirements live. GitHub answers 404 "Branch not protected" when there is none; any other failure (including a different 404) is reported, never read as "not protected".
+    // Reading the protection settings needs the GitHub App permission Administration: read (the response carries `x-accepted-github-permissions: administration=read`; without it GitHub answers 403 "Resource not accessible by integration", checked live).
+    // A credential without it can still tell whether classic protection exists at all: `GET /branches/{b}` shows `protection.enabled` to any reader (checked live with an App token lacking Administration, and anonymously on three public repositories). No classic protection then reads as no requirement;
+    // classic protection that exists but cannot be read is an error that names the missing permission. It is never read as "not protected".
     let branchProtection: PullInfo['branchProtection'];
-    try { branchProtection = { protection: (await this.req('GET', `/branches/${encodeURIComponent(baseRef)}/protection`)).json }; }
-    catch (e) { const err = e as Error & { status?: number; json?: { message?: unknown } }; branchProtection = err.status === 404 && /not protected/i.test(String(err.json?.message ?? '')) ? { protection: null } : { error: String(err.message ?? e) }; }
-    const checks = runs.map((r: any): NonNullable<PullInfo['checks']>[number] => ({ name: String(r.name), state: r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'passing' : 'failing' }));
+    const protectionPath = `/branches/${encodeURIComponent(baseRef)}/protection`;
+    try { branchProtection = { protection: (await this.req('GET', protectionPath)).json }; }
+    catch (e) {
+      const err = e as Error & { status?: number; json?: { message?: unknown } };
+      if (err.status === 404 && /not protected/i.test(String(err.json?.message ?? ''))) branchProtection = { protection: null };
+      else if (err.status === 401 || err.status === 403) {
+        const need = `reading classic branch protection needs the GitHub App permission Administration: read (GitHub answered ${err.status}: ${String(err.json?.message ?? 'no message')})`;
+        try {
+          const summary = (await this.req('GET', `/branches/${encodeURIComponent(baseRef)}`)).json?.protection?.enabled;
+          branchProtection = summary === false ? { protection: null } : summary === true ? { error: `${String(err.message)}: classic protection is enabled on ${baseRef} and ${need}` } : { error: `${String(err.message)}: ${need}` };
+        } catch { branchProtection = { error: `${String(err.message)}: ${need}` }; }
+      } else branchProtection = { error: String(err.message ?? e) };
+    }
+    // Check results at the head: check runs, and the legacy commit statuses a required context can also be satisfied by (`GET /commits/{sha}/statuses`, newest first, needs Commit statuses: read). When a name has both, the stricter state counts.
+    const rank = { passing: 0, pending: 1, failing: 2 } as const;
+    const byName = new Map<string, NonNullable<PullInfo['checks']>[number]['state']>();
+    const note = (name: string, state: keyof typeof rank) => { const cur = byName.get(name); if (!cur || rank[state] > rank[cur]) byName.set(name, state); };
+    for (const r of runs) note(String(r.name), r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'passing' : 'failing');
+    let statusesError: string | undefined;
+    try {
+      const seenCtx = new Set<string>();
+      for (const st of await this.paged(`/commits/${p.head.sha}/statuses`)) { const ctx = String(st.context); if (seenCtx.has(ctx)) continue; seenCtx.add(ctx); note(ctx, st.state === 'success' ? 'passing' : st.state === 'pending' ? 'pending' : 'failing'); }
+    } catch (e) { const x = e as Error & { status?: number }; statusesError = `${String(x.message)}: reading commit statuses needs the GitHub App permission Commit statuses: read; a required check that only a commit status satisfies shows no result`; }
+    const checks = [...byName].map(([name, state]): NonNullable<PullInfo['checks']>[number] => ({ name, state }));
     let behindBase: boolean | undefined; try { const cmp = (await this.req('GET', `/compare/${encodeURIComponent(baseRef)}...${p.head.sha}`)).json; if (typeof cmp?.behind_by === 'number') behindBase = cmp.behind_by > 0; } catch { /* unknown stays unknown */ }
-    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files, branchRules, branchProtection, checks, ...(behindBase === undefined ? {} : { behindBase }) };
+    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files, branchRules, branchProtection, checks, ...(statusesError ? { statusesError } : {}), ...(behindBase === undefined ? {} : { behindBase }) };
   }
   async getIssue(n: number) { return this.is((await this.req('GET', `/issues/${n}`)).json); }
   async listIssues(o: { state?: 'open' | 'closed' | 'all' } = {}) { return (await this.paged('/issues', `state=${o.state ?? 'open'}`)).map(this.is); }

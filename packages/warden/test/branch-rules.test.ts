@@ -87,3 +87,23 @@ test('readBranchRules: classic-only, ruleset-only and both; an error on either s
   assert.throws(() => readBranchRules({ branchProtection: { error: 'boom' } }, who), /boom/);
   assert.equal(readBranchRules({}, who), undefined);
 });
+
+// #107: GitHub always returns required_approving_review_count in a review requirement (live: 1 on a classic-protected sandbox branch, 2 on a sandbox ruleset). A review object without a usable count is not a response Warden understands, so the decision is to fail closed: it throws, and the merge is rejected as unreadable. It never reads as zero approvals.
+test('#107: a review requirement with no usable approval count is unreadable (fail closed), in classic protection and in a ruleset', () => {
+  const who = { approvals: [] };
+  for (const reviews of [{}, { required_approving_review_count: null }, { required_approving_review_count: '1' }, { required_approving_review_count: -1 }, { required_approving_review_count: 1.5 }, { require_code_owner_reviews: false }]) {
+    assert.throws(() => branchRulesFromProtection({ required_pull_request_reviews: reviews }, who), /no review count \(GitHub always returns one\)/, JSON.stringify(reviews));
+    assert.throws(() => branchRulesFromRulesets([{ type: 'pull_request', parameters: reviews }], who), /no review count \(GitHub always returns one\)/, JSON.stringify(reviews));
+  }
+  assert.throws(() => branchRulesFromRulesets([{ type: 'pull_request' }], who), /no review count/);
+  assert.equal(branchRulesFromProtection({ required_pull_request_reviews: { required_approving_review_count: 0 } }, who).requiredApprovals, 0);
+  assert.equal(branchRulesFromProtection({ required_pull_request_reviews: null }, who).requiredApprovals, 0, 'no review requirement at all (the object itself is null) is no approval requirement');
+});
+
+test('#107: a PR is partly merged, and its issue stays open, while another pull request linked to that issue is still open', () => {
+  const pull = { merged: true, head: 'a'.repeat(40) }; const b = { expectedHead: 'a'.repeat(40) };
+  const r = linkedIssueResolution([5, 6], pull, b, new Map([[5, [9]]]));
+  assert.deepEqual(r.resolve, [6]); assert.equal(r.keepOpen.length, 1); assert.equal(r.keepOpen[0].issue, 5); assert.match(r.keepOpen[0].reason, /partly merged.*#9.*still open/);
+  assert.deepEqual(linkedIssueResolution([5], pull, b, new Map()).resolve, [5]);
+  assert.deepEqual(linkedIssueResolution([5], { merged: false, head: pull.head }, b, new Map()).resolve, []);
+});
