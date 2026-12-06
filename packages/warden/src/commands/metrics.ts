@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { loadConfigs, openBackend, openStorage } from './common.ts';
 import type { Ctx, Result } from './common.ts';
 import { latestReplayFile } from '../metrics/pilot.ts';
@@ -8,13 +8,15 @@ import type { Ledger } from '../state/model.ts';
 import { isControlLedger } from '../state/model.ts';
 import { redact } from '../util.ts';
 import { PROMOTION, promotionMet, readTally } from '../verify/holdout.ts';
+import { loopReplayLine, replayLoops } from '../replay/loop.ts';
+import type { ImplRecord } from '../implement/slice.ts';
 import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
 
 /** PRD section 11 (owner ruling 2026-11-27): the on-demand metrics report. `warden status` shows only the pilot gate, the must-be-zero counters and the measured budgets; everything else of the
  *  tracking list is here. Only what Warden actually records is reported; the rest is listed as not tracked, never filled with an estimate. */
 export const NOT_TRACKED = ['assignment-to-ready, active execution, review wait, CI wait and fix time separately', 'claim, takeover and extension outcomes', 'auto-merge and human-escalation rates', 'maintainer effort and maintainer decisions per completed item',
   'escapes, reverts and escaped defects after merge', 'duplicate review attempts versus accepted duplicates', 'operation recovery', 'local tokens and resource usage (no source in a session result)', 'code-lookup quality and overhead',
-  'time to first response and distinct returning contributors', 'mutation score and survivors, frozen-test violations, verify-and-continue turns per attempt (built; their counts are not persisted)', 'boundary-change escalations', 'how often review ran on the same model family as the writer'];
+  'time to first response and distinct returning contributors', 'mutation score and survivors, frozen-test violations', 'boundary-change escalations', 'how often review ran on the same model family as the writer'];
 const days = (ms: number) => Math.round((ms / 86_400_000) * 10) / 10;
 
 export async function metrics(c: Ctx): Promise<Result> {
@@ -54,6 +56,12 @@ export async function metrics(c: Ctx): Promise<Result> {
   lines.push(`hidden-checks pilot: ${runs.length} run(s); failed checks judged a real defect ${catches}, a wrong check ${wrong}, awaiting a verdict ${unjudged} (from ${verdictSource}); bar for a gate: ${PROMOTION.minCatches} confirmed catches and ${PROMOTION.minRuns} runs with no wrong check: ${met ? 'MET (the owner decides whether to promote it)' : 'not met'}. Whether the frozen tests, mutation and review also missed a confirmed defect is not tracked`);
   const sec = (ms: number | null) => (ms === null ? 'n/a' : `${Math.round(ms / 100) / 10}s`);
   lines.push(`hidden-checks pilot cost per run: ${cost.timedRuns ? `${sec(cost.meanMsPerRun)} over ${cost.timedRuns} timed run(s), ${sec(cost.meanMsPerCheck)} per check` : 'no timed run recorded yet'}; checks-writing session: ${cost.authoring.sessions ? `${cost.authoring.sessions} session(s), mean ${sec(cost.authoring.meanWallMs)} and ${cost.authoring.meanModelTurns} model turn(s), largest single turn ${cost.authoring.largestTurnInputTokens ?? 'unreported'} input and ${cost.authoring.largestTurnOutputTokens ?? 'unreported'} output tokens` : 'none recorded yet'}; session token totals not measured`);
+  // Verify-and-continue turns per attempt (ADR 0016), replayed from each Implement record's own turn log; a record written before turns were kept has none and is counted as such.
+  const implDir = st.path('implement'); const loopAttempts: Array<{ item: number } & ReturnType<typeof replayLoops>[number]> = []; let noTurnLog = 0;
+  if (existsSync(implDir)) for (const f of readdirSync(implDir).filter((x) => /^\d+\.json$/.test(x)).sort((a, b) => Number(a.slice(0, -5)) - Number(b.slice(0, -5)))) { const r = st.readJson<ImplRecord>(st.path('implement', f)); if (!r) continue; const rs = replayLoops(r); if (!rs.length) noTurnLog++; for (const x of rs) loopAttempts.push({ item: r.item, ...x }); }
+  const atLimit = loopAttempts.filter((x) => x.stoppedAtLimit).length; const bad = loopAttempts.filter((x) => !x.consistent).length;
+  out.verifyLoop = { attempts: loopAttempts.length, stoppedAtLimit: atLimit, inconsistent: bad, recordsWithoutTurnLog: noTurnLog, perAttempt: loopAttempts };
+  lines.push(`verify-and-continue loop: ${loopAttempts.length} attempt(s) with a turn log${loopAttempts.length ? `, fix sessions per attempt ${loopAttempts.map((x) => `#${x.item}.${x.attempt}=${x.fixSessions}`).join(' ')}; ${atLimit} stopped at the limit; ${bad} inconsistent` : ''}${noTurnLog ? `; ${noTurnLog} record(s) predate the turn log` : ''}`, ...loopAttempts.map((x) => `  #${x.item} ${loopReplayLine(x)}`));
   const trial = readDisputeTrial(st); out.testDisputeTrial = trial; lines.push(disputeLine(trial));
   out.notTracked = NOT_TRACKED; lines.push('not tracked yet (no instrumentation, so no number is shown):', ...NOT_TRACKED.map((x) => `  - ${x}`));
   return { code: 0, data: out, text: lines.join('\n') };
