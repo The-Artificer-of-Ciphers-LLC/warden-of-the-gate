@@ -8,11 +8,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { snapshotFromClone } from '../../packages/warden/src/lookup/checkout.ts';
 import { CodeLookup } from '../../packages/warden/src/lookup/service.ts';
-import { buildContext, DEFAULT_CONTEXT_CHARS, summarize } from '../../packages/warden/src/review/context.ts';
+import { buildContext, summarize } from '../../packages/warden/src/review/context.ts';
 
 const arg = (k: string) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
 const clone = arg('clone'); const out = arg('out'); if (!clone || !out) throw new Error('--clone and --out are required');
-const budget = Number(arg('context-chars') ?? DEFAULT_CONTEXT_CHARS);
+// No default budget: the pack has no cap unless the model's window defines one (buildContext's own default), so the check measures the whole pack.
+const budget = arg('context-chars') === undefined ? Infinity : Number(arg('context-chars'));
 const g = (a: string[]) => execFileSync('git', ['-C', clone, ...a], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } }).trim();
 const tryG = (a: string[]) => { try { return g(a); } catch { return ''; } };
 const prs = JSON.parse(readFileSync(new URL('./candidates/prs.json', import.meta.url), 'utf8')) as { repo: string; cases: Array<{ number: number; kind: string; path?: string; lineMin?: number; lineMax?: number; changes: number; fix?: { ref: string } }> };

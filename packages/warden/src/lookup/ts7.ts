@@ -1,0 +1,318 @@
+import { SymbolFlags } from 'typescript/unstable/sync';
+import type { NodeHandle, Project, Symbol as TsSymbol } from 'typescript/unstable/sync';
+import { SyntaxKind, getTouchingPropertyName } from 'typescript/unstable/ast';
+import type { Node, SourceFile } from 'typescript/unstable/ast';
+
+/** Language-service queries rebuilt on the TypeScript 7 API (`typescript/unstable/sync`), which exposes the checker and find-all-references but no
+ *  go-to-definition or go-to-implementation (research: docs/research/TYPESCRIPT-7-MIGRATION-2026-12-05.md). `definitionsAt` follows the TypeScript 6
+ *  language service's `getDefinitionAtPosition` (services/goToDefinition.ts) branch by branch for identifiers; `referencesAt` maps
+ *  `getReferencedSymbolsForNode` back to TypeScript 6's `findReferences` shape, `isDefinition` included. Results are positions: the start of the declaration
+ *  name (or of the declaration when it has none), in UTF-16 code units like TypeScript 6. */
+export interface At { fileName: string; start: number; end: number }
+// Any node shape: the TS 7 AST types are a union per kind; this module reads fields by name like the TS 6 services did.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type N = any;
+
+/** TypeScript 6 `isFunctionLike`: the same SyntaxKind set by name. `JSDocFunctionType` has no TS 7 kind (the parser no longer produces it). */
+const FUNCTION_LIKE = new Set<number>(['MethodSignature', 'CallSignature', 'JSDocSignature', 'ConstructSignature', 'IndexSignature', 'FunctionType', 'JSDocFunctionType', 'ConstructorType',
+  'FunctionDeclaration', 'MethodDeclaration', 'Constructor', 'GetAccessor', 'SetAccessor', 'FunctionExpression', 'ArrowFunction']
+  .map((k) => (SyntaxKind as unknown as Record<string, number | undefined>)[k]).filter((k): k is number => typeof k === 'number'));
+export const isFunctionLike = (n: N): boolean => !!n && FUNCTION_LIKE.has(n.kind);
+
+/** TypeScript 6 `isDeclarationKind`, by name. */
+const DECLARATION = new Set<number>(['ArrowFunction', 'BindingElement', 'ClassDeclaration', 'ClassExpression', 'ClassStaticBlockDeclaration', 'Constructor', 'EnumDeclaration', 'EnumMember',
+  'ExportSpecifier', 'FunctionDeclaration', 'FunctionExpression', 'GetAccessor', 'ImportClause', 'ImportEqualsDeclaration', 'ImportSpecifier', 'InterfaceDeclaration', 'JsxAttribute',
+  'MethodDeclaration', 'MethodSignature', 'ModuleDeclaration', 'NamespaceExportDeclaration', 'NamespaceImport', 'NamespaceExport', 'Parameter', 'PropertyAssignment', 'PropertyDeclaration',
+  'PropertySignature', 'SetAccessor', 'ShorthandPropertyAssignment', 'TypeAliasDeclaration', 'TypeParameter', 'VariableDeclaration', 'JSDocTypedefTag', 'JSDocCallbackTag', 'JSDocPropertyTag',
+  'NamedTupleMember'].map((k) => (SyntaxKind as unknown as Record<string, number | undefined>)[k]).filter((k): k is number => typeof k === 'number'));
+const K = SyntaxKind;
+const isId = (n: N): boolean => n?.kind === K.Identifier;
+const isPA = (n: N): boolean => n?.kind === K.PropertyAccessExpression;
+const isEA = (n: N): boolean => n?.kind === K.ElementAccessExpression;
+const isBin = (n: N): boolean => n?.kind === K.BinaryExpression;
+const isStrLike = (n: N): boolean => n?.kind === K.StringLiteral || n?.kind === K.NoSubstitutionTemplateLiteral;
+const isClassLike = (n: Node | undefined) => n?.kind === K.ClassDeclaration || n?.kind === K.ClassExpression;
+
+function isRightSideOfPropertyAccess(n: Node): boolean { const p = n.parent as N | undefined; return isPA(p) && p.name === n; }
+const climbPastPropertyAccess = (n: Node): Node => (isRightSideOfPropertyAccess(n) ? n.parent : n);
+function invokedExpression(n: N): Node | undefined {
+  switch (n.kind) {
+    case K.TaggedTemplateExpression: return n.tag;
+    case K.JsxOpeningElement: case K.JsxSelfClosingElement: return n.tagName;
+    case K.BinaryExpression: return n.right;
+    case K.JsxOpeningFragment: return n;
+    default: return n.expression;
+  }
+}
+function isCallLike(n: N | undefined): boolean {
+  if (!n) return false;
+  switch (n.kind) {
+    case K.CallExpression: case K.NewExpression: case K.TaggedTemplateExpression: case K.Decorator: case K.JsxOpeningElement: case K.JsxSelfClosingElement: case K.JsxOpeningFragment: return true;
+    case K.BinaryExpression: return n.operatorToken?.kind === K.InstanceOfKeyword;
+    default: return false;
+  }
+}
+function isCalleeOf(n: Node, kinds: number[]): boolean {
+  const t = climbPastPropertyAccess(n); const p = t.parent as N | undefined;
+  return !!p && kinds.includes(p.kind) && (p.kind === K.Decorator ? p.expression : p.expression) === t;
+}
+const isNewTarget = (n: Node) => isCalleeOf(n, [K.NewExpression]);
+const isCallOrNewTarget = (n: Node) => isCalleeOf(n, [K.CallExpression, K.NewExpression, K.Decorator]);
+const isNameOfFunctionDeclaration = (n: Node) => isId(n) && isFunctionLike(n.parent) && (n.parent as N).name === n;
+
+function ancestorCallLike(n: Node): N | undefined {
+  let t: Node | undefined = n; while (t && isRightSideOfPropertyAccess(t)) t = t.parent;
+  const c = t?.parent as N | undefined; return c && isCallLike(c) && invokedExpression(c) === t ? c : undefined;
+}
+
+/** `exports.x = …`, `this.x = …`, `a.b = …`, `X.prototype.y = …`: TS 6 `getAssignmentDeclarationKind` (JS files only, except `Property`). */
+const Assign = { None: 0, ExportsProperty: 1, ModuleExports: 2, PrototypeProperty: 3, ThisProperty: 4, Property: 5, Prototype: 6, DefineValue: 7, DefineExports: 8, DefinePrototype: 9 } as const; type Assign = number;
+const isExportsId = (n: N) => isId(n) && n.text === 'exports';
+const isModuleExports = (n: N) => (isPA(n) || isEA(n)) && isId(n.expression) && n.expression.text === 'module' && accessName(n) === 'exports';
+function accessName(n: N): string | undefined { if (isPA(n)) return (n.name as N).text; const a = n.argumentExpression as N | undefined; return isStrLike(a) || a?.kind === K.NumericLiteral ? a.text : undefined; }
+function inJs(n: Node): boolean { const f = n.getSourceFile().fileName; return /\.(js|jsx|mjs|cjs)$/.test(f); }
+function assignmentKind(e: N): Assign {
+  let k: number = Assign.None;
+  if (e.kind === K.CallExpression) {
+    const callee = e.expression as N; const args = e.arguments as N[] | undefined;
+    if (!(isPA(callee) && isId(callee.expression) && callee.expression.text === 'Object' && (callee.name as N).text === 'defineProperty' && args?.length === 3 && isStrLike(args[1]))) return Assign.None;
+    const ent = args[0]; k = isExportsId(ent) || isModuleExports(ent) ? Assign.DefineExports : (isPA(ent) || isEA(ent)) && accessName(ent) === 'prototype' ? Assign.DefinePrototype : Assign.DefineValue;
+  } else if (isBin(e)) {
+    const left = e.left as N;
+    if (e.operatorToken?.kind !== K.EqualsToken || !(isPA(left) || isEA(left))) return Assign.None;
+    if (accessName(left) === 'prototype' && e.right?.kind === K.ObjectLiteralExpression) k = Assign.Prototype;
+    else if (isModuleExports(left)) k = Assign.ModuleExports;
+    else if (isExportsId(left.expression) || isModuleExports(left.expression)) k = Assign.ExportsProperty;
+    else if (left.expression?.kind === K.ThisKeyword) k = Assign.ThisProperty;
+    else if ((isPA(left.expression) || isEA(left.expression)) && accessName(left.expression) === 'prototype') k = Assign.PrototypeProperty;
+    else k = Assign.Property;
+  } else return Assign.None;
+  return k === Assign.Property || inJs(e) ? k : Assign.None;
+}
+const accessArgOrName = (n: N): Node | undefined => (isPA(n) ? n.name : n.argumentExpression);
+
+/** TS 6 `getNameOfDeclaration`. */
+export function nameOfDeclaration(d: N | undefined): Node | undefined {
+  if (!d) return undefined;
+  const own = ((): Node | undefined => {
+    switch (d.kind) {
+      case K.Identifier: return d;
+      case K.CallExpression: case K.BinaryExpression: {
+        const a = assignmentKind(d);
+        if (a === Assign.ExportsProperty || a === Assign.ThisProperty || a === Assign.Property || a === Assign.PrototypeProperty) return accessArgOrName(d.left);
+        if (a === Assign.DefineValue || a === Assign.DefineExports || a === Assign.DefinePrototype) return (d.arguments as N[])[1];
+        return undefined;
+      }
+      case K.ExportAssignment: return isId(d.expression) ? d.expression : undefined;
+      case K.ElementAccessExpression: return isStrLike(d.argumentExpression) || d.argumentExpression?.kind === K.NumericLiteral ? d.argumentExpression : undefined;
+      default: return d.name as Node | undefined;
+    }
+  })();
+  if (own) return own;
+  if (d.kind === K.FunctionExpression || d.kind === K.ArrowFunction || d.kind === K.ClassExpression) {
+    const p = d.parent as N | undefined; if (!p) return undefined;
+    if (p.kind === K.PropertyAssignment || p.kind === K.BindingElement) return p.name;
+    if (isBin(p) && p.right === d) { if (isId(p.left)) return p.left; if (isPA(p.left) || isEA(p.left)) return accessArgOrName(p.left); }
+    else if (p.kind === K.VariableDeclaration && isId(p.name)) return p.name;
+  }
+  return undefined;
+}
+
+/** TS 6 `isExpandoDeclaration`: a JS `f.prop = …` property assignment. */
+function isExpando(d: N): boolean {
+  if (!(isBin(d) || isPA(d) || isEA(d) || isId(d) || d.kind === K.CallExpression)) return false;
+  for (let p: N | undefined = d; p; p = p.parent as N | undefined) {
+    if (isBin(p) && p.operatorToken?.kind === K.EqualsToken) return assignmentKind(p) === Assign.Property;
+    if (!(isBin(p) || isPA(p) || isEA(p) || isId(p) || p.kind === K.CallExpression)) return false;
+  }
+  return false;
+}
+
+export class Ls {
+  readonly project: Project;
+  constructor(project: Project) { this.project = project; }
+  private get checker() { return this.project.checker; }
+  private resolve(h: NodeHandle | undefined): N | undefined { return h ? (h.resolve(this.project) as N | undefined) : undefined; }
+  private decls(s: TsSymbol | undefined): N[] { return (s?.declarations ?? []).map((h) => this.resolve(h)).filter((x): x is N => !!x); }
+  private at(d: N): At { const sf = d.getSourceFile(); const name = nameOfDeclaration(d) ?? d; return { fileName: sf.fileName, start: name.getStart(sf), end: name.getEnd() }; }
+
+  sourceFile(file: string): SourceFile | undefined { return this.project.program.getSourceFile(file); }
+
+  /** TS 6 `getSymbol`: aliases are skipped (to the aliased symbol) unless the node is a namespace import's use. TS 7's `getAliasedSymbol` stops at a
+   *  CommonJS `module.exports = { name }` shorthand that TS 6 resolved through, so that last hop is taken here. */
+  private symbolOf(node: N): TsSymbol | undefined {
+    const s = this.checker.getSymbolAtLocation(node); if (!s?.declarations.length) return s;
+    if (!(s.flags & SymbolFlags.Alias) || !this.shouldSkipAlias(node, this.resolve(s.declarations[0]))) return s;
+    let a: TsSymbol | undefined = this.checker.getAliasedSymbol(s);
+    if (!a || this.checker.isUnknownSymbol(a) || !a.declarations.length) return s;
+    for (const seen = new Set<number>(); a && !seen.has(a.id);) {
+      seen.add(a.id); const ds = this.decls(a);
+      if (ds.length !== 1 || ds[0].kind !== K.ShorthandPropertyAssignment) break;
+      const v = this.checker.getShorthandAssignmentValueSymbol(ds[0]); if (!v?.declarations.length) break;
+      a = v.flags & SymbolFlags.Alias ? this.checker.getAliasedSymbol(v) : v;
+    }
+    return a && a.declarations.length ? a : s;
+  }
+  private shouldSkipAlias(node: N, decl: N | undefined): boolean {
+    if (!isId(node) && !(node.kind === K.StringLiteral && (node.parent?.kind === K.ImportSpecifier || node.parent?.kind === K.ExportSpecifier))) return false;
+    if (node.parent === decl) return true;
+    return decl?.kind !== K.NamespaceImport;
+  }
+
+  /** TS 6 `getDefinitionAtPosition` for an identifier (or other property name) at `pos`. */
+  definitionsAt(file: string, pos: number): At[] {
+    const sf = this.sourceFile(file); if (!sf) return [];
+    const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
+    const symbol = this.symbolOf(node); if (!symbol) return [];
+    const called = this.calledDeclaration(node);
+    if (called && !((node.parent?.kind === K.JsxOpeningElement || node.parent?.kind === K.JsxSelfClosingElement) && (isClassLike(called) || called.kind === K.Constructor))) {
+      const sig = this.at(called); let filter = (d: N) => !same(d, called);
+      if (this.matchesSignature(symbol, called)) {
+        if (called.kind !== K.Constructor) return [sig];
+        filter = (d: N) => !same(d, called) && isClassLike(d);
+      }
+      const defs = this.fromSymbol(symbol, node, filter);
+      return node.kind === K.SuperKeyword ? [sig, ...defs] : [...defs, sig];
+    }
+    if (node.parent?.kind === K.ShorthandPropertyAssignment) {
+      const v = this.checker.getShorthandAssignmentValueSymbol(this.resolve(symbol.valueDeclaration) ?? node.parent);
+      return [...this.decls(v).map((d) => this.at(d)), ...this.fromObjectLiteralElement(node)];
+    }
+    const p = node.parent as N;
+    if ((isId(node) || isStrLike(node) || node.kind === K.NumericLiteral || node.kind === K.PrivateIdentifier || node.kind === K.ComputedPropertyName)
+      && p?.kind === K.BindingElement && p.parent?.kind === K.ObjectBindingPattern && node === (p.propertyName ?? p.name)) {
+      const name = propertyNameText(node); if (name === undefined) return [];
+      const t = this.checker.getTypeAtLocation(p.parent); if (!t) return [];
+      const types = t.isUnionType() ? (t.getTypes() ?? []) : [t];
+      return types.flatMap((x) => { const prop = this.checker.getPropertyOfType(x, name); return prop ? this.fromSymbol(prop, node) : []; });
+    }
+    const obj = this.fromObjectLiteralElement(node);
+    return obj.length ? obj : this.fromSymbol(symbol, node);
+  }
+
+  private calledDeclaration(node: N): N | undefined {
+    const c = ancestorCallLike(node); if (!c) return undefined;
+    const sig = this.checker.getResolvedSignature(c); const d = this.resolve(sig?.declaration);
+    return d && isFunctionLike(d) && d.kind !== K.FunctionType ? d : undefined;
+  }
+  /** TS 6 `symbolMatchesSignature` over the root symbol: TS 7 has no `getRootSymbols`, so the symbol itself is compared (by its declarations). */
+  private matchesSignature(s: TsSymbol, called: N): boolean {
+    const ds = this.decls(s); const has = (n: N | undefined) => !!n && ds.some((d) => same(d, n));
+    if (has(called)) return true;
+    if (called.kind === K.Constructor && has(called.parent as N)) return true;   // s === called.symbol.parent (the class)
+    const p = called.parent as N | undefined; if (isBin(p) && p.operatorToken?.kind === K.EqualsToken) return true;
+    return !!p && !isCallLike(p) && has(p);
+  }
+  private fromObjectLiteralElement(node: N): At[] {
+    const el = containingObjectLiteralElement(node); if (!el) return [];
+    const ct = this.checker.getContextualType(el.parent as any); if (!ct) return [];
+    const t = this.checker.getNonNullableType(ct) ?? ct; const name = propertyNameText(el.name); if (name === undefined) return [];
+    const props = t.isUnionType() ? (t.getTypes() ?? []).map((x) => this.checker.getPropertyOfType(x, name)).filter((x): x is TsSymbol => !!x) : [this.checker.getPropertyOfType(t, name)].filter((x): x is TsSymbol => !!x);
+    return props.flatMap((s) => this.fromSymbol(s, node));
+  }
+  /** TS 6 `getDefinitionFromSymbol`. */
+  private fromSymbol(symbol: TsSymbol, node: N, filter?: (d: N) => boolean): At[] {
+    const all = this.decls(symbol); const filtered = filter ? all.filter(filter) : all;
+    if (!filter) {
+      if (symbol.flags & SymbolFlags.Class && !(symbol.flags & (SymbolFlags.Function | SymbolFlags.Variable)) && (isNewTarget(node) || node.kind === K.ConstructorKeyword)) {
+        const cls = filtered.find(isClassLike); const r = cls && this.signatureDefs(((cls.members as N[] | undefined) ?? []), true); if (r) return r;
+      }
+      if (isCallOrNewTarget(node) || isNameOfFunctionDeclaration(node)) { const r = this.signatureDefs(filtered, false); if (r) return r; }
+    }
+    if (all.length === 1 && all[0].kind === K.SourceFile && isId(node)) {
+      // TS 6 resolved `exports` in `module.exports = …` to the `export=` symbol, declared by that assignment, unless an object literal is assigned
+      // (then the file's own symbol, as TS 7 has it).
+      const own = node.parent; const assigned = isModuleExports(own) && isBin(own.parent) && own.parent.operatorToken?.kind === K.EqualsToken && own.parent.left === own;
+      if (node.text === 'exports' && assigned && own.parent.right?.kind !== K.ObjectLiteralExpression) return [{ fileName: all[0].fileName, start: own.parent.getStart(all[0]), end: own.parent.getEnd() }];
+      if (node.text === 'module') return moduleDefs(all[0], node);
+      // TS 6 answered a bare `exports` in `exports.x = …` with the property it assigns.
+      if (node.text === 'exports' && (isPA(own) || isEA(own)) && own.expression === node && isBin(own.parent) && own.parent.operatorToken?.kind === K.EqualsToken && own.parent.left === own && isPA(own))
+        return [{ fileName: all[0].fileName, start: own.name.getStart(all[0]), end: own.name.getEnd() }];
+    }
+    const without = filtered.filter((d) => !isExpando(d));
+    return (without.length ? without : filtered).map((d) => this.at(d));
+  }
+  private signatureDefs(decls: N[], ctors: boolean): At[] | undefined {
+    const ds = decls.filter((d) => (ctors ? d.kind === K.Constructor : isFunctionLike(d))); if (!ds.length) return undefined;
+    const body = ds.filter((d) => !!d.body); return body.length ? body.map((d) => this.at(d)) : [this.at(ds[ds.length - 1])];
+  }
+
+  /** TS 6 `findReferences` as (group definition, references with `isDefinition`). `isDefinition` follows TS 6 `isDeclarationOfSymbol`. */
+  referencesAt(file: string, pos: number): Array<{ references: Array<At & { isDefinition: boolean }> }> {
+    const sf = this.sourceFile(file); if (!sf) return [];
+    const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
+    // TS 6 `findReferencedSymbols`: `isDefinition` is "declares the symbol at the queried node", for every group, and only when the queried node is
+    // itself a declaration name (`isDefinitionForReference`); queried anywhere else, no reference is a definition (TS 6 left the flag unset).
+    const q = declarationFromName(node) ? this.checker.getSymbolAtLocation(node) : undefined; const qd = q ? this.decls(q) : undefined;
+    return this.checker.getReferencedSymbolsForNode(node, pos).map((e) => {
+      return { references: e.references.map((h) => this.resolve(h)).filter((r): r is N => !!r).map((r) => {
+        // TS 6 spans a string-literal reference (`T['key']`, an import path) inside its quotes.
+        const rsf = r.getSourceFile(); const q1 = isStrLike(r) ? 1 : 0;
+        return { fileName: rsf.fileName, start: r.getStart(rsf) + q1, end: r.getEnd() - q1, isDefinition: !!qd && isDeclarationOf(r, qd) };
+      }) };
+    });
+  }
+
+  /** TS 6 `getImplementationAtPosition`, rebuilt for the cases the P0 proof uses: an interface or abstract member's concrete declarations, i.e. the
+   *  find-references groups other than the queried one whose definition has a body or initializer. */
+  implementationsAt(file: string, pos: number): At[] {
+    const sf = this.sourceFile(file); if (!sf) return [];
+    const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
+    const out: At[] = [];
+    for (const e of this.checker.getReferencedSymbolsForNode(node, pos)) {
+      const d = this.resolve(e.definition); const decl = d && (DECLARATION.has(d.kind) ? d : (d.parent as N | undefined)); if (!decl) continue;
+      const concrete = !!decl.body || !!decl.initializer || decl.kind === K.ClassDeclaration || decl.kind === K.ClassExpression;
+      if (concrete && !(decl.flags & 33554432 /* NodeFlags.Ambient */)) out.push(this.at(decl));
+    }
+    return out;
+  }
+}
+
+/** TS 7 declares a CommonJS file's `module` by the SourceFile; TS 6 declared it at the first `module` that roots an assignment target
+ *  (`module.x = …`, `module.exports.y = …`), and answered a `module.exports = …` query with that assignment. No such assignment: no definition. */
+function moduleDefs(sf: N, node: N): At[] {
+  const rootsTarget = (id: N) => { let e = id; while (e.parent && (isPA(e.parent) || isEA(e.parent)) && e.parent.expression === e) e = e.parent; return e !== id && isBin(e.parent) && e.parent.operatorToken?.kind === K.EqualsToken && e.parent.left === e; };
+  const own = node.parent; if (isModuleExports(own) && isBin(own.parent) && own.parent.operatorToken?.kind === K.EqualsToken && own.parent.left === own) return [{ fileName: sf.fileName, start: node.getStart(sf), end: node.getEnd() }];
+  let first: N | undefined; const visit = (n: N): void => { if (first) return; if (isId(n) && n.text === 'module' && rootsTarget(n)) { first = n; return; } n.forEachChild(visit); };
+  visit(sf); return first ? [{ fileName: sf.fileName, start: first.getStart(sf), end: first.getEnd() }] : [];
+}
+
+function same(a: Node, b: Node): boolean { return a === b || (a.kind === b.kind && a.pos === b.pos && a.end === b.end && a.getSourceFile().fileName === b.getSourceFile().fileName); }
+function propertyNameText(n: N | undefined): string | undefined {
+  if (!n) return undefined;
+  if (n.kind === K.ComputedPropertyName) { const e = n.expression as N; return isStrLike(e) || e?.kind === K.NumericLiteral ? e.text : undefined; }
+  return typeof n.text === 'string' ? n.text : undefined;
+}
+function containingObjectLiteralElement(node: N): N | undefined {
+  let el: N | undefined;
+  if ((isStrLike(node) || node.kind === K.NumericLiteral) && node.parent?.kind === K.ComputedPropertyName) el = isObjectLiteralElement(node.parent.parent as N) ? (node.parent.parent as N) : undefined;
+  else if (isId(node) || isStrLike(node) || node.kind === K.NumericLiteral || node.kind === K.JsxNamespacedName) {
+    const p = node.parent as N | undefined;
+    el = p && isObjectLiteralElement(p) && (p.parent?.kind === K.ObjectLiteralExpression || p.parent?.kind === K.JsxAttributes) && p.name === node ? p : undefined;
+  }
+  return el && (el.parent?.kind === K.ObjectLiteralExpression || el.parent?.kind === K.JsxAttributes) ? el : undefined;
+}
+const isObjectLiteralElement = (n: N | undefined) => !!n && [K.JsxAttribute, K.JsxSpreadAttribute, K.PropertyAssignment, K.ShorthandPropertyAssignment, K.SpreadAssignment, K.MethodDeclaration, K.GetAccessor, K.SetAccessor].includes(n.kind);
+
+/** TS 6 `getDeclarationFromName`, widened the way `isDeclarationOfSymbol` and `isDefinitionForReference` widen it (`default`, `constructor`, a literal
+ *  computed property name): the declaration `name` names, if any. */
+function declarationFromName(name: N): N | undefined {
+  const p = name.parent as N | undefined; if (!p) return undefined;
+  if ((isStrLike(name) || name.kind === K.NumericLiteral) && p.kind === K.ComputedPropertyName) return p.parent as N;
+  if (isId(name) || isStrLike(name) || name.kind === K.NumericLiteral) {
+    if (DECLARATION.has(p.kind)) return p.name === name ? p : undefined;
+    if (p.kind === K.QualifiedName) return undefined;
+    const b = p.parent as N | undefined; return isBin(b) && assignmentKind(b) !== Assign.None && nameOfDeclaration(b) === name ? b : undefined;
+  }
+  if (name.kind === K.PrivateIdentifier) return DECLARATION.has(p.kind) && p.name === name ? p : undefined;
+  if (name.kind === K.DefaultKeyword) return p;
+  if (name.kind === K.ConstructorKeyword && p.kind === K.Constructor) return p.parent as N;
+  return undefined;
+}
+/** TS 6 `isDeclarationOfSymbol`. */
+function isDeclarationOf(name: N, decls: N[]): boolean {
+  const source = declarationFromName(name); if (!source) return false;
+  const cjs = isBin(source) ? (source.left as N) : undefined;
+  return decls.some((d) => same(d, source) || (!!cjs && same(d, cjs)));
+}
+export { SyntaxKind };

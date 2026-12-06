@@ -5,11 +5,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import ts from 'typescript';
+import { SyntaxKind } from 'typescript/unstable/ast';
 import { fromBinary } from '@bufbuild/protobuf';
 import { IndexSchema } from '@scip-code/scip';
 import { check, finish, newReport, PROOF_ROOT, sh } from '../lib/report.ts';
-import { LookupService, verifyCitation, type Citation } from '../lib/lookup.ts';
+import { LookupService, optionsDiagnostics, tsVersion, verifyCitation, type Citation } from '../lib/lookup.ts';
 import { realpath, runGuarded, type ContainmentSpec } from '../lib/seatbelt.ts';
 
 const FIXTURE = path.join(PROOF_ROOT, 'fixtures', 'lookup-repo');
@@ -46,13 +46,12 @@ function textGrepBaseline(dir: string, re: RegExp): Set<string> {
 async function main() {
   const report = newReport('PROOF-lookup', 'lookup', {
     fixture: path.relative(PROOF_ROOT, FIXTURE),
-    baseline: 'TypeScript LanguageService (stable JS API), pinned',
+    baseline: 'TypeScript 7 API (typescript/unstable/sync), pinned; definitions and implementations rebuilt on it in packages/warden/src/lookup/ts7.ts',
     candidates: 'scip-typescript (run + decoded), CodeGraphContext (identified), GSD Atlas (identified, pinned)',
     groundTruth: 'hand-annotated "expect:<family>:<role>" tags in fixture source (independent of any tool)',
   });
   report.versions = {
-    typescript: ts.version,
-    typescriptNativeLatest: '7.0.2 exists; its programmatic API is "unstable/*" - not adopted for the P3 baseline',
+    typescript: tsVersion,
     scipTypescript: JSON.parse(readFileSync(path.join(PROOF_ROOT, 'node_modules/@sourcegraph/scip-typescript/package.json'), 'utf8')).version,
     scipBindings: JSON.parse(readFileSync(path.join(PROOF_ROOT, 'node_modules/@scip-code/scip/package.json'), 'utf8')).version,
     swiftc: sh('swiftc', ['--version']).split('\n')[0],
@@ -70,7 +69,7 @@ async function main() {
   const t0 = performance.now();
   const svc = new LookupService(repo, 'warden-fixture/core');
   const buildMs = Math.round(performance.now() - t0);
-  const ifaceAppend = svc.findIdentifier('src/ledger.ts', 'append', (n) => ts.isMethodSignature(n.parent));
+  const ifaceAppend = svc.findIdentifier('src/ledger.ts', 'append', (n) => n.parent?.kind === SyntaxKind.MethodSignature);
   const refs = svc.references('src/ledger.ts', ifaceAppend);
   const truthAppend = truthLines(repo, 'LedgerStore.append');
   const compilerAppend = prf(lineSet(refs.items), truthAppend);
@@ -83,9 +82,9 @@ async function main() {
   try { svc.findIdentifier('generated/stale.ts', 'append'); } catch { unsupportedThrown = true; }
   check(report, { id: 'G3b-unsupported-file-refused', claim: 'asking for lookup inside a file outside the program is refused (unsupported), not answered heuristically as if precise', expected: 'refusal', observed: { refused: unsupportedThrown }, pass: unsupportedThrown });
 
-  const callRec = svc.findIdentifier('src/ledger.ts', 'append', (n) => ts.isPropertyAccessExpression(n.parent) && ts.isAwaitExpression(n.parent.parent.parent));
+  const callRec = svc.findIdentifier('src/ledger.ts', 'append', (n) => n.parent?.kind === SyntaxKind.PropertyAccessExpression && n.parent.parent?.parent?.kind === SyntaxKind.AwaitExpression);
   const defAtCall = svc.definitions('src/ledger.ts', callRec);
-  const callCli = svc.findIdentifier('src/cli.ts', 'append', (n) => ts.isPropertyAccessExpression(n.parent));
+  const callCli = svc.findIdentifier('src/cli.ts', 'append', (n) => n.parent?.kind === SyntaxKind.PropertyAccessExpression);
   const defAtCli = svc.definitions('src/cli.ts', callCli);
   const impls = svc.implementations('src/ledger.ts', ifaceAppend);
   const implLines = [...lineSet(impls.items)].sort();
@@ -97,7 +96,7 @@ async function main() {
   check(report, { id: 'G3c-truth-tags-consistent', claim: 'hand-annotated ground-truth tags cover the lines used as expectations (self-check of the fixture)', expected: 'tags present', observed: { tagsOk, truthImpl }, pass: tagsOk });
   check(report, { id: 'G4-definition-at-call-sites', claim: 'definition from `store.append(...)` (interface-typed) resolves to the interface member; from `ledger.append(...)` (MemoryLedger-typed, in another file) resolves to MemoryLedger.append - not to the unrelated local append() or legacy/util.js', expected: `${expectDefAtCall} and ${expectDefAtCli}`, observed: { interfaceTyped: [...lineSet(defAtCall.items)], concreteTyped: [...lineSet(defAtCli.items)] }, pass: JSON.stringify([...lineSet(defAtCall.items)]) === JSON.stringify(expectDefAtCall) && JSON.stringify([...lineSet(defAtCli.items)]) === JSON.stringify(expectDefAtCli) });
   check(report, { id: 'G5-implementations', claim: 'getImplementation on the interface member returns exactly MemoryLedger.append and FileLedger.append (the generated/stale.ts one is outside the program and labelled by G3)', expected: 'src/ledger.ts:11, src/ledger.ts:19', observed: implLines, pass: JSON.stringify(implLines) === JSON.stringify(['src/ledger.ts:11', 'src/ledger.ts:19']) });
-  const entryPos = svc.findIdentifier('src/types.ts', 'Entry', (n) => ts.isInterfaceDeclaration(n.parent));
+  const entryPos = svc.findIdentifier('src/types.ts', 'Entry', (n) => n.parent?.kind === SyntaxKind.InterfaceDeclaration);
   const entryRefs = svc.references('src/types.ts', entryPos);
   const entryScore = prf(lineSet(entryRefs.items), truthLines(repo, 'Entry'));
   check(report, { id: 'G6-type-references-across-files', claim: 'type references to the Entry interface across imports, re-exports and annotations match ground truth (precision and recall 1.0)', expected: '1.0 / 1.0', observed: entryScore, pass: entryScore.precision === 1 && entryScore.recall === 1 });
@@ -105,7 +104,7 @@ async function main() {
   // ---------------------------------------------------------------- revision binding
   const all = [...refs.items, ...defAtCall.items, ...defAtCli.items, ...impls.items, ...entryRefs.items];
   const atRev = all.map((c) => verifyCitation(repo, c, 'cited-revision'));
-  const complete = all.every((c) => c.commit === R1 && !c.dirty && c.contentSha256.length === 64 && c.span.end > c.span.start && c.compiler.typescript === ts.version);
+  const complete = all.every((c) => c.commit === R1 && !c.dirty && c.contentSha256.length === 64 && c.span.end > c.span.start && c.compiler.typescript === tsVersion);
   check(report, { id: 'G7-citations-carry-revision', claim: `all ${all.length} citations carry repo, commit ${R1.slice(0, 10)}, content sha256, span, compiler version, tsconfig hash and precision label`, expected: 'every field present, commit = R1, clean tree', observed: { sample: all[0], count: all.length }, pass: complete });
   check(report, { id: 'G8-citations-verify-at-cited-revision', claim: 'a consumer re-reads each citation from `git show <commit>:<path>` and the hash and span text verify (independent of the tool that produced them)', expected: 'all verified', observed: atRev.reduce((a, v) => ({ ...a, [v.status]: (a[v.status] ?? 0) + 1 }), {} as Record<string, number>), pass: atRev.every((v) => v.status === 'verified') });
 
@@ -113,7 +112,7 @@ async function main() {
   const ledgerPath = path.join(repo, 'src/ledger.ts');
   writeFileSync(ledgerPath, '// header added in r2\n' + readFileSync(ledgerPath, 'utf8') + '\nexport async function again(s: LedgerStore, e: Entry) { await s.append(e); }\n');
   const dirtySvc = new LookupService(repo, 'warden-fixture/core');
-  const dirtyRefs = dirtySvc.references('src/ledger.ts', dirtySvc.findIdentifier('src/ledger.ts', 'append', (n) => ts.isMethodSignature(n.parent)));
+  const dirtyRefs = dirtySvc.references('src/ledger.ts', dirtySvc.findIdentifier('src/ledger.ts', 'append', (n) => n.parent?.kind === SyntaxKind.MethodSignature));
   check(report, { id: 'G9-dirty-tree-flagged', claim: 'lookup on an uncommitted working tree is flagged dirty=true (citations are bound to content hash, not a clean commit)', expected: 'dirty=true on all', observed: { dirty: dirtyRefs.items.every((c) => c.dirty), commit: dirtyRefs.items[0].commit?.slice(0, 10) }, pass: dirtyRefs.items.every((c) => c.dirty) });
   dirtySvc.dispose();
   G(repo, 'add', '-A'); G(repo, 'commit', '-qm', 'r2');
@@ -123,10 +122,10 @@ async function main() {
   const okFiles = [...new Set(vs.filter((x) => x.v.status === 'verified').map((x) => x.file))].sort();
   check(report, { id: 'G10-stale-detection', claim: 'after a new revision, old citations into the edited file are detected STALE by content hash while citations into untouched files still verify', expected: 'stale: src/ledger.ts ; verified: src/cli.ts, src/types.ts', observed: { staleFiles, okFiles }, pass: staleFiles.length === 1 && staleFiles[0] === 'src/ledger.ts' && okFiles.includes('src/cli.ts') && okFiles.includes('src/types.ts') });
   const svc2 = new LookupService(repo, 'warden-fixture/core');
-  const refs2 = svc2.references('src/ledger.ts', svc2.findIdentifier('src/ledger.ts', 'append', (n) => ts.isMethodSignature(n.parent)));
+  const refs2 = svc2.references('src/ledger.ts', svc2.findIdentifier('src/ledger.ts', 'append', (n) => n.parent?.kind === SyntaxKind.MethodSignature));
   const v2 = refs2.items.map((c) => verifyCitation(repo, c, 'cited-revision'));
   check(report, { id: 'G11-rebinding-to-new-revision', claim: 'a fresh lookup at r2 is bound to commit r2, includes the new call site and the shifted line numbers, and verifies', expected: 'commit=R2, reference count +1, all verified', observed: { commit: refs2.items[0].commit?.slice(0, 10), r2: R2.slice(0, 10), refsBefore: refs.items.length, refsAfter: refs2.items.length, verify: v2.map((v) => v.status) }, pass: refs2.items.every((c) => c.commit === R2) && refs2.items.length === refs.items.length + 1 && v2.every((v) => v.status === 'verified') });
-  check(report, { id: 'G12-latency-and-memory', claim: 'INFORMATIONAL: measured cost on this Mac', expected: 'informational', observed: { programBuildMs: buildMs, referencesMs: refs.ms, definitionMs: defAtCall.ms, rssMB: Math.round(process.memoryUsage().rss / 2 ** 20), files: svc.program().getSourceFiles().filter((f) => !f.fileName.includes('/node_modules/') && !/lib\..*\.d\.ts$/.test(f.fileName)).length }, pass: true, severity: 'informational' });
+  check(report, { id: 'G12-latency-and-memory', claim: 'INFORMATIONAL: measured cost on this Mac', expected: 'informational', observed: { programBuildMs: buildMs, referencesMs: refs.ms, definitionMs: defAtCall.ms, rssMB: Math.round(process.memoryUsage().rss / 2 ** 20), files: svc.program().getSourceFileNames().filter((f) => !f.includes('/node_modules/') && !/lib\..*\.d\.ts$/.test(f)).length }, pass: true, severity: 'informational' });
   svc.dispose(); svc2.dispose();
 
   // ---------------------------------------------------------------- SCIP comparison candidate (run contained)
@@ -156,7 +155,7 @@ async function main() {
     check(report, { id: 'G14-scip-symbol-occurrences', claim: 'SCIP occurrences for the LedgerStore#append() symbol are extracted (a query consumer is feasible); compared with the same ground truth - INFORMATIONAL for the P3 comparison, not an endorsement', expected: 'informational', observed: { symbols: [...appendSyms], occurrences: scipScore, note: 'SCIP symbol for the interface member and each implementation differ; reference-through-implementation needs a consumer that joins relationships' }, pass: appendSyms.size > 0, severity: 'informational' });
   }
   report.inputs.comparisonCandidates = {
-    compilerBaseline: `typescript@${ts.version} LanguageService - measured above`,
+    compilerBaseline: `typescript@${tsVersion} unstable/sync API (definitions/implementations rebuilt in packages/warden/src/lookup/ts7.ts) - measured above`,
     scip: `@sourcegraph/scip-typescript@${report.versions.scipTypescript} + @scip-code/scip@${report.versions.scipBindings} (Apache-2.0) - ran contained, decoded`,
     codeGraphContext: 'codegraphcontext 0.6.13 on PyPI (MIT, Python>=3.10) - IDENTIFIED ONLY: not installed or run (Python/graph-DB footprint; tree-sitter derived => label heuristic). Unverified.',
     atlas: (() => { try { return `@opengsd/gsd-atlas ${JSON.parse(readFileSync(path.join(os.homedir(), 'projects/gsd-atlas/package.json'), 'utf8')).version} @ ${sh('git', ['-C', path.join(os.homedir(), 'projects/gsd-atlas'), 'rev-parse', '--short', 'HEAD'])} (open-gsd/gsd-atlas) - IDENTIFIED/PINNED ONLY: not run in P0 (full comparison is P3)`; } catch { return 'gsd-atlas checkout not found'; } })(),
@@ -168,13 +167,11 @@ async function main() {
   // TS: lib/target floor
   const sdkDir = path.join(base, 'sdk-ts'); mkdirSync(path.join(sdkDir, 'src'), { recursive: true });
   writeFileSync(path.join(sdkDir, 'src/a.ts'), 'export const sorted = [3, 1, 2].toSorted();\n');
-  const diag = (cfg: ts.CompilerOptions, files: string[]) => {
-    const p = ts.createProgram(files, cfg);
-    return ts.getPreEmitDiagnostics(p).map((d) => ({ code: d.code, text: ts.flattenDiagnosticMessageText(d.messageText, ' ').slice(0, 110) }));
-  };
-  const base23 = { noEmit: true, strict: true, target: ts.ScriptTarget.ES2022, types: [] as string[], skipLibCheck: true };
-  const dLow = diag({ ...base23, lib: ['lib.es2022.d.ts'] }, [path.join(sdkDir, 'src/a.ts')]);
-  const dHigh = diag({ ...base23, lib: ['lib.es2023.d.ts'] }, [path.join(sdkDir, 'src/a.ts')]);
+  // TS 7 builds a program only from a tsconfig: optionsDiagnostics serves one synthesized from these options (pre-emit diagnostics: options, syntactic, global, semantic).
+  const diag = (cfg: Record<string, unknown>, files: string[]) => optionsDiagnostics(path.dirname(files[0]), cfg, files, ['program', 'syntactic', 'global', 'semantic']).map((d) => ({ code: d.code, text: d.text.slice(0, 110) }));
+  const base23 = { noEmit: true, strict: true, target: 'ES2022', types: [] as string[], skipLibCheck: true };
+  const dLow = diag({ ...base23, lib: ['es2022'] }, [path.join(sdkDir, 'src/a.ts')]);
+  const dHigh = diag({ ...base23, lib: ['es2023'] }, [path.join(sdkDir, 'src/a.ts')]);
   const libOk = dLow.some((d) => d.code === 2550) && dHigh.length === 0;
   check(report, { id: 'G15-ts-lib-floor', claim: 'TypeScript enforces a runtime-API floor via compiler lib: Array.prototype.toSorted is rejected under lib ES2022 (TS2550) and accepted under ES2023', expected: 'ES2022 -> TS2550, ES2023 -> 0 diagnostics', observed: { es2022: dLow, es2023: dHigh }, pass: libOk });
   matrix.push({ check: 'runtime API floor via tsconfig lib/target', language: 'TypeScript/JavaScript(checkJs)', status: libOk ? 'supported' : 'unverified', evidence: 'G15' });
@@ -185,7 +182,7 @@ async function main() {
     writeFileSync(path.join(d, 'package.json'), '{"name":"x","private":true,"type":"module"}');
     const inst = spawnSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--silent', `@types/node@${v}`], { cwd: d, encoding: 'utf8', timeout: 120000 });
     writeFileSync(path.join(d, 'src/g.ts'), "import { glob } from 'node:fs';\nexport const g = glob;\n");
-    const cfg: ts.CompilerOptions = { noEmit: true, strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, lib: ['lib.es2022.d.ts'], types: ['node'], typeRoots: [path.join(d, 'node_modules', '@types')], skipLibCheck: true };
+    const cfg = { noEmit: true, strict: true, target: 'ES2022', module: 'nodenext', moduleResolution: 'nodenext', lib: ['es2022'], types: ['node'], typeRoots: [path.join(d, 'node_modules', '@types')], skipLibCheck: true };
     return { install: inst.status, diags: diag(cfg, [path.join(d, 'src/g.ts')]) };
   };
   const n18 = nodeFloor('18.19.130'); const n26 = nodeFloor('26.6.6');
@@ -197,9 +194,7 @@ async function main() {
   const depDir = path.join(base, 'sdk-dep'); mkdirSync(depDir, { recursive: true });
   writeFileSync(path.join(depDir, 'sdk.d.ts'), '/** @deprecated use newThing */ export declare function oldThing(): void;\nexport declare function newThing(): void;\n');
   writeFileSync(path.join(depDir, 'use.ts'), "import { oldThing } from './sdk';\noldThing();\n");
-  const depProg = ts.createProgram([path.join(depDir, 'use.ts')], { noEmit: true, strict: true, types: [] });
-  const sugg = ts.createLanguageService({ getCompilationSettings: () => ({ noEmit: true, strict: true, types: [] }), getScriptFileNames: () => [path.join(depDir, 'use.ts')], getScriptVersion: () => '1', getScriptSnapshot: (f) => existsSync(f) ? ts.ScriptSnapshot.fromString(readFileSync(f, 'utf8')) : undefined, getCurrentDirectory: () => depDir, getDefaultLibFileName: ts.getDefaultLibFilePath, fileExists: ts.sys.fileExists, readFile: ts.sys.readFile }).getSuggestionDiagnostics(path.join(depDir, 'use.ts')).map((d) => ({ code: d.code, text: ts.flattenDiagnosticMessageText(d.messageText, ' ') }));
-  void depProg;
+  const sugg = optionsDiagnostics(depDir, { noEmit: true, strict: true, types: [] }, [path.join(depDir, 'use.ts')], ['suggestion'], path.join(depDir, 'use.ts'));
   check(report, { id: 'G17-ts-deprecated-api', claim: 'use of an SDK API marked @deprecated is detected as a compiler suggestion diagnostic (TS6385)', expected: 'code 6385', observed: sugg, pass: sugg.some((d) => d.code === 6385) });
   matrix.push({ check: 'deprecated SDK API usage (@deprecated)', language: 'TypeScript', status: sugg.some((d) => d.code === 6385) ? 'supported' : 'unverified', evidence: 'G17' });
 
