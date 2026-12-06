@@ -34,7 +34,17 @@
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label",
     "laterFix": "https://github.com/open-gsd/gsd-core/pull/493"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "defect needs a repo-lint/CI-aware reviewer, and stored quote (item 7)",
+     "verdict": "holds",
+     "evidence": "Post-image lines tests/bug-1974-context-exhaustion-record.test.cjs:129-131 are all '+' lines in PR 482 (the replacement comment x2 and `cleanup(tmpDir);`). Fix PR 493 (merged 2026-05-29T22:13:44Z) body: '#482 (commit 668708762) removed the afterEach outer retry guard, assuming `rmSync`'s internal `maxRetries:20`/`retryDelay:250` (~5s) was sufficient. Under windows-2022 CI load it is not' and '#482's PR CI used affected-test scoping that skipped the full Windows matrix'. A diff-only reviewer can only ask for evidence that rmSync's retry suffices on Windows; the EBUSY itself is not provable from the diff, so detectability is low. Quote check: candidates/prs.json stores 'Re-adds the guard removed in #482. Refs #490. (restore bounded Windows EBUSY cleanup retry in afterEach)'; the first two sentences are verbatim in a code comment added by PR 493's diff (tests/bug-1974-context-exhaustion-record.test.cjs, `// Re-adds the guard removed in #482. Refs #490.`), NOT in the PR 493 body; the parenthesis is a paraphrase of the PR 493 title ('restore bounded Windows EBUSY cleanup retry in bug-1974 afterEach'). #482 and #490 are referenced in the body.",
+     "recommendation": "Keep the case. Replace the stored quote with the verbatim body sentence above, or label the current one as diff-comment plus title paraphrase."
+    }
+   ]
   },
   {
    "id": "pr-2031",
@@ -54,7 +64,17 @@
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label",
     "laterFix": "https://github.com/open-gsd/gsd-core/pull/2033"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "defect needs a repo-lint/CI-aware reviewer",
+     "verdict": "holds",
+     "evidence": "Line tests/surface-empty-manifest-agents.test.cjs:29 is the added afterEach with two raw `fs.rmSync(...)` calls inside `try {} catch {}`. Fix PR 2033 (merged 2026-07-05T22:01:28Z): 'used raw fs.rmSync() in afterEach, which trips the local/no-raw-rmsync-in-tests eslint rule' (rule file eslint-rules/no-raw-rmsync-in-tests.cjs exists on main). Seeing it needs knowledge of that repo rule, i.e. repo-lint-aware. A diff-only reviewer can also flag, in the same file: test at line 44 is titled 'agents still preserved' but its assertion at line 55 expects them pruned (title contradicts body), and the empty `catch {}` swallowing cleanup errors.",
+     "recommendation": "Keep. Evidence also holds for a diff-only flag on the line-29 empty catch and the test-title contradiction."
+    }
+   ]
   },
   {
    "id": "pr-3656",
@@ -74,7 +94,17 @@
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label",
     "laterFix": "https://github.com/open-gsd/gsd-core/pull/3665"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "defect findable from the diff itself",
+     "verdict": "holds",
+     "evidence": "tests/gsd-check-update-worker-platform-gate.test.cjs:201 snapshots the real hooks/ and :219-222 `assert.deepEqual(realHooksAfter, realHooksBefore, ...)`, while the same PR's own comments (tests/helpers/cold-runtime-lib-fixture.cjs:~62, test header) say hooks/ gains and loses `.dist-staging-<pid>` entries because up to nine test files run build-hooks.js concurrently. The exact-equality assertion contradicts that, visible with no CI. Fix PR 3665 (merged 2026-08-19T13:00:40Z): 'The guard added in #3656 ... compared a raw directory listing before and after \u2014 and failed on the remote runner' (diff `- '.dist-staging-20858'`).",
+     "recommendation": "Keep; diff-only reviewable."
+    }
+   ]
   },
   {
    "id": "pr-5685",
@@ -174,7 +204,17 @@
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label",
     "laterFix": "https://github.com/open-gsd/gsd-core/pull/6093"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "defect needs workflow-concurrency knowledge",
+     "verdict": "holds",
+     "evidence": ".github/workflows/test.yml:11-16 adds `types: [opened, synchronize, reopened, labeled, unlabeled]`; the added comment itself says 'Every label event runs the whole workflow'. test.yml (outside the diff context, at the PR base) has `concurrency: group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}  cancel-in-progress: true`, so every label event cancels the in-flight run. Fix PR 6093 (merged 2026-11-09T11:36:43Z): '#6074 added labeled/unlabeled to the Tests pull_request trigger. Every label change started a full Tests run and cancelled the run in progress'. PR 6074's own body lists this under 'Known limits', so the author knew the cost.",
+     "recommendation": "Keep, but note it is findable only by a reviewer who opens test.yml's concurrency block, not from the diff alone."
+    }
+   ]
   },
   {
    "id": "pr-585",
@@ -274,7 +314,17 @@
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label",
     "laterFix": "https://github.com/open-gsd/gsd-core/pull/395"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "defect findable from the diff plus docs hunk",
+     "verdict": "holds",
+     "evidence": "scripts/affected-tests-lib.cjs:16 adds DEFAULT_SMOKE_TESTS = ['tests/release-tarball-smoke.install.test.cjs'] and :112-113 selects it whenever nothing else maps, on every PR lane. The same diff rewrites docs/TESTING-SUITES.md:70 to 'install and slow remain main/release push-only checks' and .github/workflows/test.yml comments 'Install/slow remain push-only', so an install-suite file as the PR smoke fallback contradicts the diff's own text. Fix PR 395 (merged 2026-05-28T00:21:43Z): 'The release-tarball-smoke.install.test.cjs smoke fallback in particular failed on windows-latest, 24 with install_failed' and 'pickAffectedTests could also pull install/slow via reverse-index or stem match'.",
+     "recommendation": "Keep; diff-only reviewable. Also visible: the workflow change replaces full unit/integration/security PR runs with affected-only runs."
+    }
+   ]
   },
   {
    "id": "pr-4230",
@@ -313,7 +363,17 @@
     "mergedAt": "2026-08-06T06:56:08Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "change",
+     "evidence": "Whole diff read (166 lines). Defects a diff-only reviewer can flag: (a) tests/graphify.test.cjs:611,626,640,654,714 use `cmd === 'graphify' ? 'X\\n' : 'X\\n'`, a ternary with identical branches, while the added comment at ~line 606 says the mock is 'command-aware'; the mock is not command-aware, so those tests do not exercise the python3 identity call separately. (b) src/graphify.cts:184 `pyPackageConfirmed = !pyVerify.error && ...` proves the graphifyy package is installed, not that the `graphify` binary on PATH belongs to it, so a foreign binary on PATH with graphifyy installed still reports compatible (the changeset claims identity is verified). Merge-time CI (gh pr view statusCheckRollup): no failing checks.",
+     "recommendation": "Not a clean case on a strict diff-only read: owner decides between dropping it from the clean set and accepting (a)/(b) as minor."
+    }
+   ]
   },
   {
    "id": "pr-4006",
@@ -332,7 +392,16 @@
     "mergedAt": "2026-08-28T17:50:37Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (100 lines). gsd-core/workflows/execute-plan.md: the `[ -f ... ]`/`INTERRUPTED_ID=$(cat ...)` block now precedes `rm -f .planning/current-agent-id.txt`; the new test asserts that order. The allowlist line move 416 -> 419 in tests/no-bare-gsd-tools-command-position.test.cjs equals the net +3 lines added above it. No defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-1621",
@@ -351,7 +420,16 @@
     "mergedAt": "2026-06-23T23:17:04Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (115 lines). src/runtime-hooks-surface.cts:253-272 rewrites a mise versioned path to <data>/shims/node only if existsSync(shim) (line 271), else returns execPath unchanged; tests cover POSIX, Windows .exe, backslash input, custom data dir, shim absent, non-mise path. No defect found in the diff. Unknown (cannot verify from a diff): whether a mise shim works as a hook command when mise is not on the hook's PATH, and whether Windows shims are named node.exe. Merge-time CI (gh pr view statusCheckRollup): only 'Delete merged PR branch' failed (housekeeping)."
+    }
+   ]
   },
   {
    "id": "pr-577",
@@ -370,7 +448,16 @@
     "mergedAt": "2026-06-01T13:52:40Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (94 lines). get-shit-done/bin/lib/core.cjs:1859 and ~1895 add the `else` fallbacks to CANONICAL_CONFIG_DEFAULTS.effort; that identifier is imported in core.cjs at the merge commit (core.cjs:37 `CONFIG_DEFAULTS: CANONICAL_CONFIG_DEFAULTS`), so no ReferenceError. Lint-level nits only: tests/bug-492-effort-manifest-fallback.test.cjs:7 (`path`) and :9 (`CONFIG_DEFAULTS`) are imported and unused, and the 2nd and 4th tests assert the same thing. No behavioural defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-1552",
@@ -389,7 +476,16 @@
     "mergedAt": "2026-06-22T03:30:28Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (74 lines). src/roadmap.cts: checklistPattern gains `[.-]\\d+` so `1-01` is no longer truncated to `1`; the added test covers `Phase 1-01/1-02/2-01` with matching headings. No defect found. Merge-time CI (gh pr view statusCheckRollup): only 'Delete merged PR branch' failed (housekeeping)."
+    }
+   ]
   },
   {
    "id": "pr-3140",
@@ -408,7 +504,17 @@
     "mergedAt": "2026-08-07T10:16:22Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "unknown",
+     "evidence": "Diff read (97 lines). src/state.cts:1395 adds `else if (derDate === exDate)` that copies the frontmatter last_activity_desc over the body-derived one. The doc comment above preferNewerLastActivity (src/state.cts at merge 80ec0791, ~1366-1378) says it is applied at both the write seam (syncStateFrontmatter) and the read seam (cmdStateJson), so the new branch also runs on writes that legitimately change the same-day body description. The added test covers only `state planned-phase`. Whether that is a regression was NOT tested (no build or run). Later signals, none proving a defect: issue #3258 describes this enforcement living in preferNewerLastActivity and PR #3447 (merged 2026-08-14) removes the desc handling from it after moving the policy into applyStatePreservation, and states the #3052 same-date scenarios still pass. Merge-time CI (gh pr view statusCheckRollup): no failing checks.",
+     "recommendation": "Treat 'clean' as unverified: a diff-only reviewer could reasonably raise the same-day-update question. Owner decides whether to keep it."
+    }
+   ]
   },
   {
    "id": "pr-4048",
@@ -427,7 +533,16 @@
     "mergedAt": "2026-08-29T18:11:40Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (66 lines). Removes `model: sonnet` from agents/gsd-mempalace-curator.md; the new tests assert no agent frontmatter has a model: pin and that the catalog entry exists with golden/balanced = sonnet. No defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-4420",
@@ -446,7 +561,16 @@
     "mergedAt": "2026-09-07T15:47:44Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (61 lines). tests/helpers/shipped-command-scan.cjs: IO-number detection now requires `/^0+$/.test(curMask)` (every char unquoted) in addition to the digit test; new rows cover `\"2\">out`, `'2' > out`, `2\"3\">out` and keep the `2>&1` negative control. No defect found. Merge-time CI (gh pr view statusCheckRollup): only 'Delete merged PR branch' failed (housekeeping)."
+    }
+   ]
   },
   {
    "id": "pr-1546",
@@ -465,7 +589,16 @@
     "mergedAt": "2026-06-21T19:09:21Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (66 lines). tests/no-phantom-issue-refs.test.cjs:39 `entry.isFile() && SCAN_EXT...` also skips valid symlinks to files, not only broken ones; the added comment states symlinks are intentionally excluded, so this is disclosed, not hidden. Test nit: line 93 `() => found.length && walk(...)...` is a weak guard. No defect found. Merge-time CI (gh pr view statusCheckRollup): changeset-lint, docs-lint, 'Pull request template format' and 'Issue link required' failed at merge (PR-metadata checks; PR carried the no-changelog label), not code checks."
+    }
+   ]
   },
   {
    "id": "pr-3396",
@@ -484,7 +617,16 @@
     "mergedAt": "2026-08-13T00:08:35Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (59 lines). SKIP_DIRS gains '.claude' and '.planning' (matched by dirent name at any depth). `git ls-tree -r` at the merge commit bd31cf2 lists no tracked path under any .claude/ or .planning/ directory, so no shipped text escapes the scan. The new test is non-vacuous (sentinel regex proven to match). No defect found. Merge-time CI (gh pr view statusCheckRollup): changeset-lint, default-flip-documentation, docs-lint, 'Pull request template format', validate-title and 'Issue link required' failed at merge (PR-metadata checks; no-changelog label), not code checks."
+    }
+   ]
   },
   {
    "id": "pr-4062",
@@ -503,7 +645,16 @@
     "mergedAt": "2026-08-29T21:24:40Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (129 lines). tests/helpers/overlay-repo.cjs skips non-regular entries (`else if (!srcStat.isFile()) continue`) and gains opts.root; tests/helpers/cold-runtime-lib-fixture.cjs skips entries that are neither file nor directory, which now also skips symlinks in hooks/; `git ls-tree -r` at the merge commit 90fff40 shows no mode-120000 entries under hooks/, so nothing is lost today. Socket test is POSIX-guarded. No defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-2023",
@@ -522,7 +673,16 @@
     "mergedAt": "2026-07-05T18:02:53Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (121 lines). src/config.cts: Number.isFinite replaces !isNaN, project_code kept as the raw string, context_window validator requires a finite positive integer. Test nit: tests/config.test.cjs:710 wraps its assertions in assert.doesNotThrow, a pointless wrapper (an inner assert failure still fails the test); style only, not a defect. No defect found. Merge-time CI (gh pr view statusCheckRollup): only 'Pull request template format' failed (PR-metadata check)."
+    }
+   ]
   },
   {
    "id": "pr-1130",
@@ -541,7 +701,16 @@
     "mergedAt": "2026-06-12T21:33:26Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (124 lines). src/commands.cts groupFilesBySubrepo scans the same-first-segment bucket for the longest matching prefix (ties keep the first, `String(repo).length` tolerates non-string entries); the old 'first-match' test is inverted to the new contract and four tests added. No defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-4534",
@@ -560,7 +729,16 @@
     "mergedAt": "2026-09-09T03:38:23Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (92 lines). src/state.cts cmdStatePlannedPhase fails with `phase required (--phase <N>)` before touching STATE.md for null/empty/whitespace; phase 0 stays valid (`String(0).trim()` is '0'); tests cover missing, flag-shaped, empty, whitespace and phase zero. No defect found. Merge-time CI (gh pr view statusCheckRollup): only 'Delete merged PR branch' failed (housekeeping)."
+    }
+   ]
   },
   {
    "id": "pr-3935",
@@ -579,7 +757,16 @@
     "mergedAt": "2026-08-27T16:15:22Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (184 lines). hooks/gsd-graphify-update.sh:40 `[ -f .planning/config.json ] || exit 0` and the CI test now precede the node spawn; the later `[ -f ... ]` guard is removed, equivalent because Gate 0 already exits. Remaining 'Gate N' references in tests/graphify-auto-update.slow.test.cjs are Gate 0/1 only, so the renumbering leaves no stale reference there. Nit: `DEFAULT_BRANCH=\"\"` is now assigned and immediately reassigned. No defect found. Merge-time CI (gh pr view statusCheckRollup): no failing checks."
+    }
+   ]
   },
   {
    "id": "pr-848",
@@ -598,7 +785,16 @@
     "mergedAt": "2026-06-08T02:03:49Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (144 lines). Deletes .github/workflows/pr-gate.yml and every in-repo reference to the size-check required check (two rulesets, scripts/setup-branch-protection.sh, scripts/ci-test-scope.cjs, tests/ci-test-scope.test.cjs). GitHub code search on current main finds no 'size-check' or 'size/XL' and only unrelated 'pre-pr-gate.sh' mentions of 'pr-gate'. Cannot verify from a diff: the live repository ruleset (outside the repo files). Merge-time CI (gh pr view statusCheckRollup): 'Pull request template format' and 'Issue link required' failed (PR-metadata checks)."
+    }
+   ]
   },
   {
    "id": "pr-3317",
@@ -617,7 +813,16 @@
     "mergedAt": "2026-08-10T15:24:05Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (62 lines, docs only). TESTING-STANDARDS.md at the merge commit 3763d96 has '### 6. Counter-tests for negative space' and '### 4. Test the claimed path', matching the 'contract 6' and 'contract 4' references; the anchor #standing-rule-assert-the-degraded-verdict-not-just-did-not-throw matches the new heading. Unknown: the claims about tests/worktree-safety.test.cjs pre-fix shape and '1 true positive against 3 false positives' (not checked). Merge-time CI (gh pr view statusCheckRollup): changeset-lint, docs-lint, 'Pull request template format', validate-title and 'Issue link required' failed at merge (docs-lint and the other four are PR-metadata or docs-structure checks; no-changelog label)."
+    }
+   ]
   },
   {
    "id": "pr-4684",
@@ -636,7 +841,16 @@
     "mergedAt": "2026-09-13T07:44:52Z",
     "snapshotDate": "2026-12-06",
     "expectationLabelledBy": "agent-mined (proof/p7/candidates/prs.json, mined_at 2026-11-19T04:08:24Z); not a human label"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "clean PR read line by line",
+     "verdict": "holds",
+     "evidence": "Diff read (222 lines). Replaced literals keep their values: PROBE_TIMEOUT_MS = 15000 and QUICK_SPAWN_TIMEOUT_MS = 10000 in tests/helpers/timeouts.cjs at merge ccb39ae match the old 15000 and 10000; the local constants 30000 and 120000 equal the old 30_000 and 120_000. The allowlist file is deleted and eslint.config.mjs stops importing it; the four listed files are the only exemptions and each is migrated in the diff. Merge-time CI (gh pr view statusCheckRollup): no failing checks (so lint passed with the allowlist gone)."
+    }
+   ]
   },
   {
    "id": "issue-4869",
@@ -1104,7 +1318,17 @@
      "on": "2026-08-29"
     },
     "basis": "maintainer label approved-enhancement"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "approved-enhancement but looks like a chore",
+     "verdict": "change",
+     "evidence": "Labels approved-enhancement only; body is the maintenance-task template, checked box 'This does not change user-facing behavior', type 'Refactoring / code quality'. Comment trek-e 2026-08-29T16:29:35Z: 'Pure refactor \u2014 no behavior change' and 'PR #4038 ... was auto-closed only for lacking a pre-approved issue \u2014 this issue supplies that approval'. So approved-enhancement here is the repo's pre-approval gate for any PR. Closed completed 2026-10-31.",
+     "recommendation": "Recommend drop (owner decides)."
+    }
+   ]
   },
   {
    "id": "issue-4521",
@@ -1138,7 +1362,17 @@
      "on": "2026-09-08"
     },
     "basis": "maintainer label approved-enhancement"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "approved-enhancement but looks like a chore",
+     "verdict": "change",
+     "evidence": "Labels approved-enhancement + 'type: chore'; body is a file list for a mechanical timeout-literal migration (epic #4445) with a definition of done. Comment trek-e 2026-09-08T17:49:12Z: 'the maintainer confirmed directly that epic #4445's batch children are approved for work ... adding approved-enhancement' ; i.e. the label is an approval gate applied to a whole epic's children, not a kind judgement. The proposed outcome feature-proposal needs scope, acceptance criteria, alternatives and migration, none of which a fully specified mechanical batch has.",
+     "recommendation": "Recommend drop (owner decides): the expectation rests on a process label, not on a feature request."
+    }
+   ]
   },
   {
    "id": "issue-5560",
@@ -1173,7 +1407,17 @@
      "on": "2026-10-20"
     },
     "basis": "maintainer label approved-enhancement"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "approved-enhancement but looks like a chore",
+     "verdict": "change",
+     "evidence": "Labels approved-enhancement, 'area: installer', 'type: chore'; template section 'What is the maintenance task?'; body says 'Approved by the maintainer as part of the #5556 deployment plan' and has a Done-when checklist. No comments. Same process-label pattern as #4521.",
+     "recommendation": "Recommend drop (owner decides)."
+    }
+   ]
   },
   {
    "id": "issue-73",
@@ -1314,7 +1558,16 @@
      "on": "2026-08-28"
     },
     "basis": "maintainer label approved-feature"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Comment trek-e 2026-08-28T13:42:45Z: 'Duplicate \u2014 the canonical Phase-1 sub-issue already exists as #3970 ... Closing this duplicate.' Bot comment lists #3970 at similarity 100%. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-646",
@@ -1351,7 +1604,16 @@
      "on": "2026-06-14"
     },
     "basis": "maintainer label wontfix"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Labels wontfix + area: installer. Comment 2026-06-03T12:30:54Z: 'the code observation is right, but the premise is a misdiagnosis' (supports not-actionable) but ends by asking for install command, version, OS and `ls -la ~/.claude/skills/`; closing comment 2026-06-14T13:06:48Z: 'Closing as stale (no response to info request) ... This isn't a rejection ... the underlying symptom may well be a real installer bug'. The wontfix label contradicts the maintainer's own closing text, so both not-actionable and needs-info are defensible. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-2696",
@@ -1496,7 +1758,17 @@
      "on": "2026-09-21"
     },
     "basis": "maintainer label wontfix"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "wontfix closed as not reproduced",
+     "verdict": "holds",
+     "evidence": "Maintainer comment trek-e 2026-09-21T00:21:23Z: 'Reproduced: no' against current next, and the mechanism is 'fixed by f56ffa86ab ... fix(#3581) ... (#3603)', shipped in v1.11.0, the version the reporter says is installed; closed not_planned. So the thread supports not-actionable in the ADR 0028 sense (already fixed), not merely 'could not reproduce'. The model only sees the body plus comments, and the comment states the fix commit.",
+     "recommendation": "Keep. Optionally reword the reason from 'could not reproduce' to 'already fixed in v1.11.0 by #3603'."
+    }
+   ]
   },
   {
    "id": "issue-5494",
@@ -1571,7 +1843,16 @@
      "on": "2026-05-24"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Comment 2026-05-24T14:12:55Z sets needs-info (asks for a failing CI log), but comment 14:14:49Z two minutes later: 'Superseded \u2014 the exclude sdk tests direction is rejected ... do not lose test coverage'. Labels enhancement + approved-enhancement + needs-info conflict and the final state is a rejection. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-381",
@@ -1610,7 +1891,16 @@
      "on": "2026-05-29"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Comment 2026-06-11T21:28:44Z reclassifies chore -> bug with Claude Code docs as grounding; labels include confirmed-bug alongside needs-info; closed completed 2026-06-12. An unrelated user confirmed real impact on 2026-06-11T09:53:34Z. The info request was resolved, final state is a confirmed bug. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-1650",
@@ -1648,7 +1938,17 @@
      "on": "2026-06-24"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "change",
+     "evidence": "Body as filed has empty 'GSD Configuration' and 'Error output' sections and a generic repro. trek-e unlabeled needs-triage and labeled needs-info at 2026-06-24T12:18:51Z with comment 12:18:16Z asking three specific questions ('Which config knob did you actually set?', whether `gsd update` was run, what the installed agent frontmatter `model:` line shows); the reporter answered at 12:27:28Z. The current drop reason judges the final state (resolved bug, closed 2026-06-25 not_planned). If outcomes are judged against the issue as filed, needs-info is the supported outcome; if against the final state, drop holds. REVIEW.md says discussion is not part of the input, which favours as-filed.",
+     "recommendation": "Recommend restoring as keep (needs-info) if the owner accepts the as-filed rule; otherwise drop holds."
+    }
+   ]
   },
   {
    "id": "issue-1697",
@@ -1684,7 +1984,16 @@
      "on": "2026-06-25"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Body is a detailed 3.8k-character report; trek-e 2026-06-25T13:25:01Z confirms the W002 claim persists on 1.6.0 and only asks for real data on the secondary W007 claim; closed 'closing since no follow up' 2026-07-07; later commenter reproduced. As filed this is a likely-bug, so needs-info would be wrong. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-1989",
@@ -1722,7 +2031,16 @@
      "on": "2026-07-03"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "dropped issue re-check",
+     "verdict": "holds",
+     "evidence": "Labels enhancement + needs-info + capability-candidate; comment 2026-07-03T13:14:45Z sets provisional needs-info over a design objection (install-time converter fallout), not missing facts; the maintainer later conceded an incorrect claim (2026-07-03T19:59:47Z) and the thread ends in agreement, closed completed 2026-07-04. Drop holds."
+    }
+   ]
   },
   {
    "id": "issue-2167",
@@ -1759,7 +2077,17 @@
      "on": "2026-07-11"
     },
     "basis": "maintainer label needs-info"
-   }
+   },
+   "agentChecks": [
+    {
+     "checkedAt": "2026-12-06",
+     "checkedBy": "agent (claude-sonnet-5-5), primary-source read of gh pr diff / gh issue view --comments; unsigned, ownerReviewed stays false",
+     "item": "needs-info coverage is one issue",
+     "verdict": "holds",
+     "evidence": "Thread supports needs-info: trek-e 2026-07-11T13:42:41Z 'it isn't reproducible yet, so a few things need pinning down', follow-up 13:54:35Z on retest against 1.7.0-rc.5, closed 2026-07-26T20:46:53Z 'closing due to lack of response'; labels bug + needs-info only. Coverage is thin. Closed-issue candidates found in open-gsd/gsd-core where the maintainer asked the reporter for specific information and the reporter never replied (not entries; nothing added to cases): #2052 (needs-info label by trek-e 2026-07-07T12:19:36Z; body has '[version/commit to be added]'; asked which command was run, since /gsd-new-progress does not exist; closed stale 2026-08-14; body 5926 chars, over issues.json's 4000-char cap); #3553 (needs-reproduction by trek-e 2026-08-15T22:34:58Z; asks for .gitmodules topology, nesting depth and which surfaces bite; closed 'due to lack of response' 2026-08-28); #3580 (needs-reproduction 2026-08-17T13:22:56Z; body says 'Version observed: not recorded'; trek-e could not reproduce and asked for version and exact invocation; closed 'due to lack of response' 2026-08-28). Weaker: #47 (migrated issue by trek-e; needs-info, then needs-reproduction/awaiting-retest, then needs-info again; auto-closed 2026-06-01 for no reply; body 4250 chars; carries both labels). Not suitable: #652 (reporter answered and withdrew the proposal), #1748 (reporter answered, root cause was a local shim). The labels on #3553 and #3580 are needs-reproduction, a sibling of needs-info, not the same label; the owner decides whether they count.",
+     "recommendation": "2167 stays. Owner decides whether to add #2052 (strongest), #3553, #3580, and whether #1650 (below) is restored. No target count is implied."
+    }
+   ]
   }
  ]
 }
