@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { branchRulesFromRulesets, evaluateMerge, linkedIssueResolution, bindingFor } from '../src/merge/gates.ts';
+import { branchRulesFromProtection, branchRulesFromRulesets, readBranchRules, evaluateMerge, linkedIssueResolution, bindingFor } from '../src/merge/gates.ts';
 import type { BranchRules, MergeInput } from '../src/merge/gates.ts';
 import { newLedger } from '../src/state/model.ts';
 import { buildPolicy } from '../src/config/snapshot.ts';
@@ -66,4 +66,24 @@ test('a linked issue is resolved only after the merge is confirmed at the head t
   const ok = linkedIssueResolution([3, 4], { merged: true, head: b.expectedHead }, b); assert.deepEqual(ok.resolve, [3, 4]); assert.deepEqual(ok.keepOpen, []);
   const notMerged = linkedIssueResolution([3], { merged: false, head: b.expectedHead }, b); assert.deepEqual(notMerged.resolve, []); assert.equal(notMerged.keepOpen[0].issue, 3); assert.match(notMerged.keepOpen[0].reason, /not merged/);
   const moved = linkedIssueResolution([3], { merged: true, head: 'otherhead000' }, b); assert.deepEqual(moved.resolve, []); assert.match(moved.keepOpen[0].reason, /head/);
+});
+
+// #107: classic branch protection (GET /repos/{r}/branches/{branch}/protection). Shape from the GitHub REST docs.
+test('classic protection yields its checks (contexts and checks[]), strict policy, approval count and unobservable requirements', () => {
+  const r = branchRulesFromProtection({ url: 'u', required_status_checks: { strict: true, contexts: ['a'], checks: [{ context: 'a', app_id: null }, { context: 'b', app_id: 5 }] }, required_pull_request_reviews: { required_approving_review_count: 2, require_code_owner_reviews: true, require_last_push_approval: true, dismiss_stale_reviews: false }, required_conversation_resolution: { enabled: true }, enforce_admins: { enabled: true } }, who);
+  assert.deepEqual([...r.requiredChecks!].sort(), ['a', 'b']); assert.equal(r.strictUpToDate, true); assert.equal(r.requiredApprovals, 2); assert.deepEqual([...r.unverifiable!].sort(), ['code owner review', 'last-push approval', 'review thread resolution']);
+});
+test('classic protection that sets nothing Warden models, or null (404 not protected), requires nothing; malformed input throws', () => {
+  for (const p of [{}, null]) { const r = branchRulesFromProtection(p, who); assert.deepEqual(r.requiredChecks, []); assert.equal(r.requiredApprovals, 0); assert.equal(r.strictUpToDate, false); }
+  for (const p of ['x', [], { required_status_checks: { contexts: 'a' } }, { required_status_checks: { checks: [{}] } }, { required_pull_request_reviews: {} }]) assert.throws(() => branchRulesFromProtection(p, who), /branch rules/i);
+});
+test('readBranchRules: classic-only, ruleset-only and both; an error on either side throws; neither observed is undefined', () => {
+  const classic = { protection: { required_status_checks: { strict: true, contexts: ['c'] }, required_pull_request_reviews: { required_approving_review_count: 1 } } };
+  const ruleset = { rules: [pr(0, { require_code_owner_review: true }), { type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'r' }] } }] };
+  const c = readBranchRules({ branchRules: { rules: [] }, branchProtection: classic }, who)!; assert.deepEqual(c.requiredChecks, ['c']); assert.equal(c.requiredApprovals, 1); assert.equal(c.strictUpToDate, true);
+  const r = readBranchRules({ branchRules: ruleset, branchProtection: { protection: null } }, who)!; assert.deepEqual(r.requiredChecks, ['r']); assert.equal(r.strictUpToDate, false); assert.deepEqual(r.unverifiable, ['code owner review']);
+  const b = readBranchRules({ branchRules: ruleset, branchProtection: classic }, who)!; assert.deepEqual([...b.requiredChecks!].sort(), ['c', 'r']); assert.equal(b.requiredApprovals, 1); assert.equal(b.strictUpToDate, true); assert.deepEqual(b.unverifiable, ['code owner review']);
+  assert.throws(() => readBranchRules({ branchRules: ruleset, branchProtection: { error: 'boom' } }, who), /boom/);
+  assert.throws(() => readBranchRules({ branchProtection: { error: 'boom' } }, who), /boom/);
+  assert.equal(readBranchRules({}, who), undefined);
 });

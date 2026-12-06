@@ -11,7 +11,7 @@ import type { Decision } from '../approvals/approvals.ts';
 import { iso } from '../util.ts';
 import { evaluateClock } from '../sweep/clocks.ts';
 import type { IssueState, PullInfo } from '../github/store.ts';
-import { bindingFor, branchRulesFromRulesets, evaluateMerge } from '../merge/gates.ts';
+import { bindingFor, evaluateMerge, readBranchRules } from '../merge/gates.ts';
 import type { BranchRules } from '../merge/gates.ts';
 import type { PauseFile, PauseKV } from '../merge/model-pause.ts';
 import { decideIntake } from '../tasks/intake.ts';
@@ -425,14 +425,11 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   // W-40: read the pause file once. A record that cannot be read stops the merge; it never reads as "no pause".
   let pause: PauseKV | undefined;
   if (c.pause) { try { const file: PauseFile | null = c.pause.read(); pause = { read: () => file, write: () => {} }; } catch (e) { return silent(`merge-pause-unreadable:${(e as Error).message}`); } }
-  // W-47: the base branch's own rules, as the store read them, are applied on top of warden.yml (the stricter approval count wins). Rules that were observed but cannot be read never read as "no rules".
+  // W-47: the base branch's own rules (rulesets and classic branch protection), as the store read them, are applied on top of warden.yml (the stricter approval count wins). Rules that were observed but cannot be read never read as "no rules".
   const who = { approvals: pull.approvals.map((login) => ({ login })), factoryLogins: m.factoryLogins };
   let rules: BranchRules = { requiredApprovals: m.requiredApprovals, ...who };
-  if (pull.branchRules) {
-    if ('error' in pull.branchRules) return silent(`merge-branch-rules-unreadable:${pull.branchRules.error}`);
-    try { const r = branchRulesFromRulesets(pull.branchRules.rules, who); rules = { ...r, requiredApprovals: Math.max(r.requiredApprovals, m.requiredApprovals) }; }
-    catch (e) { return silent(`merge-branch-rules-unreadable:${(e as Error).message}`); }
-  }
+  try { const r = readBranchRules(pull, who); if (r) rules = { ...r, requiredApprovals: Math.max(r.requiredApprovals, m.requiredApprovals) }; }
+  catch (e) { return silent(`merge-branch-rules-unreadable:${(e as Error).message}`); }
   const input = { ledger: l, pull, review: l.review ? { head: l.review.head, policyDigest: l.review.policyDigest, severities: l.review.severities, model: l.review.provenance?.model } : null, pause, gates: m.gates, policy: c.policy,
     rules, checks: pull.checks, behindBase: pull.behindBase, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
   const v = evaluateMerge(input);

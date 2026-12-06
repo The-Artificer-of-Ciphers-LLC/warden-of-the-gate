@@ -19,10 +19,53 @@ export interface BranchRules { requiredApprovals: number; approvals: Array<{ log
   requiredChecks?: string[]; /** The "require branches to be up to date" policy. */ strictUpToDate?: boolean;
   /** Requirements the rules set that Warden has no way to observe (code owner review, last-push approval, review thread resolution): each floors at a maintainer decision. */
   unverifiable?: string[] }
+/** #107: read classic branch protection (`GET /repos/{repo}/branches/{branch}/protection`, 200 body) into BranchRules. `null` (GitHub's 404 "Branch not protected") is no requirement. Shape per the GitHub REST docs:
+ *  `required_status_checks: { strict, contexts: string[], checks: [{ context, app_id }] }`, `required_pull_request_reviews: { required_approving_review_count, require_code_owner_reviews, require_last_push_approval }`, `required_conversation_resolution: { enabled }`.
+ *  Malformed input throws. Protection settings Warden does not model (linear history, signatures, push restrictions, admin enforcement) are ignored. */
+export function branchRulesFromProtection(protection: unknown, who: Pick<BranchRules, 'approvals' | 'appLogin' | 'factoryLogins'>): BranchRules {
+  const base = { approvals: who.approvals, appLogin: who.appLogin, factoryLogins: who.factoryLogins };
+  if (protection === null) return { requiredApprovals: 0, ...base, requiredChecks: [], strictUpToDate: false, unverifiable: [] };
+  if (!protection || typeof protection !== 'object' || Array.isArray(protection)) return bad('classic protection is not an object');
+  const pr = protection as { required_status_checks?: Record<string, unknown> | null; required_pull_request_reviews?: Record<string, unknown> | null; required_conversation_resolution?: { enabled?: unknown } | null };
+  const checks = new Set<string>(); let strict = false; let approvals = 0; const unverifiable = new Set<string>();
+  const sc = pr.required_status_checks;
+  if (sc != null) {
+    if (typeof sc !== 'object') bad('required_status_checks is not an object');
+    const { contexts, checks: named } = sc as { contexts?: unknown; checks?: unknown };
+    if (contexts !== undefined && !(Array.isArray(contexts) && contexts.every((c) => typeof c === 'string'))) bad('required_status_checks.contexts is not a list of names');
+    if (named !== undefined && !(Array.isArray(named) && named.every((c) => c && typeof (c as { context?: unknown }).context === 'string'))) bad('required_status_checks.checks is not a list of checks');
+    for (const c of (contexts as string[] | undefined) ?? []) checks.add(c);
+    for (const c of (named as Array<{ context: string }> | undefined) ?? []) checks.add(c.context);
+    if (sc.strict === true) strict = true;
+  }
+  const rv = pr.required_pull_request_reviews;
+  if (rv != null) {
+    if (typeof rv !== 'object') bad('required_pull_request_reviews is not an object');
+    const n = rv.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('required_pull_request_reviews has no review count');
+    approvals = n as number;
+    if (rv.require_code_owner_reviews === true) unverifiable.add('code owner review');
+    if (rv.require_last_push_approval === true) unverifiable.add('last-push approval');
+  }
+  if (pr.required_conversation_resolution?.enabled === true) unverifiable.add('review thread resolution');
+  return { requiredApprovals: approvals, ...base, requiredChecks: [...checks], strictUpToDate: strict, unverifiable: [...unverifiable] };
+}
+
+/** #107: the branch's requirements from everything the store observed, rulesets and classic protection together, each taking the strictest reading (highest approval count, union of checks, strict if either is strict, union of unverifiable).
+ *  `undefined` when neither was introspected. Throws when either read failed or cannot be parsed: unreadable rules never read as "no rules". */
+export function readBranchRules(pull: Pick<PullInfo, 'branchRules' | 'branchProtection'>, who: Pick<BranchRules, 'approvals' | 'appLogin' | 'factoryLogins'>): BranchRules | undefined {
+  const parts: BranchRules[] = [];
+  for (const o of [pull.branchRules, pull.branchProtection]) {
+    if (!o) continue;
+    if ('error' in o) throw new Error(o.error);
+    parts.push('rules' in o ? branchRulesFromRulesets(o.rules, who) : branchRulesFromProtection(o.protection, who));
+  }
+  if (!parts.length) return undefined;
+  return { requiredApprovals: Math.max(...parts.map((r) => r.requiredApprovals)), ...who, requiredChecks: [...new Set(parts.flatMap((r) => r.requiredChecks ?? []))], strictUpToDate: parts.some((r) => r.strictUpToDate), unverifiable: [...new Set(parts.flatMap((r) => r.unverifiable ?? []))] };
+}
 type CheckState = 'passing' | 'failing' | 'pending';
 const bad = (what: string): never => { throw new Error(`branch rules unreadable: ${what}`); };
 /** W-47: read the `rules` array GitHub returns for a branch (`GET /repos/{repo}/rules/branches/{branch}`, or the `rules` of a ruleset file) into BranchRules. Several rules take the
- *  strictest reading. Malformed input throws: unreadable rules must never read as "no rules". Rule types Warden does not model are ignored. Classic branch protection is not read here. */
+ *  strictest reading. Malformed input throws: unreadable rules must never read as "no rules". Rule types Warden does not model are ignored. Classic branch protection is read by `branchRulesFromProtection`; `readBranchRules` combines both. */
 export function branchRulesFromRulesets(rules: unknown, who: Pick<BranchRules, 'approvals' | 'appLogin' | 'factoryLogins'>): BranchRules {
   if (!Array.isArray(rules)) return bad('expected an array of rules');
   let approvals = 0; let strict = false; const checks = new Set<string>(); const unverifiable = new Set<string>();
