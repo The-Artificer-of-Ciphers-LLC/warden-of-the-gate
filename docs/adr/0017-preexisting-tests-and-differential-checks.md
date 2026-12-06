@@ -42,6 +42,31 @@ This ADR is adjacent to proposals in open PR #47: frozen acceptance tests (ADR 0
 - **Checks must prove they can fail.** Generated inputs and fuzzers count as evidence only if, in the same run, they catch a planted defect in a throwaway copy. A generator that catches nothing planted is reported as ineffective, not as passing. This is the same idea as ADR 0016's mutation testing, applied to inputs.
 - **Unsupported is never a pass.** A language or project shape the differential runner does not support is reported as `differential: unsupported` on the card. It neither passes nor blocks by itself.
 
+### How differential checks are configured and run (W-37, #97; shape decided by the owner 2026-12-06)
+
+`verification.differential` in the default-branch `warden.yml`. Absent or `enabled: false` (the default): nothing runs and the card says nothing about it.
+
+```yaml
+verification:
+  differential:
+    enabled: true
+    command: node          # runs ONE input: `command args... INPUT` (the input is the last argument)
+    args: [run.js]
+    generators:            # each is a command run on the base; every stdout line is one input
+      - { id: multiples, command: node, args: [multiples.js] }
+      - { id: fixtures, kind: recorded, command: node, args: [fixtures.js] }   # the repository's own recorded cases: fixed inputs, no proof needed
+    plant: { command: node, args: [plant.js] }   # plants a defect in a throwaway copy of the base
+    kinds: [refactor, dependency, performance, port]   # the default; the work kinds meant to change no behavior
+```
+
+- **Input contract (decided):** what a revision produced for one input is its exit status plus its stdout. stdin and stderr do not count.
+- **Which work:** only a pull request whose triage work kind is in `kinds`. A pull request of another kind gets no differential line.
+- **Planted defect (decided):** the repository-supplied `plant` command runs in a throwaway second copy of the base. A generated generator counts only if, in the same run, it distinguishes that planted copy from the base; otherwise the card names it `ineffective, not used`. Without a `plant` command (or when it fails) no generated generator can prove itself, so each is reported ineffective. A `recorded` generator needs no proof.
+- **Where (decided):** Review only, on a contributor pull request, with the operator's `--source` repository holding the base and the head (`run --task review`, one item or a scan). Implement does not run it: it handles bugs and features, which change behavior.
+- **Boundary:** the base, the head and the planted copy are checked out from `--source` and every command runs inside the Seatbelt boundary, so a generator or probe that needs the network or a write outside its workspace is denied: the generator is `failed` (or the head's different exit status is a difference), never a silent pass.
+- **Result:** any difference is a major finding on the changed source file (`test-scan-differential-N`, recomputed by Warden). An ineffective or failed generator, a missing `--source` or `command`, and an unsupported shape are named on the card and neither pass nor block.
+- **No limits:** no timeout, input count or output size is set, because no model or measurement defines one.
+
 ## Consequences
 
 - The executor needs a per-test identity stable enough to compare across revisions. Test frameworks differ; the first version can work at file granularity and refine later.
