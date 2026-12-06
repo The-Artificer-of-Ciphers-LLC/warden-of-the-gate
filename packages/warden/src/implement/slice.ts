@@ -33,8 +33,8 @@ import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import type { BoundaryHit } from '../verify/boundary.ts';
 import { likelyClasses, renderDesignCard } from '../factory/design-card.ts';
 import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
-import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
-import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
+import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts, storeReach } from '../verify/holdout.ts';
+import type { AuthorUsage, HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
 import { readFileSync } from 'node:fs';
 import { citationFindings, citationsSchema, pinSpec, pinnedSpecSources, resolveCitations } from './citations.ts';
 import type { PinnedSpec } from './citations.ts';
@@ -295,18 +295,21 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     if (mut.status === 'ok' && mut.survivors.length) { const list = mut.survivors.map((s) => `${s.id} ${s.path}:${s.line} ${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''} (${s.status})`); return fail('insufficient-evidence', `Not opened: ${mut.survivors.length} surviving mutant(s) on changed lines, so the tests do not catch them: ${list.join('; ')}. A maintainer clears an equivalent one with /warden clear-mutant <id> <reason>.`, 'surviving-mutants', { evidence: { sufficient: false, reasons: list } }); }
     // ADR 0016 hidden acceptance checks, a PILOT for approved features: a separate holdout session (issue and base code only) writes checks into the operator store; the executor runs them on the candidate; only
     // pass or fail per id is shown. A failure gates nothing: it goes to the maintainer for a verdict.
-    let hold: HoldoutResult[] | null = null; let holdNote = '';
+    let hold: HoldoutResult[] | null = null; let holdNote = ''; let authored: AuthorUsage | undefined;
     if (c.holdouts?.enabled && c.holdoutDir && kind === 'feature') {
+      const reach = storeReach(c.holdoutDir, c.readonlyPaths ?? []);
       if (!c.holdouts.command) holdNote = 'no command is configured to run them';
+      else if (reach) holdNote = `a path granted to sessions (${reach}) reaches the operator store, so the checks are not run`;
       else try {
         const hdir = join(c.holdoutDir, String(o.item)); let checks = loadHoldouts(hdir);
         if (!checks.length) {
           const hws = join(work, 'holdout'); cloneBase(c.source, hws, c.baseSha); const hp = join(packet, 'holdout'); mkdirSync(hp); writeFileSync(join(hp, 'prompt.txt'), buildImplementPrompt(it, comments, l, kind, undefined, { phase: 'holdout' }));
           const hr = await runValidated(o.runner, { task: 'implement', item: o.item, packetDir: hp, workspace: { dir: hws, writable: true }, tools: { allow: IMPL_TOOLS }, resultSchema: implTestSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
+          if (hr.result) { const u = hr.result.usage; authored = { toolCalls: u.toolCalls, modelTurns: u.modelTurns, wallMs: u.wallMs, ...(u.maxInputTokens !== undefined ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens !== undefined ? { maxOutputTokens: u.maxOutputTokens } : {}) }; }
           if (!hr.accepted) holdNote = `the holdout session did not complete (${hr.reason})`;
           else { const hch = changes(hws, c.baseSha).filter((x) => x.status !== 'D'); if (!hch.length || nonTestChanges(hch, globs).length || hch.length > 6) holdNote = 'the holdout session wrote no usable checks (tests only, at most 6 files)'; else { saveHoldouts(hdir, hch.map((x) => ({ path: x.path, content: readFileSync(join(hws, x.path), 'utf8') }))); checks = loadHoldouts(hdir); } }
         }
-        if (checks.length) { const t0 = now(); hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length, ms: Math.max(0, now() - t0) }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
+        if (checks.length) { const t0 = now(); hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length, ms: Math.max(0, now() - t0), ...(authored ? { author: authored } : {}) }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
       } catch (e) { holdNote = `the pilot could not run (${String((e as Error).message)})`; }
     }
     const door = doorFor(ch, fin.danger.door, c.boundaries);

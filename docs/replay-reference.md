@@ -22,6 +22,13 @@ Review cases require file paths, statuses and patches, and either `clean: true`
 or a nonempty `mustFind` list with valid positive line ranges. Alternative and
 verified-real citations also require valid ranges.
 
+Prior decisions (W-48, [#108](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/issues/108)). A Triage or Review case may carry `decisions`,
+a list of maintainer decisions already recorded on its item (`decision`, `action`, `at`, optional `reason` and `by`). They get the ids `d1`, `d2`, ... in list order,
+the same ids a live run takes from the instance decision log, and the session sees them inside a block labelled as data, never instructions. `expect.cites` names the
+ids the session must cite: a Triage cites one as an evidence item of kind `prior-decision` whose detail starts with the id, a Review in its `priorDecisions` array.
+A case that expects a citation it does not get is a miss (a Triage mismatch, or a missed critical Review). A cited id the session was not shown rejects the whole
+result. Live runs retrieve every decision recorded on the item itself and nothing else: only this repository's log, no store, no index, nothing written.
+
 A review case may also carry `scanMustTrip`, a nonempty list of test-diff scan
 check ids (`assertions`, `tolerances-timeouts`, `retries`, `snapshots`,
 `skip-focus-todo`, `runner-config`, `moved-out`, `own-output`; ADR 0015). The case
@@ -80,6 +87,21 @@ null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
 
+### Mutation cases (W-32, ADR 0016)
+
+A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the
+mutation-testing-elements JSON that Stryker writes, and must then set `expect.mutation` to
+`fails` or `passes`. Warden judges the report with the same function the live check uses
+(`evaluateReport` in `src/verify/mutation.ts`) on the case's changed lines, with no model and no tool
+run. `fails` means a mutant survives on a changed line: a `Survived` or `NoCoverage` mutant, or an
+`Ignored` one (an inline `// Stryker disable` comment counts as weakening). `cleared` lists the mutant
+ids a maintainer cleared; an id includes the text of the mutated line, so a clearance for an
+older line does not apply once that line changes. A case whose judged result differs from its
+expectation is rejected by validation before any run; results carry `mutation` with the survivors
+and `metrics.mutationAgreement`. [`fixtures/replay/mutation.json`](../packages/warden/fixtures/replay/mutation.json)
+holds five synthetic cases whose reports are real Stryker 10.1.1 output
+([proof](../proof/mutation-stryker/README.md)).
+
 A curator may add `alsoAt` ranges to a known review defect for alternative
 citations of that **same** verified defect. These ranges do not add another
 defect to the denominator. Preserve the original set and reports and version
@@ -94,6 +116,25 @@ qualify. Older reports without case-validation evidence are not treated as
 qualified by `warden status`. The public-set builder preserves the complete
 current issue body, but does not reconstruct issue-time discussion or verify
 labels.
+
+### Unconfirmed findings (`review.uncertainFindings`)
+
+Replay applies the `review.uncertainFindings` and `review.minConfidence` settings
+from `warden.yml` to every accepted review, through the same function live
+posting uses, and records both in the report's `execution` block. A finding
+counts as affected only when the model reported a confidence below the minimum;
+a finding with no confidence, or one exactly at the minimum, is never affected.
+
+- `maintainer-decides`: every finding is scored; each affected one carries an
+  `uncertain` mark in its case's `items`, and the case's `uncertain.flagged`
+  counts them.
+- `drop-below-confidence`: affected findings are not scored (they would not be
+  posted), and the case's `uncertain.dropped` names each with its fingerprint
+  and confidence. The live ledger still keeps them.
+
+Replay does not ask the model for a confidence: the review prompt does not
+request one yet, so with a model that never reports one neither option changes
+a replayed finding.
 
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).

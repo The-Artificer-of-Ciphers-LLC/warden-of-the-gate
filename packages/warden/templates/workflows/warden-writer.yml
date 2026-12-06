@@ -1,17 +1,15 @@
-# EXAMPLE, NOT INSTALLED: copy into .github/workflows/ only after reading it. Scheduling follows ADR 0026: GitHub runs `schedule` triggers
-# best effort (they can be hours late, and under load some are dropped), so the primary trigger is `workflow_dispatch`, started on a
-# timer by an external scheduler (for the MVP a launchd LaunchAgent running `gh workflow run warden-sweep.yml`; see docs/quickstart.md).
-# Sweeps are idempotent, so a late, dropped or duplicate run does no harm and the next run catches up. Never an exact-deadline guarantee.
-name: warden-sweep
+# TEMPLATE, not installed in this repository (it only runs from .github/workflows; install waits on issue #194). The ONE serialized effect path. Runs as the runner's own GITHUB_TOKEN identity (a different identity from the submit token),
+# one drain at a time. Triggered by new inbox activity; schedule is intentionally absent (see warden-sweep.yml).
+name: warden-writer
 on:
+  issues: { types: [opened, edited] }
+  # Runs with this repository's token; safe because no pull request code is checked out and the comment text is read by the CLI, never inlined.
+  issue_comment: { types: [created] } # zizmor: ignore[dangerous-triggers]
   workflow_dispatch:
-  # Optional backup only, off by default. Nothing relies on when or whether it fires; keep it infrequent and off the top of the hour.
-  # schedule:
-  #   - cron: '17 */4 * * *'
 permissions: { contents: read, issues: write }
-concurrency: { group: warden-sweep, cancel-in-progress: false }
+concurrency: { group: warden-writer, cancel-in-progress: false }
 jobs:
-  sweep:
+  drain:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,10 +20,11 @@ jobs:
         with: { node-version: '26' }
       # The reviewed release-candidate tarball is the pinned artifact here, so there is no lockfile to install from.
       - run: npm install --no-audit --no-fund --ignore-scripts ./vendor/taoc-warden-0.1.0-p4.tgz # zizmor: ignore[adhoc-packages]
-      - run: |
-          npx warden run --task sweep --submit-auth actions-secret
-          npx warden run --task claim --submit-auth actions-secret
+      - run: npx warden writer drain --writer-auth actions --submit-auth actions-secret --control-auth actions-secret
         env:
           # Policy is read from this default-branch checkout's commit (PRD §3 trusted base), never from a pull request's head.
           WARDEN_TRUSTED_REF: refs/remotes/origin/${{ github.event.repository.default_branch }}
+          GITHUB_TOKEN: ${{ github.token }}
           WARDEN_SUBMIT_TOKEN: ${{ secrets.WARDEN_SUBMIT_TOKEN }}
+          WARDEN_CONTROL_READ_TOKEN: ${{ secrets.WARDEN_CONTROL_READ_TOKEN }}
+          WARDEN_LEDGER_KEY: ${{ secrets.WARDEN_LEDGER_KEY }}

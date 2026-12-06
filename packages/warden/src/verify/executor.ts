@@ -15,7 +15,9 @@ import type { FrozenCopy } from './frozen.ts';
 export interface Check { id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }
 export interface CheckResult { id: string; kind: Check['kind']; command: string; args: string[]; code: number | null; timedOut: boolean; durationMs: number; outputTail: string; outputSha256: string; revision: string; at: string; contained: true }
 /** `frozen` (ADR 0014): the executor's own copy of the frozen tests. When it names any file, the checks run in a staged copy of the workspace with those files put back from the copy, so what is run does not depend on what the workspace holds at those paths. The stage is `stage/` beside the copy, a fixed path, so a check's output does not change from run to run because of where it ran. */
-export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number; frozen?: FrozenCopy }
+export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number; frozen?: FrozenCopy;
+  /** Loopback worker pool for tools that need one (the mutation check only). Off by default; see ContainmentSpec.loopbackServices. */
+  loopbackServices?: boolean }
 
 /** Runs every check inside Seatbelt with a writable workspace copy, no network and a private HOME/TMPDIR. Containment is verified by canaries first:
  *  an unverified boundary throws and nothing runs. */
@@ -25,7 +27,7 @@ export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   try {
     if (o.frozen?.files.length) { stage = join(dirname(o.frozen.dir), 'stage'); rmSync(stage, { recursive: true, force: true }); mkdirSync(stage, { recursive: true }); stage = realpathSync(stage); cpSync(ws, stage, { recursive: true, verbatimSymlinks: true }); overlayFrozen(o.frozen, stage); ws = stage; }
     for (const c of o.checks) {
-      const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [] };
+      const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [], ...(o.loopbackServices ? { loopbackServices: true } : {}) };
       const r = await runContained(spec, c.command, c.args, { cwd: ws, timeoutMs: c.timeoutMs, maxBytes: o.maxOutputBytes });
       const text = (r.stdout + (r.stderr ? '\n' + r.stderr : ''));
       out.push({ id: c.id, kind: c.kind, command: c.command, args: c.args, code: r.code, timedOut: r.timedOut, durationMs: r.durationMs, outputTail: text, outputSha256: createHash('sha256').update(text).digest('hex'), revision: o.revision, at: iso((o.now ?? Date.now)()), contained: true });

@@ -10,6 +10,7 @@ import type { Ledger } from '../state/model.ts';
 import { fileKV } from '../review/slice.ts';
 import { renderDecisionCard } from '../factory/decision-card.ts';
 import { redact } from '../util.ts';
+import { originOf } from '../merge/gates.ts';
 
 /** `warden decision-card --item N [--json] [--post [--drain]]`: the card a maintainer reads before deciding on implementation work (ADR 0015). Without `--post` it is read-only: it reads GitHub and local state, writes nothing and posts nothing.
  *  With `--post` the card (patches and issue text linked, not repeated) goes to the maintainer as a comment on the pull request, through the writer. */
@@ -23,7 +24,7 @@ export async function decisionCard(c: Ctx): Promise<Result> {
     if (!l || l.kind !== 'pr') return { code: 4, data: { item }, text: `decision-card: #${item} is not a pull request with Warden state` };
     const issue = l.linked.length ? await store.getIssue(l.linked[0]).catch(() => undefined) : undefined;
     const rec = fileKV(st).read(item); const findings = rec?.marker && rec.marker.head === pr.head ? rec.marker.findings : undefined;
-    const post = c.flags.post === true; const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths, posted: post });
+    const post = c.flags.post === true; const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths, attention: cfgs.orders?.attention, source: { origin: originOf(pr, cfg.merge.automationLogins, { requiredApprovals: 0, approvals: [], factoryLogins: cfg.merge.factoryLogins }), maintainers: cfg.maintainers } , posted: post });
     if (!post) return { code: 0, data: { item, card: text, posted: false }, text };
     const s = be.open('submit'); if (!s) return { code: 4, data: { item, card: text, posted: false }, text: `decision-card: cannot post: ${be.unavailable}` };
     const intent = makeIntent(cardIntent({ repo: cfg.repository, item, itemKind: 'pr', card: 'decision', head: pr.head, text, actor: s.actor(), observedAt: new Date(c.now()).toISOString(), sourceKind: 'cli' }));
