@@ -19,7 +19,7 @@ sources: [Dependabot auto-merge stall fix](research/DEPENDABOT-AUTOMERGE-STALL-F
    variables, Actions): the secret `APP_PRIVATE_KEY` (the full contents of the `.pem`
    file). Set repository access to **Selected repositories** and select `warden-of-the-gate` (add other repositories later as you reuse
    it), not All repositories: the key can write to every repository the App is installed on, so keep the install and the secret access
-   lists the same. Add the App's **Client ID** (not the numeric App ID; the token action's README names `client-id` as the input to use and calls `app-id` legacy) as an organization **variable** named `APP_CLIENT_ID` (Variables tab, same page, repository access Selected repositories, `warden-of-the-gate`). A Client ID is not a secret, so it is a variable. The workflow reads `vars.APP_CLIENT_ID` and `secrets.APP_PRIVATE_KEY`. The earlier `APP_ID` secret is no longer read and can be deleted.
+   lists the same. Add the App's **Client ID** (not the numeric App ID; the token action's README names `client-id` as the input to use and calls `app-id` legacy) as an organization **variable** named `APP_ID` (it holds the Client ID, not the numeric ID) (Variables tab, same page, repository access Selected repositories, `warden-of-the-gate`). A Client ID is not a secret, so it is a variable. The workflow reads `vars.APP_ID` and `secrets.APP_PRIVATE_KEY`. An older `APP_ID` secret of the same name is no longer read; delete it so the name is not confusing.
 4. Enable the workflow if it is disabled (Actions, `dependabot-keep-current`, Enable workflow), then run it once by hand.
 
 Do not paste the key anywhere else. If the key leaks, delete it in the App settings and generate a new one.
