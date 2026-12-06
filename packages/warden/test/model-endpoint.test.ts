@@ -40,7 +40,7 @@ test('W-5: replay prints the deprecation notice on stderr before anything else a
   assert.match(r.text, /must be mlx-serve or broker/); assert.equal(seen.length, 1); assert.match(seen[0], /--lmstudio-url is deprecated/);
 });
 
-test('W-5: run prints the notice too (also on a dry run), and the source has no other use of the old name outside the shim and the OpenCode deny list', async (t) => {
+test('W-5: run prints the notice too (also on a dry run), and the source has no other use of the old name outside the shim (#67 acceptance)', async (t) => {
   const e = await cliEnv(); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
   const r = await e.run('run', '--task', 'review', '--dry-run', '--lmstudio-url', 'http://127.0.0.1:1/v1');
   assert.equal(r.code, 0); assert.match(r.err, /--lmstudio-url is deprecated/);
@@ -48,7 +48,7 @@ test('W-5: run prints the notice too (also on a dry run), and the source has no 
   const hits: string[] = [];
   const walk = (dir: string) => { for (const f of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, f.name); if (f.isDirectory()) walk(p); else if (/\.ts$/.test(f.name) && /lmstudio/i.test(readFileSync(p, 'utf8'))) hits.push(p.replace(/.*\/src\//, 'src/')); } };
   walk(join(import.meta.dirname, '..', 'src'));
-  assert.deepEqual(hits.sort(), ['src/commands/model-endpoint.ts', 'src/runner/opencode.ts']);
+  assert.deepEqual(hits.sort(), ['src/commands/model-endpoint.ts']);
 });
 
 test('W-5/W-7: with no flag the run uses the registered default endpoint (not a hard-coded URL); --endpoint picks another; an unlisted id fails before any model call', () => {

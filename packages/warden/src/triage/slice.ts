@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Comment, IssueState, Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
 import { runValidated } from '../runner/agent-runner.ts';
-import type { AgentRunner } from '../runner/agent-runner.ts';
+import type { AgentRunner, PreflightReport } from '../runner/agent-runner.ts';
 import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
 import type { ReviewConfig } from '../review/slice.ts';
@@ -96,7 +96,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const output = res.output as TriageOutput; const why = incomplete(output, { snapshot, prior: new Set(priorRul.map((x) => x.id)) }); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
   let again: IssueState; let c2: Comment[]; try { again = await store.getIssue(o.item); c2 = await store.listComments(o.item); } catch { return fail('The issue could not be re-read to confirm its revision. Rejected.', 'revision-unconfirmed'); }
   if (revisionOf(again, c2) !== revision || again.state !== 'open') return fail('The issue changed while the triage ran. A triage is bound to the revision it saw, so it is rejected as stale.', 'revision-moved');
-  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools)) };
+  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? '')) };
   const cardText = ((): string => { switch (output.outcome) {
     case 'likely-bug': return `Recommend: treat as a likely ${output.severity} bug (risk ${output.risk}); needs trusted reproduction before it is confirmed.`;
     case 'needs-info': return `Recommend: ask the reporter ${output.questions!.length} precise question(s).`;

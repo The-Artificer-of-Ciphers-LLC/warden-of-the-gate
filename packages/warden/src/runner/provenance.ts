@@ -15,12 +15,12 @@ export type Tier = (typeof TIERS)[number];
  *  and on every record written before profiles existed; a reader treats absent as "no override", never as a guess. */
 /** `key` is the digest of the configuration key (`configurationKey` in config/profile.ts): model, harness major, effort, sampling and structured-output method. */
 export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string; key: string };
-export interface Provenance { tier: Tier; endpoint: string; model: string; harness: string; profile?: ProvenanceProfile; /** ADR 0030 d1: the tool surface the session had (names, servers, digest). Absent on records written before it existed. */ surface?: SurfaceRecord }
+export interface Provenance { tier: Tier; endpoint: string; model: string; /** W-29: the model's family, the one `runtime.profiles.<model>.family` names in the trusted warden.yml. Absent when no profile names one: never inferred from the model id. */ family?: string; harness: string; profile?: ProvenanceProfile; /** ADR 0030 d1: the tool surface the session had (names, servers, digest). Absent on records written before it existed. */ surface?: SurfaceRecord }
 
 /** The profile is the one passed in or, when none is, the one the runner reported in its preflight (the profile it actually applied). */
-export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord): Provenance {
+export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord, family?: string): Provenance {
   const profile = profileIn ?? pf.profile;
-  const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion) } as Provenance;
+  const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion), ...(family?.trim() ? { family: family.trim() } : {}) } as Provenance;
   const withSurface = surface ? { ...base, surface: structuredClone(surface) } : base;
   return profile ? { ...withSurface, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile), key: configurationKey({ model: base.model, harnessName, harnessVersion: pf.harnessVersion, profile, ...(surface ? { toolSurface: surface.digest } : {}) }).digest } } : withSurface;
 }
@@ -33,8 +33,8 @@ export function cleanProvenance(x: unknown): Provenance | null {
   if (!x || typeof x !== 'object') return null; const p = x as Record<string, unknown>;
   const ok = (v: unknown, n: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= n && !/[\r\n`<>]/.test(v);
   if (!ok(p.tier, 40) || !(TIERS as readonly string[]).includes(p.tier) || !ok(p.endpoint, 120) || !ok(p.model, 200) || !ok(p.harness, 80)) return null;
-  const profile = cleanProfile(p.profile); const surface = cleanSurface(p.surface);
-  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, harness: p.harness, ...(profile ? { profile } : {}), ...(surface ? { surface } : {}) };
+  const profile = cleanProfile(p.profile); const surface = cleanSurface(p.surface); const family = ok(p.family, 80) ? p.family : undefined;
+  return { tier: p.tier as Tier, endpoint: p.endpoint, model: p.model, ...(family ? { family } : {}), harness: p.harness, ...(profile ? { profile } : {}), ...(surface ? { surface } : {}) };
 }
 const MODES = ['prompt-only', 'json-schema']; const TARGETS = ['response_format', 'sdk-format'];
 const SAMPLING_KEYS = ['temperature', 'topP', 'topK', 'minP', 'presencePenalty', 'repetitionPenalty'];
