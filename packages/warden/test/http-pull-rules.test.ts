@@ -59,3 +59,32 @@ test('a base branch name with a slash is URL-encoded for the protection read', a
   const s = await serve(routes);
   try { const p = await s.store.getPull(7); assert.deepEqual(p.branchProtection, { protection: null }); assert.ok(s.seen.includes('/repos/acme/widgets/branches/release%2F1.x/protection')); } finally { s.close(); }
 });
+
+// #107: legacy commit statuses count toward a required check, and a missing permission is named.
+const HS = 'h'.repeat(40);
+test('a required context that only a legacy commit status satisfies has a result: newest status per context, and the stricter state wins over a check run of the same name', async () => {
+  const s = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [`/repos/acme/widgets/commits/${HS}/statuses`]: { json: [{ context: 'ci/legacy', state: 'success' }, { context: 'ci/legacy', state: 'failure' }, { context: 'ci/slow', state: 'pending' }, { context: 'ci/bad', state: 'error' }, { context: 'build', state: 'failure' }] } }));
+  try {
+    const p = await s.store.getPull(7); const by = Object.fromEntries((p.checks ?? []).map((c) => [c.name, c.state]));
+    assert.equal(by['ci/legacy'], 'passing'); assert.equal(by['ci/slow'], 'pending'); assert.equal(by['ci/bad'], 'failing'); assert.equal(by['build'], 'failing', 'a failing status and a passing run of one name: the stricter wins'); assert.equal(p.statusesError, undefined);
+  } finally { s.close(); }
+});
+test('commit statuses that cannot be read are reported with the permission they need, never as "none"', async () => {
+  const s = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [`/repos/acme/widgets/commits/${HS}/statuses`]: { status: 403, json: { message: 'Resource not accessible by integration' } } }));
+  try { const p = await s.store.getPull(7); assert.match(p.statusesError ?? '', /403.*Commit statuses: read/); } finally { s.close(); }
+});
+test('classic protection that a credential without Administration: read cannot read: no protection reads as none, protection that exists is an error naming the permission', async () => {
+  const denied = { status: 403, json: { message: 'Resource not accessible by integration' } };
+  const none = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: denied, '/repos/acme/widgets/branches/main': { json: { protected: true, protection: { enabled: false } } } }));
+  try { assert.deepEqual((await none.store.getPull(7)).branchProtection, { protection: null }); } finally { none.close(); }
+  const some = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: denied, '/repos/acme/widgets/branches/main': { json: { protected: true, protection: { enabled: true } } } }));
+  try { const p = await some.store.getPull(7); assert.ok(p.branchProtection && 'error' in p.branchProtection); assert.match((p.branchProtection as { error: string }).error, /403.*enabled on main.*Administration: read/); } finally { some.close(); }
+  const unreadable = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: denied }));
+  try { const p = await unreadable.store.getPull(7); assert.match((p.branchProtection as { error: string }).error, /Administration: read/); } finally { unreadable.close(); }
+});
+test('a base branch with a slash is encoded in every read: the rules, the protection and the compare', async () => {
+  const routes = base({ '/repos/acme/widgets/rules/branches/release%2F1.x': { json: [] }, '/repos/acme/widgets/branches/release%2F1.x/protection': { status: 404, json: { message: 'Branch not protected' } }, [`/repos/acme/widgets/compare/release%2F1.x...${HS}`]: { json: { behind_by: 3 } } });
+  (routes['/repos/acme/widgets/pulls/7'] as { json: { base: { ref: string } } }).json.base.ref = 'release/1.x';
+  const s = await serve(routes);
+  try { const p = await s.store.getPull(7); assert.equal(p.behindBase, true); assert.deepEqual(p.branchRules, { rules: [] }); assert.ok(s.seen.includes(`/repos/acme/widgets/compare/release%2F1.x...${HS}`)); } finally { s.close(); }
+});

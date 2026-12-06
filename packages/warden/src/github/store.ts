@@ -15,7 +15,9 @@ export interface PullInfo { number: number; headRef?: string; head: string; base
   /** W-47: the result of each check run at `head`, by name (the rules' named checks are matched against these). Absent means not observed. */
   checks?: Array<{ name: string; state: 'passing' | 'failing' | 'pending' }>;
   /** W-47: whether `head` is behind the base branch. Absent means unknown. */
-  behindBase?: boolean }
+  behindBase?: boolean;
+  /** #107: set when the legacy commit statuses at `head` could not be read (so a required check only a status satisfies shows no result, and the reason says why). */
+  statusesError?: string }
 
 export interface PullCommit { sha: string; authorLogin: string; authorName: string; authorEmail: string; subject: string }
 

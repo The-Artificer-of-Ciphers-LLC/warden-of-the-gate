@@ -341,7 +341,14 @@ export class Writer {
       if (!got.merged) throw new Error('cannot record merged: GitHub does not show it merged');
       l.state = 'merged';
       // W-47 (PRD section 5 P4): linked issues are resolved only after GitHub confirms what merged, and only if it is the head the merge was bound to. A linked pull request (a replaced one) is not an issue and is left alone.
-      if (e.expectedHead !== undefined) for (const n of linkedIssueResolution(l.linked, got, { expectedHead: e.expectedHead }).resolve) {
+      // A change split across pull requests is partly merged until its other pull requests are done: the issue's own ledger lists every pull request linked to it, and one still open keeps the issue open (linkedIssueResolution).
+      const siblings = new Map<number, number[]>();
+      if (e.expectedHead !== undefined && got.merged) for (const n of l.linked) {
+        const led = await this.loadLedgerReadOnly(n); const open: number[] = [];
+        for (const pr of led?.linked ?? []) if (pr !== i.item) { const other = await this.store.getIssue(pr); if (other.isPr && other.state === 'open') open.push(pr); }   // a failed read throws and the effect retries: it never reads as "no other part"
+        if (open.length) siblings.set(n, open);
+      }
+      if (e.expectedHead !== undefined) for (const n of linkedIssueResolution(l.linked, got, { expectedHead: e.expectedHead }, siblings).resolve) {
         const it = await this.store.getIssue(n); if (it.isPr || it.state === 'closed') continue;
         await this.store.closeIssue(n); if ((await this.store.getIssue(n)).state !== 'closed') throw new Error(`close of linked issue #${n} not confirmed by GitHub`);
       }
