@@ -21,7 +21,7 @@ test('the card is in the ADR order: spec, criteria, frozen test diff, fail-on-ba
   const t = renderDecisionCard({ repo: 'acme/widgets', pr: pull(FILES), ledger: ledger(), issue: issue('sumTo(4) returns 10.\n\n## Acceptance criteria\n- sumTo(4) is 6') });
   const at = (s: string) => t.indexOf(s); const order = ['## 1. The spec', '## 2. Acceptance criteria', '## 3. The frozen test diff', '## 4. Fail-on-base result', '## 5. Test-diff scan', '## 6. Risk, findings and evidence', '## 7. The implementation'].map(at);
   assert.ok(order.every((x) => x >= 0) && order.every((x, k) => k === 0 || x > order[k - 1]), order.join(','));
-  assert.match(t, /Two-way door/); assert.match(t, /- sumTo\(4\) is 6/); assert.match(t, /\*\*test\/sum\.test\.js\*\* \(sha256 bbbbbbbbbbbb\)\n```\n@@ -0,0 \+1 @@/); assert.match(t, /unit exit 1/); assert.match(t, /No hits in 1 test file/);
+  assert.match(t, /Two-way door/); assert.match(t, /- sumTo\(4\) is 6/); assert.match(t, /\*\*test\/sum\.test\.js\*\* \(sha256 bbbbbbbbbbbb\)\n```\n@@ -0,0 \+1 @@/); assert.match(t, /unit exit 1/); assert.match(t, /## 5\. Test-diff scan\nTest-diff scan \(ADR 0015[^\n]*\n- pass: deleted or weakened assertions\n/); assert.equal((t.match(/^- (pass|finding): /gm) ?? []).length, 8, 'every check on the list is shown');
   assert.match(t, /Reviewer: m1 via opencode 2\.2\.7 on local-unverified endpoint 127\.0\.0\.1:11234/); assert.match(t, /Linked, not inlined: https:\/\/github\.com\/acme\/widgets\/pull\/7\/files/);
   assert.doesNotMatch(t, /i < n/, 'the implementation diff is not inlined for a non-boundary change'); assert.match(t, /grants nothing/);
 });
@@ -30,7 +30,7 @@ test('a boundary change is a one-way door and inlines only the boundary files; t
   const files: PullInfo['files'] = [...FILES, { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+drop table x;' }, { path: 'test/skip.test.js', status: 'added', patch: "@@ -0,0 +1 @@\n+it.only('x', () => {});" }];
   const t = renderDecisionCard({ repo: 'acme/widgets', pr: pull(files), ledger: ledger(), issue: issue('x') });
   assert.match(t, /One-way door\.[^\n]*database-schema/); assert.match(t, /Shown here because they make it a boundary change:\n\n\*\*migrations\/001\.sql\*\* \(database-schema/); assert.match(t, /drop table x/); assert.doesNotMatch(t, /i < n/);
-  assert.match(t, /- focused-test in test\/skip\.test\.js/);
+  assert.match(t, /^- finding: skipped, focused or todo tests[^\n]*test-scan-focused-test-1 at test\/skip\.test\.js:1$/m);
   const l = ledger(); delete l.frozen; delete l.frozenResult; delete l.review; const bare = renderDecisionCard({ repo: 'acme/widgets', pr: pull([]), ledger: l });
   assert.match(bare, /no spec to read the change against/); assert.match(bare, /were not invented/); assert.match(bare, /No freeze is recorded/); assert.match(bare, /Not recorded for this pull request/); assert.match(bare, /No accepted review is recorded/);
 });
