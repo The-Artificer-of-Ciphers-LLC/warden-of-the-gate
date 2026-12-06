@@ -12,6 +12,7 @@ import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
 import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
+import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
 
 /** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N] [--orientation]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
@@ -82,8 +83,10 @@ export async function replay(c: Ctx): Promise<Result> {
     contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? null : null,
     sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
     windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
-  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {}; st.writeJson(out, { ...rep, ...harness, ...conf, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
-  return { code: 0, data: { ...rep, ...harness, ...conf, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\nactivation: ${rep.activation}` };
+  mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${new Date(c.now()).toISOString().replace(/[:.]/g, '-')}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {};
+  // ADR 0014 trial: how often a frozen test was disputed, as recorded by Implement and Rework up to this replay (counts with denominators; the replay set itself has no Implement cases).
+  const implementTrial = readDisputeTrial(st); st.writeJson(out, { ...rep, ...harness, implementTrial, ...conf, execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
+  return { code: 0, data: { ...rep, ...harness, ...conf, implementTrial, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}\n${disputeLine(implementTrial)}\nactivation: ${rep.activation}` };
 }
 
 function rejectedLines(rejected: CaseValidation[]): string {
