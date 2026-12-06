@@ -17,6 +17,8 @@ import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
 import { checkoutInto } from '../lookup/checkout.ts';
 import type { ContextSummary } from '../review/context.ts';
 import type { DiagnosticHandoff } from '../review/prompt.ts';
+import { judgeMutationCase, mutationVerdict, MUTATION_EXPECTATIONS } from './mutation-case.ts';
+import type { MutationCase, MutationVerdict } from './mutation-case.ts';
 
 /** P7 replay and qualification framework. A maintainer-curated set of historical PRs and issues, each with a known-good expectation, is replayed against the
  *  configured local model in a SIMULATED repository (nothing touches GitHub). The result is a measured report and a qualification VERDICT only: this module can
@@ -25,7 +27,7 @@ export interface PullFileCase { path: string; status: string; patch: string }
 export interface FindingLocation { path: string; lineMin: number; lineMax: number }
 export interface ExpectedDefect extends FindingLocation { /** Curator-approved alternative citations for this SAME defect, such as a broken caller. */ alsoAt?: FindingLocation[] }
 /** `head`/`base`: the pull request's commits. `base` serves the optional read-only repository snapshot (`contextFor`); `head` serves the context pack (`lookupClone`). */
-export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[] } }
+export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; /** W-32: a recorded mutation report for this change; with it `expect.mutation` is required. */ mutation?: MutationCase; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** W-32: whether the mutation check on the recorded report must fail (a mutant survives on a changed line) or pass. */ mutation?: 'fails' | 'passes'; /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[] } }
 export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[] } }
 export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolean; cases: Array<ReviewCase | TriageCase> }
 /** PRD section 11 (owner ruling 2026-11-27): 90% maintainer agreement separately on blocking findings and on triage outcomes, each with its denominator; at least 10 blocking findings assessed; every curated critical case detected. */
@@ -33,6 +35,7 @@ export interface Thresholds { minPrs: number; minIssues: number; minBlockingAgre
 export const DEFAULT_THRESHOLDS: Thresholds = { minPrs: 20, minIssues: 20, minBlockingAgreement: 0.9, minTriageAgreement: 0.9, minBlockingFindings: 10, minAcceptedRate: 0.9 };
 
 export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: string; context?: ContextSummary; /** Changed files the reviewer got whole at the head, and as a patch only. */ files?: { whole: number; patch: number }; hits?: number; expected?: number; findings?: number; falsePositives?: number; /** Findings outside mustFind that a verified-real entry covers (not counted as false positives). */ realExtras?: number; /** False positives on a known defect's file but outside its lines and hunk: usually a wrong line number, not a wrong defect. */ nearMisses?: number; /** The review's findings as returned, each marked with whether it matched an expected one. */ items?: Array<Record<string, unknown> & { matched: boolean }>; matched?: boolean; reason?: string; got?: { kind: string; outcome: string }; /** Measured wall time of the case in ms. */ wallMs?: number;
+  /** W-32: the mutation check on this case's recorded report: what was expected, what Warden judged, and the surviving mutant ids. */ mutation?: { expected: string; got: MutationVerdict; matched: boolean; survivors: string[]; note: string };
   /** Attempts the case used (live and replay get the same number, audit 2026-11-29 item 7), and each session's measured use, for setting per-task budgets (PRD budgets [R]). */
   attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
@@ -55,6 +58,7 @@ export interface ReplayReport { set: string; curatedBy: string; synthetic: boole
     blockingAgreement: { num: number; den: number } | null;
     /** Per known defect (research note 2026-11-28, Cause 1), reported beside the gate and not part of it: defects found of defects known, findings agreed of findings made, and false positives that sit on a known defect's file. Reports written before 2026-11-28 lack them. */
     defectRecall?: { num: number; den: number } | null; findingPrecision?: { num: number; den: number } | null; nearMisses?: number;
+    /** W-32: mutation cases whose judged verdict matched the expectation (absent when the set has no mutation case). */ mutationAgreement?: { num: number; den: number } | null;
     triageAgreement: { num: number; den: number } | null; blockingFindingsAssessed: number; criticalDetected: { num: number; den: number; missed: string[] };
     /** Off-diff findings and dropped findings across review cases, beside the gate and not part of it. */ offDiff?: number; dropped?: number;
     /** Measured session use per task. */ measured?: Partial<Record<'review' | 'triage', Measured>> };
@@ -93,7 +97,8 @@ export function validateCases(set: ReplaySet, clone?: string): CaseValidation[] 
         const lines = diffLines(c.files.find((f) => f.path === m.path)?.patch);
         return Number.isInteger(m.lineMin) && Number.isInteger(m.lineMax) && m.lineMin >= 1 && m.lineMax >= m.lineMin && [...lines.keys()].some((n) => n >= m.lineMin && n <= m.lineMax);
       });
-      record('oracle_max', visible && passingReview(scoreReview(c, reference)), 'expected defect locations must be visible and the reference answer must pass');
+      const mutationOk = !c.mutation || (c.expect.mutation !== undefined && mutationVerdict(judgeMutationCase(c.files, c.mutation)) === c.expect.mutation);
+      record('oracle_max', visible && mutationOk && passingReview(scoreReview(c, reference)), 'expected defect locations must be visible, the recorded mutation report must give the expected verdict, and the reference answer must pass');
       if (must.length) record('floor_gap', !passingReview(scoreReview(c, [])), 'an empty review must not pass a case with defects');
       else na('floor_gap', 'an empty review is correct for a clean case');
       const candidates = c.files.flatMap((f) => hunkRanges(f.patch).map((h) => ({ path: f.path, line: h.from })));
@@ -141,6 +146,12 @@ export function validateSet(s: unknown): string | null {
       if (c.head !== undefined && typeof c.head !== 'string') return `review case ${c.id} needs a valid head value`;
       if (!Array.isArray(c.files) || !c.files.length || !c.expect || typeof c.expect !== 'object') return `review case ${c.id} needs files and an expectation`;
       if (c.files.some((f) => !f || typeof f.path !== 'string' || !f.path || typeof f.status !== 'string' || typeof f.patch !== 'string')) return `review case ${c.id} needs valid file paths, statuses and patches`;
+      if (c.mutation !== undefined || c.expect?.mutation !== undefined) {
+        const m = c.mutation; const files = (m?.report as { files?: unknown } | null)?.files;
+        if (!m || typeof m !== 'object' || !files || typeof files !== 'object' || Array.isArray(files)) return `review case ${c.id}: mutation needs a report with a files section`;
+        if (m.cleared !== undefined && (!Array.isArray(m.cleared) || m.cleared.some((id) => typeof id !== 'string' || !id))) return `review case ${c.id}: mutation.cleared needs mutant ids`;
+        if (!(MUTATION_EXPECTATIONS as readonly string[]).includes(c.expect.mutation as string)) return `review case ${c.id}: a mutation case needs expect.mutation ${MUTATION_EXPECTATIONS.join(' or ')}`;
+      }
       if (c.expect.verifiedReal !== undefined && (!Array.isArray(c.expect.verifiedReal) || c.expect.verifiedReal.some((m) => !validLocation(m)))) return `review case ${c.id}: verifiedReal needs valid citation ranges`;
       if ('mustFind' in c.expect) {
         if ('clean' in c.expect) return `review case ${c.id}: choose clean or mustFind, not both`;
@@ -191,14 +202,16 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const n = world.addIssue({ isPr: true, title: c.title, author: 'contributor' }); world.issues.get(n)!.pull = { head: c.head ?? 'a'.repeat(40), base: c.base ?? 'b'.repeat(40), ci: 'passing', files: c.files.map((f) => ({ ...f })) };
         const rcfg = o.lookupClone ? { ...cfg, diagnosticEvidence: o.diagnosticEvidence?.(c.id), fileText: cloneFileText(o.lookupClone), maxPromptChars: o.maxPromptChars, ...(o.contextPack ? { context: lookupProvider(o.lookupClone, { root: dir }), maxContextChars: o.maxContextChars } : {}) } : { ...cfg, diagnosticEvidence: o.diagnosticEvidence?.(c.id), maxPromptChars: o.maxPromptChars };
         const clone = o.lookupClone; const repoFor = clone ? { context: (d: string, pull: { head: string }) => { checkoutInto(clone, pull.head, d); }, contextAt: 'head' as const, requireContext: o.requireRepoContext } : o.contextFor && c.base ? { context: (d: string) => o.contextFor!(c.base!, d), contextAt: 'base' as const } : {};
+        // W-32: a case with a recorded mutation report is judged by the same check live review runs (no model, no tool), and the review sees it through the same `mutationCheck` seam.
+        const mres = c.mutation ? judgeMutationCase(c.files, c.mutation) : null; const mcfg = mres ? { ...rcfg, mutationCheck: async () => mres } : rcfg;
         // Same attempts as live: a rejected attempt is retried, up to the live number, as the next live run would.
-        let rec: ReviewRecord | null = null; const once = () => runReview({ store, item: n, runner, cfg: rcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
+        let rec: ReviewRecord | null = null; const once = () => runReview({ store, item: n, runner, cfg: mcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
         let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
         const offDiff = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f) && f.inline === false).length;
         /* the deterministic test-diff scan measures the diff, not the model */ const findings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f));
         // A finding matches a known defect by SAME FILE and SAME CHANGED HUNK (owner ruling 2026-11-27), or by the curated lines themselves.
         const scored = scoreReview(c, findings);
-        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
+        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(mres ? { mutation: { expected: String(c.expect.mutation), got: mutationVerdict(mres), matched: mutationVerdict(mres) === c.expect.mutation, survivors: mres.status === 'ok' ? mres.survivors.map((x) => `${x.id} ${x.path}:${x.line} ${x.mutator} (${x.status})`) : [], note: mres.note } } : {}), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
@@ -213,7 +226,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   const sum = (a: CaseResult[], k: 'hits' | 'expected' | 'findings' | 'falsePositives') => a.reduce((t, x) => t + (x[k] ?? 0), 0);
   const metrics = { acceptedRate: results.length ? ran.filter((x) => x.outcome === 'accepted').length / results.length : 0, recall: sum(rv, 'expected') ? sum(rv, 'hits') / sum(rv, 'expected') : null,
     falsePositiveRate: sum(rv, 'findings') ? sum(rv, 'falsePositives') / sum(rv, 'findings') : null, triageAccuracy: tr.length ? tr.filter((x) => x.matched).length / tr.length : null,
-    ...gateNumbers({ ...set, cases: counted }, results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
+    ...gateNumbers({ ...set, cases: counted }, results), ...mutationNumbers(results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
     measured: Object.fromEntries((['review', 'triage'] as const).map((k) => [k, measure(results.filter((x) => x.kind === k).flatMap((x) => x.sessions ?? []), k === 'review' ? results.filter((x) => x.kind === 'review' && x.outcome === 'accepted') : [])]).filter(([, v]) => v)) as Partial<Record<'review' | 'triage', Measured>> };
   const prs = counted.filter((c) => c.kind === 'review').length; const issues = counted.filter((c) => c.kind === 'triage').length; const reasons: string[] = [];
   if (rejected.some((v) => v.critical)) reasons.push(`critical case(s) rejected by validation: ${rejected.filter((v) => v.critical).map((v) => v.id).join(', ')}`);
@@ -227,6 +240,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   else if (metrics.blockingFindingsAssessed < th.minBlockingFindings) reasons.push(`only ${metrics.blockingFindingsAssessed} blocking finding(s) assessed; at least ${th.minBlockingFindings} are required`);
   const ba = metrics.blockingAgreement; if (ba && ba.num / ba.den < th.minBlockingAgreement) reasons.push(`blocking-finding agreement ${pct(ba.num / ba.den)} is below ${pct(th.minBlockingAgreement)} (${ba.num} of ${ba.den})`);
   const ta = metrics.triageAgreement; if (ta && ta.num / ta.den < th.minTriageAgreement) reasons.push(`triage agreement ${pct(ta.num / ta.den)} is below ${pct(th.minTriageAgreement)} (${ta.num} of ${ta.den})`);
+  if (metrics.mutationAgreement && metrics.mutationAgreement.num < metrics.mutationAgreement.den) reasons.push(`mutation check disagreed with its expectation on ${metrics.mutationAgreement.den - metrics.mutationAgreement.num} of ${metrics.mutationAgreement.den} case(s): ${results.filter((x) => x.mutation && !x.mutation.matched).map((x) => x.id).join(', ')}`);
   if (metrics.criticalDetected.missed.length) reasons.push(`critical case(s) missed: ${metrics.criticalDetected.missed.join(', ')}`);
   return { set: set.name, curatedBy: set.curatedBy, synthetic: !!set.synthetic, cases: counted.length, prs, issues, results, validation, rejected, metrics, qualification: { qualified: reasons.length === 0, reasons, thresholds: th }, activation: 'not performed: a separate, explicit owner step' };
 }
@@ -241,6 +255,11 @@ function measure(u: SessionUse[], accepted: CaseResult[] = []): Measured | null 
     findings: opt(accepted.map((r) => r.findings)), longestText: accepted.length ? spread(longest) : undefined };
   return { sessions: u.length, budgetHit: u.filter((x) => x.budgetHit).length, modelTurns: spread(u.map((x) => x.modelTurns)), toolCalls: spread(u.map((x) => x.toolCalls)), wallMs: spread(u.map((x) => x.wallMs)),
     ...Object.fromEntries(Object.entries(extra).filter(([, v]) => v)) };
+}
+
+/** W-32: over the cases that carry a recorded mutation report, how many the mutation check judged as expected. Absent when the set has none, so older reports and sets are unchanged. */
+function mutationNumbers(results: CaseResult[]): { mutationAgreement?: { num: number; den: number } } {
+  const m = results.filter((x) => x.mutation); return m.length ? { mutationAgreement: { num: m.filter((x) => x.mutation!.matched).length, den: m.length } } : {};
 }
 
 /** The PRD section 11 gate numbers. Blocking agreement counts every finding the reviewer made (agreed when it matches a known defect or has verified evidence) plus every known defect it missed; a defect

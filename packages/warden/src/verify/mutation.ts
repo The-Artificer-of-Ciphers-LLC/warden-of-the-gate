@@ -24,8 +24,8 @@ export function changedLines(changes: readonly Change[], testGlobs?: readonly st
   for (const c of changes) { if (c.status === 'D' || isTestPath(c.path, testGlobs)) continue; const lines = [...parsePatch(c.patch).added.keys()].sort((a, b) => a - b); if (lines.length) out.set(c.path, lines); }
   return out;
 }
-const rangesOf = (lines: number[]): string[] => { const r: string[] = []; let a = lines[0]; let b = a; for (const n of lines.slice(1)) { if (n === b + 1) b = n; else { r.push(a === b ? `${a}` : `${a}-${b}`); a = b = n; } } r.push(a === b ? `${a}` : `${a}-${b}`); return r; };
-/** `{mutate}` in the configured args becomes the comma-separated `file:start-end` list Stryker's `--mutate` accepts. */
+const rangesOf = (lines: number[]): string[] => { const r: string[] = []; let a = lines[0]; let b = a; for (const n of lines.slice(1)) { if (n === b + 1) b = n; else { r.push(`${a}-${b}`); a = b = n; } } r.push(`${a}-${b}`); return r; };
+/** `{mutate}` in the configured args becomes the comma-separated `file:start-end` list Stryker's `--mutate` accepts. A single line is written `N-N`: verified against Stryker 10.1.1, a bare `file:N` is read as a glob, matches no file and mutates nothing (a silent pass). */
 export const mutateArg = (lines: Map<string, number[]>): string => [...lines].flatMap(([p, ls]) => rangesOf(ls).map((r) => `${p}:${r}`)).join(',');
 export const mutantId = (path: string, mutator: string, replacement: string, anchorLine: string): string => sha256([path, mutator, replacement, anchorLine.trim()].join('\0')).slice(0, 12);
 

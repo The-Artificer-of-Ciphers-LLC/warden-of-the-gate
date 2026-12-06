@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changedLines, evaluateReport, mutantId, mutateArg, runMutation } from '../src/verify/mutation.ts';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cloneBase } from '../src/git/workspace.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requireContainment } from '../src/runner/seatbelt.ts';
@@ -19,7 +21,7 @@ const text = (_p: string, line: number) => `line ${line} text`;
 test('changed lines are the added lines of non-test files; they become the --mutate ranges', () => {
   const ch = [change('src/a.js', patch('x', 'y', 'z')), change('test/a.test.js', patch('t')), change('src/gone.js', '', 'D'), change('src/b.js', '@@ -1,3 +1,4 @@\n a\n+b\n c\n d\n+e')];
   const m = changedLines(ch); assert.deepEqual([...m.keys()], ['src/a.js', 'src/b.js']); assert.deepEqual(m.get('src/a.js'), [1, 2, 3]); assert.deepEqual(m.get('src/b.js'), [2, 5]);
-  assert.equal(mutateArg(m), 'src/a.js:1-3,src/b.js:2,src/b.js:5');
+  assert.equal(mutateArg(m), 'src/a.js:1-3,src/b.js:2-2,src/b.js:5-5');
 });
 
 test('the report is judged by Warden: killed and timeout are detected, survived and no-coverage and ignored survive, errors are invalid, unchanged lines are not judged', () => {
@@ -63,4 +65,29 @@ test('W-32: the run time is bounded by the configured limit and recorded with th
   assert.equal(r.status, 'ok'); if (r.status !== 'ok') return;
   assert.equal(typeof r.durationMs, 'number'); assert.ok((r.durationMs ?? -1) >= 0); assert.equal(r.limitMs, 60_000);
   assert.match(r.note, /run time \d+(\.\d+)?s \(limit 60s\)/);
+});
+
+test('W-32: a configured timeout stops a mutation tool that does not finish: the run is failed-to-run, never a pass', async (t) => {
+  try { await requireContainment(); } catch { t.skip('containment not available on this host'); return; }
+  const ws = mkdtempSync(join(tmpdir(), 'warden-mut-')); t.after(() => rmSync(ws, { recursive: true, force: true })); writeFileSync(join(ws, 'sum.js'), 'x\n');
+  const t0 = Date.now(); const r = await runMutation({ workspace: ws, changes: [change('sum.js', patch('x'))], cfg: { command: process.execPath, args: ['-e', 'setTimeout(()=>{}, 600000)'], reportPath: 'reports/mutation/mutation.json', timeoutMs: 800 } });
+  assert.equal(r.status, 'failed-to-run'); assert.match(r.status === 'failed-to-run' ? r.note : '', /timed out/); assert.ok(Date.now() - t0 < 30_000, 'the tool was killed at its limit, not left to run');
+});
+
+test('W-32: with no timeout configured the check does not invent one (owner rule: no limit until measured); the run time is still recorded', async (t) => {
+  try { await requireContainment(); } catch { t.skip('containment not available on this host'); return; }
+  const ws = mkdtempSync(join(tmpdir(), 'warden-mut-')); t.after(() => rmSync(ws, { recursive: true, force: true })); writeFileSync(join(ws, 'sum.js'), 'x\n');
+  const script = "const fs=require('fs');fs.mkdirSync('reports/mutation',{recursive:true});fs.writeFileSync('reports/mutation/mutation.json',JSON.stringify({files:{}}));";
+  const r = await runMutation({ workspace: ws, changes: [change('sum.js', patch('x'))], cfg: { command: process.execPath, args: ['-e', script], reportPath: 'reports/mutation/mutation.json' } });
+  assert.equal(r.status, 'ok'); if (r.status !== 'ok') return; assert.equal(typeof r.durationMs, 'number'); assert.equal(r.limitMs, undefined); assert.doesNotMatch(r.note, /limit/);
+});
+
+test('W-32 fork-head path: a pull request head reachable only from refs/pull/N/head (a fork PR) checks out from a local --source clone; a commit the source lacks fails loudly', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'warden-fork-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const src = join(dir, 'source'); mkdirSync(src); const git = (...a: string[]) => execFileSync('git', ['-C', src, '-c', 'user.email=a@b.c', '-c', 'user.name=n', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'base'); writeFileSync(join(src, 'sum.js'), 'forked\n'); git('add', 'sum.js'); git('commit', '-q', '-m', 'fork head');
+  const head = git('rev-parse', 'HEAD'); git('update-ref', 'refs/pull/7/head', head); git('reset', '-q', '--hard', 'HEAD~1'); git('gc', '-q', '--prune=now');
+  assert.equal(git('branch', '--contains', head), '', 'no branch holds the fork head');
+  const ws = join(dir, 'ws'); assert.equal(cloneBase(src, ws, head), head); assert.equal(execFileSync('cat', [join(ws, 'sum.js')], { encoding: 'utf8' }), 'forked\n');
+  assert.throws(() => cloneBase(src, join(dir, 'ws2'), 'f'.repeat(40)));
 });

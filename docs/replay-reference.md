@@ -61,6 +61,21 @@ null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
 
+### Mutation cases (W-32, ADR 0016)
+
+A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the
+mutation-testing-elements JSON that Stryker writes, and must then set `expect.mutation` to
+`fails` or `passes`. Warden judges the report with the same function the live check uses
+(`evaluateReport` in `src/verify/mutation.ts`) on the case's changed lines, with no model and no tool
+run. `fails` means a mutant survives on a changed line: a `Survived` or `NoCoverage` mutant, or an
+`Ignored` one (an inline `// Stryker disable` comment counts as weakening). `cleared` lists the mutant
+ids a maintainer cleared; an id includes the text of the mutated line, so a clearance for an
+older line does not apply once that line changes. A case whose judged result differs from its
+expectation is rejected by validation before any run; results carry `mutation` with the survivors
+and `metrics.mutationAgreement`. [`fixtures/replay/mutation.json`](../packages/warden/fixtures/replay/mutation.json)
+holds five synthetic cases whose reports are real Stryker 10.1.1 output
+([proof](../proof/mutation-stryker/README.md)).
+
 A curator may add `alsoAt` ranges to a known review defect for alternative
 citations of that **same** verified defect. These ranges do not add another
 defect to the denominator. Preserve the original set and reports and version

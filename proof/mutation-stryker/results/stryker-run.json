@@ -1,0 +1,130 @@
+{
+  "tool": "@stryker-mutator/core 10.1.1 + tap-runner",
+  "node": "v26.13.1",
+  "platform": "darwin",
+  "results": [
+    {
+      "name": "weak-tests-survivors",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-7",
+        "toolExit": 0,
+        "wallMs": 1252,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 1,
+          "invalid": 0,
+          "score": 33.3,
+          "survivors": [
+            {
+              "id": "695d914d51fc",
+              "path": "src/sum.ts",
+              "line": 3,
+              "mutator": "BlockStatement",
+              "replacement": "{}",
+              "status": "NoCoverage"
+            },
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 4,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "NoCoverage"
+            }
+          ],
+          "cleared": [],
+          "note": "1 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "failed-to-run",
+        "note": "the mutation tool wrote no report at reports/mutation/mutation.json (exit 1): node:events:505 |     throw er; // Unhandled 'error' event |     ^ |  | Error: listen EPERM: operation not permitted 0.0.0.0 |     at Server.setupListenHandle [as _listen2] (node:net:2368:21) |     at listenInCluster (node:net:2499:12) |     at Server.listen (node:net:2624:7) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:34:26 |     at new Promise (<anonymous>) |     at LoggingServer.listen (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:33:16) |     at provideLoggingBackend (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/provide-logging.js:33:54) |     at Stryker.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker.js:26:58) |     at StrykerCli.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:37:106) |     at Command.<anonymous> (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:51:24) |     at Command.listener [as _actionHandler] (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:568:17) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1604:14 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1603:27) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1367:27 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._dispatchSubcommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1363:25) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1559:19) |     at Command.parse (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1093:10) |     at StrykerCli.run (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:103:49) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/bin/stryker.js:6:30 |     at ModuleJob.run (node:internal/modules/esm/module_job:569:25) |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) |     at async node:internal/modules/esm/loader:650:26 |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) | Emitted 'error' event on Server instance at: |     at emitErrorNT (node:net:2478:8) |     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) { |   code: 'EPERM', |   errno: -1, |   syscall: 'listen', |   address: '0.0.0.0' | } |  | Node.js v26.13.1"
+      }
+    },
+    {
+      "name": "strong-tests-no-survivors",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-7",
+        "toolExit": 0,
+        "wallMs": 1280,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 3,
+          "invalid": 0,
+          "score": 100,
+          "survivors": [],
+          "cleared": [],
+          "note": "3 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "failed-to-run",
+        "note": "the mutation tool wrote no report at reports/mutation/mutation.json (exit 1): node:events:505 |     throw er; // Unhandled 'error' event |     ^ |  | Error: listen EPERM: operation not permitted 0.0.0.0 |     at Server.setupListenHandle [as _listen2] (node:net:2368:21) |     at listenInCluster (node:net:2499:12) |     at Server.listen (node:net:2624:7) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:34:26 |     at new Promise (<anonymous>) |     at LoggingServer.listen (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:33:16) |     at provideLoggingBackend (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/provide-logging.js:33:54) |     at Stryker.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker.js:26:58) |     at StrykerCli.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:37:106) |     at Command.<anonymous> (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:51:24) |     at Command.listener [as _actionHandler] (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:568:17) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1604:14 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1603:27) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1367:27 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._dispatchSubcommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1363:25) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1559:19) |     at Command.parse (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1093:10) |     at StrykerCli.run (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:103:49) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/bin/stryker.js:6:30 |     at ModuleJob.run (node:internal/modules/esm/module_job:569:25) |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) |     at async node:internal/modules/esm/loader:650:26 |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) | Emitted 'error' event on Server instance at: |     at emitErrorNT (node:net:2478:8) |     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) { |   code: 'EPERM', |   errno: -1, |   syscall: 'listen', |   address: '0.0.0.0' | } |  | Node.js v26.13.1"
+      }
+    },
+    {
+      "name": "inline-disable-counts-as-weakening",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-8",
+        "toolExit": 0,
+        "wallMs": 1240,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 2,
+          "invalid": 0,
+          "score": 66.7,
+          "survivors": [
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 5,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "Ignored"
+            }
+          ],
+          "cleared": [],
+          "note": "2 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "failed-to-run",
+        "note": "the mutation tool wrote no report at reports/mutation/mutation.json (exit 1): node:events:505 |     throw er; // Unhandled 'error' event |     ^ |  | Error: listen EPERM: operation not permitted 0.0.0.0 |     at Server.setupListenHandle [as _listen2] (node:net:2368:21) |     at listenInCluster (node:net:2499:12) |     at Server.listen (node:net:2624:7) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:34:26 |     at new Promise (<anonymous>) |     at LoggingServer.listen (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:33:16) |     at provideLoggingBackend (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/provide-logging.js:33:54) |     at Stryker.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker.js:26:58) |     at StrykerCli.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:37:106) |     at Command.<anonymous> (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:51:24) |     at Command.listener [as _actionHandler] (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:568:17) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1604:14 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1603:27) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1367:27 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._dispatchSubcommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1363:25) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1559:19) |     at Command.parse (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1093:10) |     at StrykerCli.run (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:103:49) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/bin/stryker.js:6:30 |     at ModuleJob.run (node:internal/modules/esm/module_job:569:25) |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) |     at async node:internal/modules/esm/loader:650:26 |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) | Emitted 'error' event on Server instance at: |     at emitErrorNT (node:net:2478:8) |     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) { |   code: 'EPERM', |   errno: -1, |   syscall: 'listen', |   address: '0.0.0.0' | } |  | Node.js v26.13.1"
+      }
+    },
+    {
+      "name": "one-changed-line-is-mutated",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:4-4",
+        "toolExit": 0,
+        "wallMs": 1008,
+        "judged": {
+          "status": "ok",
+          "total": 1,
+          "killed": 0,
+          "invalid": 0,
+          "score": 0,
+          "survivors": [
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 4,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "NoCoverage"
+            }
+          ],
+          "cleared": [],
+          "note": "0 of 1 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "failed-to-run",
+        "note": "the mutation tool wrote no report at reports/mutation/mutation.json (exit 1): node:events:505 |     throw er; // Unhandled 'error' event |     ^ |  | Error: listen EPERM: operation not permitted 0.0.0.0 |     at Server.setupListenHandle [as _listen2] (node:net:2368:21) |     at listenInCluster (node:net:2499:12) |     at Server.listen (node:net:2624:7) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:34:26 |     at new Promise (<anonymous>) |     at LoggingServer.listen (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/logging-server.js:33:16) |     at provideLoggingBackend (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/logging/provide-logging.js:33:54) |     at Stryker.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker.js:26:58) |     at StrykerCli.runMutationTest (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:37:106) |     at Command.<anonymous> (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:51:24) |     at Command.listener [as _actionHandler] (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:568:17) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1604:14 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1603:27) |     at /private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1367:27 |     at Command._chainOrCall (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1488:12) |     at Command._dispatchSubcommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1363:25) |     at Command._parseCommand (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1559:19) |     at Command.parse (/private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/commander/lib/command.js:1093:10) |     at StrykerCli.run (file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/dist/src/stryker-cli.js:103:49) |     at file:///private/tmp/claude-501/s/252143409228/scratchpad/wt-i92/proof/mutation-stryker/node_modules/@stryker-mutator/core/bin/stryker.js:6:30 |     at ModuleJob.run (node:internal/modules/esm/module_job:569:25) |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5) |     at async node:internal/modules/esm/loader:650:26 |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5) | Emitted 'error' event on Server instance at: |     at emitErrorNT (node:net:2478:8) |     at process.processTicksAndRejections (node:internal/process/task_queues:90:21) { |   code: 'EPERM', |   errno: -1, |   syscall: 'listen', |   address: '0.0.0.0' | } |  | Node.js v26.13.1"
+      }
+    }
+  ]
+}
