@@ -233,36 +233,36 @@ Consequence: on 7.1 the synthesized-tsconfig-through-callbacks workaround (Gap 1
 
 ## Verification of the two named gaps (2026-12-05): JavaScript and multi-tsconfig projects
 
-Same method as above: TS 6.0.3 against TS 7.0.2 on the same files, position by position. New fixtures: `proof/ts7-lookup/fixtures/implementations-js` (allowJs and checkJs, `.js` `.cjs` `.mjs`, JSDoc `@implements` `@extends` `@type` `@satisfies` `@typedef import()`, `module.exports = {...}`, `module.exports = class|function|arrow`, `exports.x =`, destructured `require`, a `function Old` with `Old.make =` and `Old.prototype.m =`, ES import and namespace import of a CommonJS file), `fixtures/js-cjs-repo` (no tsconfig: the inferred tier), `fixtures/multi` (below). `implementations.ts` gained `--tsconfig` and compares sets without duplicates (TS 6 returns the same site twice for some queries).
+Same method as above: TS 6.0.3 against TS 7.0.2 on the same files, position by position. Fixtures under `proof/ts7-lookup/fixtures/`: `implementations-js` (allowJs and checkJs, `.js` `.cjs` `.mjs`, JSDoc `@implements` `@extends` `@type` `@satisfies` `@typedef import()`, `module.exports = {...}` and `= class|function|arrow`, `exports.x =`, destructured `require`, a `function Old` with `Old.make =` and `Old.prototype.m =`, namespace import of a CommonJS file), `cjs-idioms` (`Object.defineProperty(exports, ...)`, `exports.__esModule`, `module.exports = { a, b, c: function () {} }`, `exports = module.exports = fn`, a UMD wrapper, `require` of JSON, `require(variable)`, default, named and namespace ES imports of CommonJS files, a class extending an exported class), `js-cjs-repo` (no tsconfig: the inferred tier), `multi`. `implementations.ts` takes `--tsconfig` and compares sets without duplicates (TS 6 returns some sites twice).
 
-### JavaScript: `implementationsAt` (first run 145 of 160 equal with 15 differences, one of them only a duplicate TS 6 site; after the fixes 175 of 176 equal over 8 files)
+### `implementationsAt`: every position equal or better
 
-| Difference found | Verdict | Cause and fix |
-|---|---|---|
-| `const { Circle } = require('./classes.js')`: TS 6 also returned the subclass and the class expression extending it (2 positions) | worse, fixed | TS 7 resolves the binding to the `module.exports = { Circle }` shorthand property, whose references do not include `extends Circle`. The shorthand's value symbol (the class) is now searched too. |
-| `Old` (function constructor): TS 6 also returned the `Old.make = function` assignment (6 positions) | worse, fixed | TS 7 keeps the assignment as an export of the function symbol (`Symbol.getExports`), not as a declaration. Those assignments whose value is a function, class or object literal are added. |
-| `module` and `exports` in `module.exports = class\|function\|arrow` (2 positions) | worse, fixed | The assignment target is returned for those three right-hand sides (TS 6 returns nothing for an object literal; checked, not assumed). |
-| `Shape`, `Handler`, `Disposer` in a JSDoc `import('./types.d.ts').Name` (3 positions, plus 2 in a new file) | worse, fixed | TS 6 returns every such qualifier that refers to the queried declaration. The qualifier is added. |
-| `ns.Circle` through `import * as ns` of a CommonJS file | **better, kept** | TS 6 returns nothing; TS 7 returns the class and its two subclasses, the same answer as for the named import. The only difference left (175 of 176). |
+| Fixture | Positions | Equal | Difference |
+|---|---|---|---|
+| `implementations` (TypeScript) | 514 | 514 | none |
+| `implementations-js` | 176 | 175 | 1, better: `ns.Circle` through `import * as ns` of a CommonJS file (TS 6 nothing, TS 7 the class and its subclasses, as for the named import) |
+| `cjs-idioms` | 168 | 166 | 2, both better: `class Impl extends dp.Svc` (TS 7 also lists the subclass, TS 6 lists it only through the destructured binding), and `import objDefault, { a as aa }` (TS 7 also lists the `a` specifier name, as it does for TypeScript) |
 
-TypeScript fixtures after the changes: `implementations` still 514 of 514 equal.
+Found worse, fixed (each by re-running the comparison): a destructured `require` binding missed subclasses (the shorthand's class is searched too); the `Name.member = ...` assignments of a function constructor (TS 6 lists them with the shorthand `{ Old }`, not otherwise: checked on eight variants); `module.exports = class|function|arrow`; JSDoc `import('...').Name` references; `module`, `exports`, `exports.x` and `Object.defineProperty(exports, ...)` queries (TS 6: the `module.exports =` assignments of the file plus the `require` and `import` specifiers naming it; none for an object literal of shorthand properties only, which TS 6 does not treat as an export of its own: checked on five variants); a destructured binding listed through the shorthand of `module.exports = { a }`; a string-literal site is spanned inside its quotes.
 
-### JavaScript: definitions and references (`compare.ts`, both versions through `CodeLookup`)
+TS 6 returned one answer TS 7 deliberately does not: for the parameter `factory` of a UMD wrapper, TS 6 lists `const lib = require('./umd')`, but `lib` holds the result of `factory()`. TS 7 find-references groups `lib` with `factory` as well, and the alias rule that lists it was added, so the answer is equal (166 of 168 above).
+
+### Definitions and references (`compare.ts`, both versions through `CodeLookup`)
 
 | Fixture | Definitions equal | References equal | Tier differences | Walk differences |
 |---|---|---|---|---|
-| `implementations-js` (precise tier, 9 files) | 148 of 189 | 79 of 133 | 0 | 3 files: TS 7 also visits identifiers inside JSDoc (16, 4 and 2 extra identifiers; none only in TS 6) |
-| `js-cjs-repo` (inferred tier, 4 files) | 106 of 107 | 63 of 68 | 0 | 0 |
+| `implementations-js` (9 files) | 151 of 189 | 80 of 133 | 0 | TS 7 also visits identifiers inside JSDoc (16, 4 and 2 more in three files; none only in TS 6) |
+| `cjs-idioms` (6 files) | 111 of 168 | 60 of 113 | 0 | 0 |
+| `js-cjs-repo` (inferred tier, 4 files) | 107 of 107 | 63 of 68 | 0 | 0 |
 
-Every difference classified (no TS 6-only answer left except the two below):
+No position has a TS 6 answer that TS 7 lacks: definitions where TS 7 is empty and TS 6 is not, 0 in all three fixtures; references TS 6 lists and TS 7 does not, 0 in all three. What differs, all with TS 7 giving more or going further:
 
-- **Better (TS 7 resolves further).** `implementations-js` definitions, 41 remaining differences: 12 where TS 6 answered nothing and TS 7 the declaration; 20 where TS 6 answered the queried position itself (a member of an object literal or class typed by a JSDoc `@type`, `@satisfies`, `@implements` or `@extends`, and the property of a `@extends` call) and TS 7 the interface or class member in `types.d.ts` or `classes.js`; 5 where TS 6 stopped at the `import` or `require` binding and TS 7 follows it to the class (`esm.mjs:5:10`, `cjs-exports.cjs:2:21`, `lib/deep.js:3:37` and two more); 1 where TS 6 answered the `require` binding of an interface and TS 7 the interface (`classes.js:15:20`). References: 35 positions where TS 6 answered nothing and 19 where TS 7 lists more uses in the importing files; 0 where TS 6 lists a site TS 7 lacks. `js-cjs-repo` references: 4 supersets.
-- **Neutral (same declaration or export, different anchor).** `implementations-js` definitions, 3: `module` and `exports` in `module.exports = class Deep` (TS 6 the class name, TS 7 the `module.exports` target: 2) and `exports` in `exports.Local = Local` (TS 6 the local binding, TS 7 the property name: 1). `js-cjs-repo` definitions, 1: `exports` in `exports.Special = class Special` (TS 6 the class name, TS 7 the property name).
-- **Worse, fixed in this change (each verified by re-running the comparison):** the declaration name of `this.p = ...` and `F.prototype.p = ...` (TS 6 answered the name itself, TS 7 nothing: 2 positions); the shorthand `{ Old }` of a function with `Old.make =` (TS 6 added the assignment: 1 position); `module.exports = class|function|arrow` span (TS 6 starts at `module`, TS 7 at `exports`: 3 positions).
-- **Worse, not fixed: 1 position.** `lib/util.js:2:9` (`exports.run = function run`): TS 6 lists the destructured `run` in `test/core.test.cjs`, TS 7 find-references from the declaration lists nothing there (in the other direction, from the consumer, TS 7 does find it). The review pack asks for references only at touched function names, and `compare.ts` reports 0 function-like differences, so no production query reaches it.
-- Also seen in the TypeScript fixture `implementations`: `typeonly.ts:7:23` (`kind` in an object literal typed by a discriminated union): TS 7 returns both union members, TS 6 only the matching one (superset, 1 of 514).
-
-Full `packages/warden` corpus re-run after these changes (221 files: the 219 plus the two implementation test files): tier, AST and function-like differences 0 / 0 / 0; definitions 112349 of 112708 equal and references 63028 of 63543 equal, that is the same 359 definition and 515 reference differences as before (no new difference, none removed); the 221 files add 1206 definition queries and 765 reference queries that are all equal.
+- Definitions, TS 6 answered nothing and TS 7 the declaration: 12 (`implementations-js`), 22 (`cjs-idioms`).
+- Definitions, TS 6 answered the queried position itself (a `require` or `import` binding, an object-literal member typed by JSDoc `@type`, `@satisfies`, `@implements`): 20 and 23; TS 7 answers the declaration in the other file or the interface member. Another 6 and 12 where TS 6 stopped at the binding of the import and TS 7 follows it to the class, the file's `module.exports` target, the JSON file or the function.
+- References, TS 6 answered nothing: 35 and 24; TS 6 lists a subset of TS 7's: 18, 29 and 4 (`js-cjs-repo`), the extra sites being uses in importing files and JSON properties.
+- `exports.run = function run` (`js-cjs-repo`, `lib/util.js:2:9`) was the one reference TS 6 listed (the destructured `run` in `test/core.test.cjs`) and TS 7 did not: fixed, `referencesAt` on an `exports.x =` declaration now also lists the destructured `require` bindings and the property accesses on a `require` variable.
+- Also fixed (worse before): the declaration name of `this.p =` and `F.prototype.p =`; the shorthand `{ Old }` of a function with `Old.make =`; `module.exports = name` (TS 6: the aliased declaration), `= class X {}` (the class name), `exports.x = name` and `= class X {}` likewise; `Object.defineProperty(exports, 'x', ...)` also declares `x`; `module.exports` reference spans.
+- Seen in the TypeScript fixture `implementations`: `typeonly.ts:7:23` (`kind` in an object literal typed by a discriminated union): TS 7 returns both union members, TS 6 only the matching one (superset, 1 of 514).
 
 ### Multi-tsconfig (`fixtures/multi`)
 
@@ -274,7 +274,7 @@ Layout: `tsconfig.base.json`; `tsconfig.json` (root: `src`, `shared`); `tsconfig
 | `CodeLookup` definitions and references over the repository (`compare.ts`) | definitions 50 of 50, references 33 of 33, tier differences 0. |
 | Tier of each file (identical in both versions) | `src/main.ts` and `shared/contract.ts` precise (root tsconfig); **`orphan/y.ts`, `packages/a/src/a.ts` and `packages/b/src/b.ts` text**: Warden reads only the root `tsconfig.json`, so a file covered only by another tsconfig, a nested one or none is on the text tier, in 6.0.3 and in 7.0.2 alike. `references` are not followed. |
 
-Consequence for monorepos (unchanged by the migration, measured): lookups inside `packages/*` that carry their own tsconfig are text-tier unless the root tsconfig includes them.
+Full `packages/warden` corpus re-run after all these changes (222 files: the 219 plus the three new test files): tier, AST and function-like differences 0 / 0 / 0; definitions 113432 of 113790 equal (358 differences, one fewer than the 359 before) and references 63538 of 64053 equal (515 differences, the same 515). The new files add only equal queries.
 
 ## Dependencies
 
@@ -288,7 +288,7 @@ Consequence for monorepos (unchanged by the migration, measured): lookups inside
 node proof/ts7-lookup/compare.ts --old <main>/packages/warden/src/lookup/service.ts --dir <repo dir> --out report.json \
   [--files a.cjs,b.ts] [--resolution bundler|node16|nodenext]
 node proof/ts7-lookup/implementations.ts --old <pre-migration main>/packages/warden --dir proof/ts7-lookup/fixtures/implementations --out impl.json
-#   JavaScript: --dir proof/ts7-lookup/fixtures/implementations-js; one tsconfig of several: --dir proof/ts7-lookup/fixtures/multi --tsconfig packages/a/tsconfig.json
+#   JavaScript and CommonJS idioms: --dir proof/ts7-lookup/fixtures/implementations-js or cjs-idioms; one tsconfig of several: --dir proof/ts7-lookup/fixtures/multi --tsconfig packages/a/tsconfig.json
 node proof/ts7-lookup/memory.ts --dir packages/warden --out memory.json
 node proof/ts7-lookup/tsconfig-probe.mjs
 node proof/p7/lookup-check.ts --clone <gsd-core clone with the PR refs> --out p7.json   # run once per checkout, then compare
@@ -301,5 +301,4 @@ cd proof/p0-runtime && npm run proof:lookup
 - Whether upstream will add definition or implementation requests to the API: not in 7.0.2, 7.1.1-rc or 7.2.0-dev.20261205.1 (below); no plan was found in the issue tracker.
 - The memory of the `tsgo` child on repositories larger than `packages/warden` (measured below on `packages/warden` only).
 - The review-pack outcome (defect region present, later-fix files cited) on TypeScript pull requests: it was measured on gsd-core (JavaScript) only. For `packages/warden` only the lookup answers were compared.
-- Multi-tsconfig repositories beyond the one fixture: only the root `tsconfig.json` is read, in 6.0.3 and in 7.0.2; whether per-package tsconfigs should be read is a product decision, not measured here.
-- JavaScript beyond the fixtures and gsd-core: the fixtures cover the listed patterns only; other CommonJS idioms (`Object.defineProperty(exports, ...)`, `__esModule` interop, UMD wrappers) were not compared.
+- Reading per-package tsconfig files: open owner decision (Warden reads the root `tsconfig.json` only; see the question in the pull request). Not measured: the memory and time of one `tsgo` project per package.
