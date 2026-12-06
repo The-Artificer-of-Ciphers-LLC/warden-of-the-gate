@@ -6,6 +6,8 @@ import { checkAuthorized } from '../approvals/approvals.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import { planningDocBlocks } from '../review/planning-docs.ts';
 import { changedCode, provenanceBlocks, testProvenance } from '../review/provenance.ts';
+import { pauseBlocks } from './model-pause.ts';
+import type { PauseKV } from './model-pause.ts';
 
 /** P4 merge eligibility: a PURE decision from current facts. It never merges anything: it says merge / wait / escalate / block with reasons.
  *  Mandatory rules (not weakenable by configuration): blocker findings always gate; high or uncertain risk, workflow/access/maintainer/standing-order
@@ -42,7 +44,7 @@ export function branchRulesFromRulesets(rules: unknown, who: Pick<BranchRules, '
   return { requiredApprovals: approvals, approvals: who.approvals, appLogin: who.appLogin, factoryLogins: who.factoryLogins, requiredChecks: [...checks], strictUpToDate: strict, unverifiable: [...unverifiable] };
 }
 export interface MergeInput {
-  ledger: Ledger; pull: PullInfo; review: { head: string; policyDigest?: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'> } | null; gates: GatesCfg; policy: PolicySnapshot; rules: BranchRules;
+  ledger: Ledger; pull: PullInfo; review: { head: string; policyDigest?: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'>; /** The model that produced the accepted review (verdict provenance); absent when the verdict recorded none. */ model?: string } | null; gates: GatesCfg; policy: PolicySnapshot; rules: BranchRules;
   automationLogins: string[]; hold: boolean; stopped: boolean; now: number; policyDigest: string;
   dependency?: { breakingMajor?: boolean; migration?: boolean; verifiedAdvisory?: boolean };
   /** PRD section 5 Implement [S]: the issue asked for planning or design documents, so a factory PR adding them is in scope. Absent means it did not. */
@@ -51,6 +53,8 @@ export interface MergeInput {
   testGlobs?: readonly string[];
   /** ADR 0017: the changed source files a pre-existing test exercises, as the executor measured them. Absent means coverage is unknown, and unknown counts as not covered. */
   coverage?: { covered: readonly string[] };
+  /** W-40 (ADR 0018): the per-model pauses in force. A paused model that wrote or reviewed this PR blocks it; absent means no pause store is available to this caller. */
+  pause?: PauseKV;
   /** W-47: the per-check results at the PR head, by check name, for the rules' `requiredChecks`. Absent while checks are required means not observed. */
   checks?: ReadonlyArray<{ name: string; state: CheckState }>;
   /** W-47: whether the PR branch is behind its base. Absent means unknown, and unknown counts as behind when the rules require an up-to-date branch. */
@@ -81,6 +85,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
     if (open.includes('blocker')) block.push('an open blocker finding always gates merge');
     for (const sev of ['major', 'minor', 'nit'] as const) if (i.gates[sev] && open.includes(sev)) block.push(`an open ${sev} finding gates merge (configured gate on)`);
   }
+  if (i.pause) block.push(...pauseBlocks(i.pause, { writer: l.writerModel, reviewers: m ? [m.model ?? 'unknown'] : [] }));
   if (pull.ci !== 'passing') wait.push(`required checks are ${pull.ci}`);
   // W-47: the branch's own rules. A named required check must be seen passing at this head; a missing result is never read as a pass.
   if (i.rules.requiredChecks?.length) {
@@ -140,7 +145,7 @@ export function deliverable(b: MergeBinding, now: MergeInput): { ok: true } | { 
 
 /** W-47: which linked issues may be resolved after a merge. Only when GitHub shows the pull request merged AND at the head the merge was bound to; anything else (not merged, a different
  *  head was merged) leaves the issue open with the reason. Pure: it closes nothing. */
-export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: MergeBinding): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
+export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: Pick<MergeBinding, 'expectedHead'>): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
   const why = !pull.merged ? 'the pull request is not merged' : pull.head !== b.expectedHead ? `the merged head ${pull.head.slice(0, 8)} is not the head ${b.expectedHead.slice(0, 8)} that was approved` : null;
   return why ? { resolve: [], keepOpen: linked.map((issue) => ({ issue, reason: why })) } : { resolve: [...linked], keepOpen: [] };
 }

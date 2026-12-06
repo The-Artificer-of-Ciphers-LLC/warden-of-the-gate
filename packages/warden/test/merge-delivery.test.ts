@@ -5,6 +5,8 @@ import type { Rig } from './helpers.ts';
 import { newLedger } from '../src/state/model.ts';
 import { encodeLedger, parseLedger, LEDGER_MARK } from '../src/writer/protocol.ts';
 import { Faults } from '../src/util.ts';
+import { pauseModel } from '../src/merge/model-pause.ts';
+import type { PauseFile, PauseKV } from '../src/merge/model-pause.ts';
 
 /** P4 merge delivery through the one serialized writer: enqueue is not merge; the merge is bound to the head the requester saw; GitHub must confirm
  *  before the ledger says merged; stale, duplicate and lost-acknowledgement deliveries produce no second accepted merge. Shadow mode never merges. */
@@ -71,4 +73,75 @@ test('duplicate delivery and a lost acknowledgement produce exactly one accepted
   assert.deepEqual(mine.map((p) => p.result), ['retry', 'applied'], 'the lost reply is retried and resolved against GitHub, not merged twice');
   assert.equal(merged(lost.r, lost.n), true); assert.equal((await ledgerOf(lost.r, lost.n)).state, 'merged');
   const second = await lost.r.writer().drain(); assert.deepEqual(second.processed, [], 'nothing left to do; no second merge effect');
+});
+
+// W-40 (#100): a model paused for a breach cannot make a pull request eligible, whether it wrote the change or reviewed it; only the maintainer's lift (src/commands/model-pause.ts) ends that.
+const kvOf = (): PauseKV => { let f: PauseFile | null = null; return { read: () => f, write: (x) => { f = JSON.parse(JSON.stringify(x)); } }; };
+const PROV = (model: string) => ({ tier: 'local-unverified', endpoint: '127.0.0.1:1', model, harness: 'opencode 2.2.7' });
+const pausedSetup = async (o: { writer?: string; reviewer?: string | null; pausedModel?: string | null }) => {
+  const { r, n } = await setup();
+  await r.send({ kind: 'review-record', item: n, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: 'headaaaa0000', base: 'basebbbb0000', verdict: 'no findings', severities: [], policyDigest: r.policy.digest, ...(o.reviewer ? { provenance: PROV(o.reviewer) } : {}) } });
+  if (o.writer) { const l = await ledgerOf(r, n); l.writerModel = o.writer; const c = (await r.world.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK))!; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l)); }
+  const kv = kvOf(); if (o.pausedModel) pauseModel(kv, { model: o.pausedModel, trigger: 'unresolved-citation', reason: 'cited a rule that does not exist', now: 1 });
+  await request(r, n); const rep = await r.writer({ pause: kv }).drain(); return { r, n, rep, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') };
+};
+test('W-40: while a model is paused, nothing it wrote auto-merges', async () => {
+  const x = await pausedSetup({ writer: 'm-bad', reviewer: 'm-good', pausedModel: 'm-bad' }); assert.equal(merged(x.r, x.n), false); assert.match(x.reasons, /merge-block:.*auto-merge is paused for m-bad, which wrote this pull request/);
+});
+test('W-40: while a model is paused, nothing it reviewed auto-merges, and a verdict that names no model is not trusted while any pause is in force', async () => {
+  const a = await pausedSetup({ writer: 'm-good', reviewer: 'm-bad', pausedModel: 'm-bad' }); assert.equal(merged(a.r, a.n), false); assert.match(a.reasons, /paused for m-bad, which reviewed this pull request/);
+  const b = await pausedSetup({ writer: 'm-good', reviewer: null, pausedModel: 'm-bad' }); assert.equal(merged(b.r, b.n), false); assert.match(b.reasons, /cannot be attributed to a model/);
+});
+test('W-40: a pause for one model leaves other models merging, and with no pause nothing changes', async () => {
+  const a = await pausedSetup({ writer: 'm-good', reviewer: 'm-good2', pausedModel: 'm-bad' }); assert.equal(merged(a.r, a.n), true);
+  const b = await pausedSetup({ writer: 'm-good', reviewer: null, pausedModel: null }); assert.equal(merged(b.r, b.n), true);
+});
+test('W-40: a pause record that cannot be read stops the merge rather than reading as "no pause"', async () => {
+  const { r, n } = await setup(); await record(r, n); await request(r, n);
+  const rep = await r.writer({ pause: { read: () => { throw new Error('STORAGE FAILURE: invalid JSON'); }, write: () => {} } }).drain();
+  assert.equal(merged(r, n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /merge-pause-unreadable/);
+});
+
+// W-47 (#107): the writer reads the base branch's rules from the PR snapshot before it calls a PR eligible, and resolves linked issues only for what was confirmed merged.
+const RULES = { rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: 'build' }] } }] };
+const tryMerge = async (prep: (p: NonNullable<ReturnType<Rig['world']['issues']['get']>>['pull']) => void) => {
+  const { r, n } = await setup(); await record(r, n); prep(r.world.issues.get(n)!.pull!); await request(r, n);
+  const rep = await r.writer().drain(); return { r, n, rep, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') };
+};
+test('W-47: a check the branch rules require that has no result is never eligible, and the rejection names it', async () => {
+  const x = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = []; p!.behindBase = false; });
+  assert.equal(merged(x.r, x.n), false); assert.match(x.reasons, /merge-wait:.*required check "build" has no result/);
+});
+test('W-47: a required check that is failing, a branch behind its base under the strict policy, and an unobserved position all stop the merge', async () => {
+  const f = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = [{ name: 'build', state: 'failing' }]; p!.behindBase = false; }); assert.equal(merged(f.r, f.n), false); assert.match(f.reasons, /"build" is failing/);
+  const b = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = true; }); assert.equal(merged(b.r, b.n), false); assert.match(b.reasons, /behind its base/);
+  const u = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = [{ name: 'build', state: 'passing' }]; }); assert.equal(merged(u.r, u.n), false); assert.match(u.reasons, /position against the base is unknown/);
+});
+test('W-47: with every required check passing and the branch current, the same PR merges', async () => {
+  const x = await tryMerge((p) => { p!.branchRules = RULES; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = false; }); assert.equal(merged(x.r, x.n), true);
+});
+test('W-47: rules that could not be read, or a review requirement Warden cannot observe, never read as "no rules"', async () => {
+  const e = await tryMerge((p) => { p!.branchRules = { error: 'GET rules -> 403' }; }); assert.equal(merged(e.r, e.n), false); assert.match(e.reasons, /merge-branch-rules-unreadable:GET rules -> 403/);
+  const m = await tryMerge((p) => { p!.branchRules = { rules: 'nonsense' }; }); assert.equal(merged(m.r, m.n), false); assert.match(m.reasons, /merge-branch-rules-unreadable/);
+  const c = await tryMerge((p) => { p!.branchRules = { rules: [{ type: 'pull_request', parameters: { required_approving_review_count: 0, require_code_owner_review: true } }] }; }); assert.equal(merged(c.r, c.n), false); assert.match(c.reasons, /merge-escalate:.*code owner review/);
+});
+test('W-47: a required approval count from the ruleset is enforced even when warden.yml asks for none', async () => {
+  const x = await tryMerge((p) => { p!.branchRules = { rules: [{ type: 'pull_request', parameters: { required_approving_review_count: 1 } }] }; }); assert.equal(merged(x.r, x.n), false); assert.match(x.reasons, /required GitHub approvals 1/);
+});
+
+const withIssue = async () => {
+  const { r, n } = await setup(); const issue = r.world.addIssue({ title: 'the bug' }); const other = r.world.addIssue({ isPr: true, title: 'replaced PR' }); r.world.issues.get(other)!.pull = { head: 'x', base: 'y', ci: 'none', files: [] };
+  const l = await ledgerOf(r, n); l.linked = [issue, other];
+  const c = (await r.world.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK))!; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l));
+  return { r, n, issue, other };
+};
+test('W-47: after GitHub confirms the merge at the bound head, the linked issue is closed; a linked pull request is never closed as if it were an issue', async () => {
+  const { r, n, issue, other } = await withIssue(); await record(r, n); await request(r, n); await r.writer().drain();
+  assert.equal(merged(r, n), true); assert.equal(r.world.issues.get(issue)!.state, 'closed'); assert.equal(r.world.issues.get(other)!.state, 'open');
+});
+test('W-47: a different head than the approved one was merged: the linked issue stays open', async () => {
+  const { r, n, issue } = await withIssue(); await record(r, n); await request(r, n);
+  const faults = new Faults(); for (const k of [2, 3, 4]) faults.onStall(`before-effect:${k}`, async () => { r.world.issues.get(n)!.pull!.head = 'othermerged0'; });
+  await r.writer({}, faults).drain();
+  assert.equal(r.world.issues.get(issue)!.state, 'open', 'a partly merged change leaves its issue open');
 });

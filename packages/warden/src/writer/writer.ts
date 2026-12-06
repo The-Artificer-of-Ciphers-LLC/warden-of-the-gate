@@ -10,6 +10,8 @@ import type { Intent, Receipt } from './protocol.ts';
 import { newLedger } from '../state/model.ts';
 import type { Effect, Ledger, OpRec } from '../state/model.ts';
 import { reduce } from './reduce.ts';
+import type { PauseKV } from '../merge/model-pause.ts';
+import { linkedIssueResolution } from '../merge/gates.ts';
 import type { PolicySnapshot } from '../config/snapshot.ts';
 import { DEFAULT_MAX_OUTGOING_CHARS, OutgoingBlocked, checkOutgoingLabels, checkOutgoingText } from './outgoing.ts';
 import { expireApprovals, parseMaintainerCommand } from '../approvals/approvals.ts';
@@ -22,6 +24,7 @@ export interface WriterConfig {
   policy: PolicySnapshot; env: string; holder: string;
   leaseTtlMs: number; leaseWaitMs: number; fenceMarginMs: number; fenceCacheMs: number;
   maxIntentsPerRun: number; maxPasses: number; causalTimeoutMs: number; maxCreatesPerRun: number;
+  /** W-40: the per-model pause store the merge decision reads. Absent when this writer has none (a runner with no instance storage). */ pause?: PauseKV;
   ledgerKey?: string; assignable: (login: string) => boolean; holdMs?: number;
   /** Outgoing comments longer than this are blocked (PRD section 3 [R]); default is GitHub's own 65,536-character limit. */ maxOutgoingChars?: number;
 }
@@ -213,7 +216,7 @@ export class Writer {
         const claimant = intent.kind === 'claim' ? (intent.payload as { claimant?: { kind?: string; id?: string } }).claimant : undefined;
         const claimantOk = claimant?.kind === 'contributor' && claimant.id && this.store.canAssign ? await this.store.canAssign(claimant.id) : undefined;   // GitHub's own answer, read at decision time; a failed lookup retries, it never guesses
         const assignable = (login: string) => (claimantOk !== undefined && login === claimant!.id ? claimantOk : this.cfg.assignable(login));
-        dec = reduce(intent, l, { policy: pol, now: this.store.now(), sourceVerified, assignable, observed, item: iss, linkedPr, pull: pullObs, replaced });
+        dec = reduce(intent, l, { policy: pol, now: this.store.now(), sourceVerified, assignable, observed, item: iss, linkedPr, pull: pullObs, replaced, pause: this.cfg.pause });
       }
       const unsafe = this.planProblem(dec.plan);                           // checked BEFORE the plan is recorded: an unsafe text must not be stored in the ledger either
       if (unsafe) dec = { accept: false, reason: 'outgoing-blocked: ' + unsafe, plan: [] as Effect[] };
@@ -327,8 +330,14 @@ export class Writer {
       }
       if (!(await this.store.getPull(i.item)).merged) throw new Error('merge not confirmed by GitHub');   // never record merged before GitHub says so
     } else if (e.t === 'mark-merged') {
-      if (!(await this.store.getPull(i.item)).merged) throw new Error('cannot record merged: GitHub does not show it merged');
+      const got = await this.store.getPull(i.item);
+      if (!got.merged) throw new Error('cannot record merged: GitHub does not show it merged');
       l.state = 'merged';
+      // W-47 (PRD section 5 P4): linked issues are resolved only after GitHub confirms what merged, and only if it is the head the merge was bound to. A linked pull request (a replaced one) is not an issue and is left alone.
+      if (e.expectedHead !== undefined) for (const n of linkedIssueResolution(l.linked, got, { expectedHead: e.expectedHead }).resolve) {
+        const it = await this.store.getIssue(n); if (it.isPr || it.state === 'closed') continue;
+        await this.store.closeIssue(n); if ((await this.store.getIssue(n)).state !== 'closed') throw new Error(`close of linked issue #${n} not confirmed by GitHub`);
+      }
     } else if (e.t === 'close') {
       if (iss.state !== 'closed') await this.store.closeIssue(i.item);
       if ((await this.store.getIssue(i.item)).state !== 'closed') throw new Error('close not confirmed by GitHub');
