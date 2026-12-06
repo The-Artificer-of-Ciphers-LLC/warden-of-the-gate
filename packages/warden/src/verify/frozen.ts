@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, join, sep } from 'node:path';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename, dirname, join, sep } from 'node:path';
 
 /** ADR 0014: the frozen acceptance tests. Test files are recognised by configured globs (`verification.testPaths`; the defaults below); the test-runner, lint, coverage and mutation configuration
  *  files are guarded with them. After the test session the frozen set (path + content sha256 + the base commit) is recorded; after the fix session the digests are recomputed, and a changed, deleted or
@@ -36,6 +36,25 @@ export function verifyFrozen(workspace: string, frozen: FrozenSet): FrozenViolat
   const out: FrozenViolation[] = [];
   for (const f of frozen.files) { const d = digest(join(workspace, f.path)); if (d === null) out.push({ path: f.path, kind: 'deleted' }); else if (d !== f.sha256) out.push({ path: f.path, kind: 'modified' }); }
   return out;
+}
+
+/** ADR 0014 layer 2: the executor's own copy of the frozen tests, taken at the freeze and kept outside the workspace the fix session writes. `dir` holds each file at its workspace-relative path. */
+export interface FrozenCopy { dir: string; files: string[] }
+/** Take the executor's copy. Refuses when the workspace no longer matches the recorded digests (the copy must be exactly what was frozen), and checks the copy against the record after writing it. */
+export function snapshotFrozen(workspace: string, frozen: FrozenSet, dir: string): FrozenCopy {
+  const drift = verifyFrozen(workspace, frozen); if (drift.length) throw new Error(`cannot copy the frozen tests: ${drift.map((d) => `${d.path} ${d.kind}`).join(', ')}`);
+  rmSync(dir, { recursive: true, force: true });
+  for (const f of frozen.files) { const dst = join(dir, f.path); mkdirSync(dirname(dst), { recursive: true }); copyFileSync(join(workspace, f.path), dst); chmodSync(dst, 0o400); }
+  const bad = verifyFrozen(dir, frozen); if (bad.length) throw new Error(`the copy of the frozen tests does not match the record: ${bad.map((d) => d.path).join(', ')}`);
+  return { dir, files: frozen.files.map((f) => f.path) };
+}
+/** Put the executor's frozen files over `dest` (a copy of the workspace), whatever the fix session left at those paths: a symlink or a plain file where a directory belongs, a symlink or a directory at the file itself, is removed first so nothing is written through it. */
+export function overlayFrozen(copy: FrozenCopy, dest: string): void {
+  for (const p of copy.files) {
+    const parts = p.split('/'); let cur = dest;
+    for (const seg of parts.slice(0, -1)) { cur = join(cur, seg); let st = null; try { st = lstatSync(cur); } catch { /* absent */ } if (st && !st.isDirectory()) { rmSync(cur, { recursive: true, force: true }); st = null; } if (!st) mkdirSync(cur); }
+    const dst = join(dest, p); rmSync(dst, { recursive: true, force: true }); copyFileSync(join(copy.dir, p), dst);
+  }
 }
 
 /** Everything a fix or rework session may not have changed: a frozen file that is modified, deleted or renamed, any existing test or test configuration that is not part of the freeze, and a test-runner configuration it added. */
