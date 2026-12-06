@@ -15,7 +15,7 @@ export interface RetroPacket {
   denials: Array<{ id: string; item: number; action: string; at: string; reason: string; approvalId: string }>;
   escapes: Array<{ id: string; item: number; reason: string; at: string }>;
   /** ADR 0018: a model whose auto-merge is paused is a Retro flag. Every pause in force is listed whatever the window, because a pause stays in force until the maintainer lifts it. Read from the control issue's ledger. */
-  pauses: Array<{ id: string; model: string; trigger: string; reason: string; at: string; evidence: string[] }>;
+  pauses: Array<{ id: string; model: string; family?: string; trigger: string; reason: string; at: string; evidence: string[] }>;
   outcomes: { reviews: Record<string, number>; triage: Record<string, number>; implement: Record<string, number>; rework: Record<string, number>; findingSeverities: Record<string, number> };
 }
 const readDir = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as { log?: Array<{ at: string; event: string; detail?: string }>; marker?: { findings?: Array<{ severity: string }> } }) : []);
@@ -34,7 +34,7 @@ export async function gatherRetro(st: InstanceStorage, store: Store, o: { now: n
   const pauses: RetroPacket['pauses'] = [];
   if (o.controlIssue !== undefined) {
     const lc = (await readOnly(store).listComments(o.controlIssue)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean);
-    Object.values(lc?.modelPauses ?? {}).forEach((m, j) => pauses.push({ id: `m${j + 1}`, model: m.model, trigger: m.trigger, reason: m.reason, at: m.at, evidence: [...m.evidence] }));
+    [...Object.values(lc?.modelPauses ?? {}), ...Object.values(lc?.familyPauses ?? {})].forEach((m, j) => pauses.push({ id: `m${j + 1}`, model: m.model, ...(m.family ? { family: m.family } : {}), trigger: m.trigger, reason: m.reason, at: m.at, evidence: [...m.evidence] }));
   }
   for (const it of await readOnly(store).listIssues({ state: 'all' })) {
     if (it.number === o.controlIssue) continue;                       // the control issue's ledger holds pauses, not escapes; it is read above

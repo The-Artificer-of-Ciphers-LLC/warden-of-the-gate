@@ -23,3 +23,4 @@ inbox:
 #       structuredOutput: {mode: prompt-only}                     # or {mode: json-schema, target: response_format, withTools: prompt-only, tasks: [retro]}
 #       window: {context: null, output: null}                     # integers once measured
 #       notes: "quirks, each cited and marked verified or claimed"
+#       family: my-family                                         # optional (ADR 0018): a model pause raised by a model with a family pauses every model that shares it; no family means the exact model id only

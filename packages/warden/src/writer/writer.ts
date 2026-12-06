@@ -77,7 +77,7 @@ export class Writer {
   /** #100: the per-model pauses as the control issue's ledger records them, read here at decision time so every writer sees the same pauses. Anything that stops them being read (a competing or forged ledger, a failed read, a retired local file with unmigrated pauses) makes the KV throw, which stops the merge: it never reads as "no pause". */
   private async pauseKV(): Promise<PauseKV> {
     let file: PauseFile | null = null; let err: Error | undefined;
-    try { const g = this.cfg.pauseGuard?.(); if (g) throw new Error(g); const l = await this.loadLedger(this.cfg.controlIssue); file = l?.modelPauses ? { v: 1, paused: l.modelPauses } : null; }
+    try { const g = this.cfg.pauseGuard?.(); if (g) throw new Error(g); const l = await this.loadLedger(this.cfg.controlIssue); file = l?.modelPauses || l?.familyPauses ? { v: 1, paused: l.modelPauses ?? {}, families: l.familyPauses ?? {} } : null; }
     catch (e) { err = e as Error; }
     return { read: () => { if (err) throw err; return file; }, write: () => { throw new Error('the pause record is changed through writer intents only'); } };
   }

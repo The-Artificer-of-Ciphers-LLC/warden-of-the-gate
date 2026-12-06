@@ -7,7 +7,7 @@ import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import { planningDocBlocks } from '../review/planning-docs.ts';
 import { changedCode, provenanceBlocks, testProvenance } from '../review/provenance.ts';
 import { pauseBlocks } from './model-pause.ts';
-import type { PauseKV } from './model-pause.ts';
+import type { FamilyOf, PauseKV } from './model-pause.ts';
 
 /** P4 merge eligibility: a PURE decision from current facts. It never merges anything: it says merge / wait / escalate / block with reasons.
  *  Mandatory rules (not weakenable by configuration): blocker findings always gate; high or uncertain risk, workflow/access/maintainer/standing-order
@@ -98,6 +98,8 @@ export interface MergeInput {
   coverage?: { covered: readonly string[] };
   /** W-40 (ADR 0018): the per-model pauses in force. A paused model that wrote or reviewed this PR blocks it; absent means no pause store is available to this caller. */
   pause?: PauseKV;
+  /** A model's family (its profile's `family` in the trusted config), so a family pause covers every model that shares it. */
+  pauseFamily?: FamilyOf;
   /** W-47: the per-check results at the PR head, by check name, for the rules' `requiredChecks`. Absent while checks are required means not observed. */
   checks?: ReadonlyArray<{ name: string; state: CheckState }>;
   /** W-47: whether the PR branch is behind its base. Absent means unknown, and unknown counts as behind when the rules require an up-to-date branch. */
@@ -128,7 +130,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
     if (open.includes('blocker')) block.push('an open blocker finding always gates merge');
     for (const sev of ['major', 'minor', 'nit'] as const) if (i.gates[sev] && open.includes(sev)) block.push(`an open ${sev} finding gates merge (configured gate on)`);
   }
-  if (i.pause) block.push(...pauseBlocks(i.pause, { writer: l.writerModel ?? (l.owner?.kind === 'factory' ? 'unknown' : null), reviewers: m ? [m.model ?? 'unknown'] : [] }));
+  if (i.pause) block.push(...pauseBlocks(i.pause, { writer: l.writerModel ?? (l.owner?.kind === 'factory' ? 'unknown' : null), reviewers: m ? [m.model ?? 'unknown'] : [] }, i.pauseFamily));
   if (pull.ci !== 'passing') wait.push(`required checks are ${pull.ci}`);
   // W-47: the branch's own rules. A named required check must be seen passing at this head; a missing result is never read as a pass.
   if (i.rules.requiredChecks?.length) {

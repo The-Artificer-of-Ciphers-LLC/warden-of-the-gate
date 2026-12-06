@@ -297,6 +297,11 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+              "family": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "description": "The model family this entry belongs to (ADR 0018, W-40). A model pause raised by a model with a family pauses every model that shares it; a model with no family is paused by its exact id only. It does not change the request."
+              },
               "reasoning": {
                 "type": "object",
                 "additionalProperties": false,

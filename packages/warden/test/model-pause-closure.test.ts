@@ -154,3 +154,63 @@ test('consumers status and metrics (CLI): the control issue is not an open item,
   const s = await e.json('status'); assert.equal(s.code, 0, s.out); assert.equal(s.out.includes('invalid-ledger'), false); assert.equal(s.out.includes('needs-triage'), false, 'the control ledger state is not reported as work');
   const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.equal(m.out.includes('issue:needs-triage'), false, 'the control ledger is not counted as an open item');
 });
+
+// ---- model family: a pause keyed by the family named in the model's profile
+const FAM = { mode: 'live', runtime: { modelPool: ['m-bad', 'm-sib', 'm-other'], profiles: { 'm-bad': { family: 'fam-a' }, 'm-sib': { family: 'fam-a' } } } };
+const famSetup = async (o: { writer?: string; reviewer?: string; paused?: string }) => {
+  const r = rig(FAM); const n = r.world.addIssue({ isPr: true, title: 'docs fix', author: 'contrib1' });
+  r.world.issues.get(n)!.pull = { head: 'headaaaa0000', base: 'basebbbb0000', ci: 'passing', files: [{ path: 'docs/guide.md', status: 'modified' }] };
+  await r.world.view('x').addLabel(n, 'warden:merge-ready');
+  const l = newLedger(REPO, n, 'pr'); l.state = 'merge-ready'; l.facets = { risk: 'low', workKind: 'documentation' }; if (o.writer) l.writerModel = o.writer;
+  await r.world.view(WRITER).createComment(n, encodeLedger(l));
+  await r.send({ kind: 'review-record', item: n, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: 'headaaaa0000', base: 'basebbbb0000', verdict: 'no findings', severities: [], policyDigest: r.policy.digest, provenance: { tier: 'local-unverified', endpoint: '127.0.0.1:1', model: o.reviewer ?? 'm-good', harness: 'opencode 2.2.7' } } });
+  if (o.paused) { await pauseIt(r, o.paused); await r.writer({ env: 'mac' }).drain(); }
+  await request(r, n); const rep = await r.writer({ env: 'actions' }).drain(); return { r, n, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') };
+};
+test('family: a pause raised by a model with a family is recorded under the family, and blocks every model that shares it, as writer or as reviewer', async () => {
+  const w = await famSetup({ writer: 'm-sib', paused: 'm-bad' }); const { l } = await ledgerOf(w.r, w.r.control);
+  assert.deepEqual(Object.keys(l.familyPauses ?? {}), ['fam-a']); assert.equal(l.modelPauses, undefined); assert.equal(l.familyPauses!['fam-a'].model, 'm-bad');
+  assert.equal(merged(w.r, w.n), false); assert.match(w.reasons, /paused for m-sib \(its family fam-a is paused, raised by m-bad\), which wrote this pull request/);
+  const v = await famSetup({ writer: 'm-other', reviewer: 'm-sib', paused: 'm-bad' }); assert.equal(merged(v.r, v.n), false); assert.match(v.reasons, /m-sib .*family fam-a.*which reviewed/);
+  const o = await famSetup({ writer: 'm-other', reviewer: 'm-good', paused: 'm-bad' }); assert.equal(merged(o.r, o.n), true, 'a model outside the family still merges');
+});
+test('family: a model with no family is paused by its exact id only, and that does not touch a family', async () => {
+  const a = await famSetup({ writer: 'm-other', paused: 'm-other' }); const { l } = await ledgerOf(a.r, a.r.control);
+  assert.deepEqual(Object.keys(l.modelPauses ?? {}), ['m-other']); assert.equal(l.familyPauses, undefined); assert.equal(merged(a.r, a.n), false);
+  const b = await famSetup({ writer: 'm-sib', paused: 'm-other' }); assert.equal(merged(b.r, b.n), true, 'a pause on an exact id does not pause a family member');
+  const c = await famSetup({ writer: 'm-sib', paused: 'm-bad' }); assert.equal(merged(c.r, c.n), false);
+});
+test('family: recording is idempotent per family; the family comes from the writer\'s trusted config, not from the intent', async () => {
+  const { r } = await setup(); void r; const f = rig(FAM);
+  await f.send({ kind: 'model-pause', item: f.control, itemKind: 'issue', origin: 'deterministic', actor: 'warden-implement', payload: { model: 'm-other', family: 'fam-a', trigger: 't', reason: 'forged family' } });
+  await pauseIt(f, 'm-bad'); await pauseIt(f, 'm-sib'); await f.writer().drain(); const { l } = await ledgerOf(f, f.control);
+  assert.deepEqual(Object.keys(l.modelPauses ?? {}), ['m-other'], 'a family named in the intent is ignored'); assert.deepEqual(Object.keys(l.familyPauses ?? {}), ['fam-a']); assert.equal(l.familyPauses!['fam-a'].model, 'm-bad', 'the first record is kept');
+});
+test('family: a family is lifted by the maintainer\'s own comment naming the family; lifting a member by id does not lift the family', async () => {
+  const { r } = await (async () => { const r = rig(FAM); await pauseIt(r, 'm-bad'); await r.writer().drain(); return { r }; })();
+  const send = async (payload: Record<string, unknown>, text: string, author = 'maint1') => { const cm = await r.world.view(author).createComment(r.control, text); await r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: 'maintainer', actor: author, payload, source: { kind: 'gh-comment', id: String(cm.id), observedAt: cm.createdAt } }); const rep = await r.writer().drain(); return rep.processed.map((p) => p.reason ?? '').join(' | '); };
+  assert.match(await send({ model: 'm-sib', replay: 'x' }, '/warden lift-pause m-sib x'), /model-pause-lift-not-paused/); assert.deepEqual(Object.keys((await ledgerOf(r, r.control)).l.familyPauses ?? {}), ['fam-a']);
+  assert.match(await send({ family: 'fam-a', replay: 'x' }, '/warden lift-pause family:fam-a x', 'random-contributor'), /model-pause-lift-not-maintainer/);
+  assert.match(await send({ family: 'fam-b', replay: 'x' }, '/warden lift-pause family:fam-b x'), /model-pause-lift-not-paused/);
+  await send({ family: 'fam-a', replay: 'x' }, '/warden lift-pause family:fam-a x'); const { l } = await ledgerOf(r, r.control); assert.equal(l.familyPauses, undefined);
+});
+test('family: the profile accepts a family and rejects one that is not a plain word; it changes no request digest', async () => {
+  const { loadWarden } = await import('../src/config/load.ts'); const { mkdirSync, writeFileSync } = await import('node:fs'); const { effectiveProfile, profileDigest } = await import('../src/config/profile.ts');
+  const load = (fam: string) => { const d = mkdtempSync(join(tmpdir(), 'fam-')); mkdirSync(join(d, '.github')); writeFileSync(join(d, '.github/warden.yml'), `schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\nruntime:\n  modelPool: [q]\n  profiles:\n    q:\n      family: ${fam}\n      window: {context: 4096}\n`); return loadWarden(d); };
+  const ok = load('qwen'); assert.ok(ok.ok, ok.errors.join(';')); assert.equal(ok.value!.runtime.profiles.q.family, 'qwen');
+  const bad = load('"two words"'); assert.equal(bad.ok, false);
+  const withFam = effectiveProfile(ok.value!, 'q')!; assert.deepEqual(withFam, { window: { context: 4096 } }); assert.equal(profileDigest(withFam), profileDigest({ window: { context: 4096 } }));
+});
+test('family: `warden model-pause list|lift` show and accept both the id and the family, and the replay of the model that raised the pause is the one required', async () => {
+  const e = await cliEnv(); const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  writeFileSync(join(e.repo, '.github/warden.yml'), readFileSync(join(e.repo, '.github/warden.yml'), 'utf8') + '\nruntime:\n  modelPool: [m-bad, m-sib]\n  profiles:\n    m-bad: {family: fam-a}\n    m-sib: {family: fam-a}\n');
+  const st = InstanceStorage.open(e.home, 'acme/widgets', { create: false });
+  pauseModel(fileModelPauseKV(st), { model: 'm-bad', trigger: 'unresolved-citation', reason: 'r', now: Date.parse('2026-12-01T00:00:00Z') }); assert.equal((await e.json('model-pause', 'migrate', '--drain')).code, 0);
+  const list = await e.json('model-pause', 'list'); assert.deepEqual(list.data.paused.map((p: { model: string; family?: string }) => [p.model, p.family]), [['m-bad', 'fam-a']]); assert.match((await e.run('model-pause', 'list')).out, /family fam-a \(raised by m-bad\)/);
+  const rep = (model: string) => { mkdirSync(st.path('replay'), { recursive: true }); writeFileSync(st.path('replay', 'report-2026-12-02T10-00-00-000Z.json'), JSON.stringify({ model, synthetic: false, qualification: { qualified: true, reasons: [], thresholds: {} }, validation: [], rejected: [], metrics: {}, set: 's', curatedBy: 'c', prs: 20, issues: 20, results: [], cases: 40, activation: 'x' })); };
+  assert.notEqual((await e.json('model-pause', 'lift', '--as', 'maint1')).code, 0, 'neither --model nor --family');
+  assert.notEqual((await e.json('model-pause', 'lift', '--model', 'm-sib', '--family', 'fam-a', '--as', 'maint1')).code, 0, 'both');
+  rep('m-sib'); const wrong = await e.json('model-pause', 'lift', '--family', 'fam-a', '--as', 'maint1'); assert.notEqual(wrong.code, 0); assert.match(wrong.out, /no replay of m-bad is on record/, 'a replay of a sibling does not qualify the model that raised the pause');
+  rep('m-bad'); const ok = await e.json('model-pause', 'lift', '--model', 'm-sib', '--as', 'maint1', '--drain'); assert.equal(ok.code, 0, ok.out); assert.deepEqual(ok.data.family, 'fam-a');
+  assert.deepEqual((await e.json('model-pause', 'list')).data.paused, []);
+});

@@ -34,7 +34,7 @@ import { checkoutInto } from '../lookup/checkout.ts';
 import { eligible, scanReviews } from '../scan/review-scan.ts';
 import { planTriage, runTriage } from '../triage/slice.ts';
 import { planImplement, runImplement } from '../implement/slice.ts';
-import { named, pauseIntent } from '../merge/model-pause.ts';
+import { familyFromConfig, named, pauseIntent } from '../merge/model-pause.ts';
 import { runRework } from '../implement/rework.ts';
 import type { ReworkKV } from '../implement/rework.ts';
 import type { ImplKV, IntentSink } from '../implement/slice.ts';
@@ -161,7 +161,7 @@ export async function run(c: Ctx): Promise<Result> {
       const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, pause: async (b) => {
         if (!named(b.model)) return { kind: 'unattributed' };
         const lc = (await store.listComments(cfg.inbox.controlIssue)).find((x) => x.body.startsWith(LEDGER_MARK)); const cur = lc ? parseLedger(lc.body) : null;
-        if (cur?.modelPauses?.[b.model]) return { kind: 'already-paused' };
+        const fam = familyFromConfig(cfg)(b.model); if (cur?.modelPauses?.[b.model] || (fam && cur?.familyPauses?.[fam])) return { kind: 'already-paused' };
         await intents.submit(pauseIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...b })); return { kind: 'requested' };
       } });
       return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'owner-decision' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };

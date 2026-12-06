@@ -26,7 +26,7 @@ export type MaintainerCommand =
   | { kind: 'design-decision'; payload: { class: string; pick: 'proceed' | 'narrow' | 'decline' } }
   | { kind: 'holdout-verdict'; payload: { check: string; verdict: 'defect' | 'wrong-check'; reason?: string } }
   | { kind: 'clear-mutant'; payload: { mutant: string; reason: string } }
-  | { kind: 'model-pause-lift'; payload: { model: string; replay: string } }
+  | { kind: 'model-pause-lift'; payload: { model: string; replay: string } | { family: string; replay: string } }
   | { kind: 'claim'; payload: Record<string, never> }
   | { kind: 'release'; payload: Record<string, never> };
 export function parseMaintainerCommand(body: string): MaintainerCommand | null {
@@ -48,7 +48,7 @@ export function parseMaintainerCommand(body: string): MaintainerCommand | null {
   const clear = /^\/warden\s+clear-mutant\s+([0-9a-f]{12})\s+(\S.*)$/.exec(line);   // one named mutant and a reason: a bare id or a blanket clearance is not a command
   if (clear) return { kind: 'clear-mutant', payload: { mutant: clear[1], reason: clear[2].trim() } };
   const lift = /^\/warden\s+lift-pause\s+(\S+)\s+(\S+)\s*$/.exec(line);   // ends one model's pause; the exact model id and the replay report that qualified it
-  if (lift) return { kind: 'model-pause-lift', payload: { model: lift[1], replay: lift[2] } };
+  if (lift) { const fam = /^family:([A-Za-z0-9._-]+)$/.exec(lift[1]); return { kind: 'model-pause-lift', payload: fam ? { family: fam[1], replay: lift[2] } : { model: lift[1], replay: lift[2] } }; }
   if (/^\/warden\s+claim\s*$/.test(line)) return { kind: 'claim', payload: {} };
   if (/^\/warden\s+release\s*$/.test(line)) return { kind: 'release', payload: {} };
   const resume = /^\/warden\s+resume-scope\s+(.+)$/.exec(line);

@@ -77,7 +77,7 @@ export type Effect =
   | { t: 'check-run'; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string };
 
 /** A per-model auto-merge pause (ADR 0018, W-40). Kept on the instance control issue's ledger (`Ledger.modelPauses`), so every writer reads the same record. */
-export interface ModelPause { model: string; trigger: string; reason: string; at: string; evidence: string[] }
+export interface ModelPause { model: string; /** Set when the breaching model has a family: the pause then covers every model of that family (the record is kept under `Ledger.familyPauses`). */ family?: string; trigger: string; reason: string; at: string; evidence: string[] }
 
 export interface Ledger {
   v: 1; repository: string; item: number; kind: ItemKind; epoch: number; seq: number;
@@ -95,6 +95,8 @@ export interface Ledger {
   writerModel?: string;
   /** #100: the per-model auto-merge pauses in force, by exact model id. Only the ledger of the instance control issue carries it: a pause is an instance fact, not an item fact, and the ledger is the one record every writer (the Mac, an Actions runner) reads. */
   modelPauses?: Record<string, ModelPause>;
+  /** Pauses by model family (`ModelPause.family`), keyed by the family name: every model whose profile names that family is paused. */
+  familyPauses?: Record<string, ModelPause>;
   /** Set when the writer creates the ledger of the instance control issue. That ledger holds instance records (model pauses), not workflow state of an item: every consumer that enumerates ledgers ignores it (`isControlLedger`). */
   control?: true;
   /** A maintainer asked for a full review of this PR (`/warden review`); cleared when a review accepted after that moment is recorded. */
@@ -162,4 +164,4 @@ export function canOverride(kind: ItemKind, from: string, to: string): { ok: tru
 export function stateLabel(labelStates: Record<string, string>, state: string): string | undefined { return labelStates[state]; }
 
 /** The instance control issue's ledger carries pauses, not the workflow state of an item, so nothing that enumerates ledgers (triage, review, claims, sweep, reconcile, adoption, cards, retro, status, metrics) may treat it as work. */
-export const isControlLedger = (l: Ledger | null | undefined): boolean => !!l && (l.control === true || l.modelPauses !== undefined);
+export const isControlLedger = (l: Ledger | null | undefined): boolean => !!l && (l.control === true || l.modelPauses !== undefined || l.familyPauses !== undefined);

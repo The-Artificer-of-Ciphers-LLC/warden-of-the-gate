@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { buildPolicy } from '../config/snapshot.ts';
-import { fileModelPauseKV, liftComment, liftIntent, liftPause, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
+import { familyFromConfig, fileModelPauseKV, liftComment, liftIntent, liftPause, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
 import type { ModelPause } from '../merge/model-pause.ts';
 import { Journal, submit } from '../writer/journal.ts';
 import { LEDGER_MARK, makeIntent, parseLedger } from '../writer/protocol.ts';
@@ -14,7 +14,7 @@ import { writerDrain } from './writer.ts';
  *  that model written after the pause must be on record in this instance's replay directory, and the lift is then submitted as a `model-pause-lift` intent: the pause ends when a writer applies it (`--drain` runs one now), never before.
  *  `migrate` moves the entries of the retired local `model-pauses.json` onto the ledger (keeping their original times) and retires the file. Until then a writer refuses every merge, because it cannot show the file's pauses are not in force. */
 export async function modelPause(c: Ctx, sub: string): Promise<Result> {
-  if (sub !== 'list' && sub !== 'lift' && sub !== 'migrate') return { code: 2, data: {}, text: 'model-pause: use `list`, `lift --model ID [--as LOGIN --operator-auth gh] [--drain]` or `migrate [--drain]`' };
+  if (sub !== 'list' && sub !== 'lift' && sub !== 'migrate') return { code: 2, data: {}, text: 'model-pause: use `list`, `lift --model ID | --family NAME [--as LOGIN --operator-auth gh] [--drain]` or `migrate [--drain]`' };
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'model-pause: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; const st = openStorage(c, cfg.repository, false); const be = openBackend(c, cfg); const pol = buildPolicy(cfg, cfgs.orders);
   const legacyPath = st.path('model-pauses.json'); const legacy = existsSync(legacyPath) ? Object.values(fileModelPauseKV(st).read()?.paused ?? {}) : [];
@@ -30,7 +30,7 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
   if (sub === 'list') {
     const paused = pausedModels(kv);
     const note = legacy.length ? `\n${legacy.length} pause(s) in the retired local model-pauses.json are NOT in force and block every merge until \`warden model-pause migrate\`: ${legacy.map((p) => p.model).join(', ')}` : '';
-    return { code: 0, data: { paused, legacy }, text: (paused.length ? paused.map((p) => `${p.model}: paused ${p.at} (${p.trigger}) ${p.reason}`).join('\n') : 'no model is paused') + note };
+    return { code: 0, data: { paused, legacy }, text: (paused.length ? paused.map((p) => `${p.family ? `family ${p.family} (raised by ${p.model})` : p.model}: paused ${p.at} (${p.trigger}) ${p.reason}`).join('\n') : 'no model is paused') + note };
   }
   if (sub === 'migrate') {
     if (!legacy.length) return { code: 0, data: { migrated: 0 }, text: 'model-pause: no local model-pauses.json entries to migrate' };
@@ -40,24 +40,25 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
     if (c.flags.drain) await writerDrain(c);
     return { code: 0, data: { migrated: legacy.length }, text: `model-pause: ${legacy.length} pause(s) submitted to the control ledger (in force once a writer applies them; \`warden writer drain\`); the local file is retired as model-pauses.json.migrated` };
   }
-  const model = str(c.flags, 'model'); if (!model) return { code: 2, data: {}, text: 'model-pause lift: --model <exact model id> is required' };
+  const model = str(c.flags, 'model'); const family = str(c.flags, 'family'); if (!model === !family) return { code: 2, data: {}, text: 'model-pause lift: give exactly one of --model <exact model id> (or a model paused through its family) and --family <name>' };
   const actor = str(c.flags, 'as') ?? cfg.maintainers[0];
   if (be.name === 'github') {
     const s = str(c.flags, 'operator-auth') === 'gh' ? be.open('operator') : null;
     if (!s) return { code: 4, data: {}, text: 'model-pause lift needs explicit --operator-auth gh so the maintainer is proven, not typed (no App or ambient-token fallback)' };
     await s.getIssue(cfg.inbox.controlIssue);   // the first authenticated call is where the gh login is checked against --as and the configured maintainers
   }
-  const r = liftPause(kv, { model, actor, maintainers: pol.maintainers, replays: readReplayReports(st.path('replay')), now: c.now(), audit: () => {} });
-  if (!r.ok) { st.securityAudit('model-pause-lift-refused', { model, actor, reason: r.reason }); return { code: 1, data: { ...r }, text: `model-pause: not lifted: ${r.note}` }; }
-  const replay = readReplayReports(st.path('replay')).filter((x) => x.report.model === model && !x.report.synthetic).map((x) => x.file).at(-1) ?? 'unknown';
+  const r = liftPause(kv, { model, family, familyOf: familyFromConfig(cfg), actor, maintainers: pol.maintainers, replays: readReplayReports(st.path('replay')), now: c.now(), audit: () => {} });
+  if (!r.ok) { st.securityAudit('model-pause-lift-refused', { model, family, actor, reason: r.reason }); return { code: 1, data: { ...r }, text: `model-pause: not lifted: ${r.note}` }; }
+  const target = r.lifted.family ? { family: r.lifted.family } : { model: r.lifted.model }; const label = r.lifted.family ? `family ${r.lifted.family}` : r.lifted.model;
+  const replay = readReplayReports(st.path('replay')).filter((x) => x.report.model === r.lifted.model && !x.report.synthetic).map((x) => x.file).at(-1) ?? 'unknown';
   try {
     // The maintainer's own comment is the proof: it is posted with the maintainer's session (on GitHub, the one `--operator-auth gh` proved), and the writer accepts the lift only if GitHub names that actor as its author.
-    const posted = await reader.createComment(cfg.inbox.controlIssue, liftComment(model, replay));
+    const posted = await reader.createComment(cfg.inbox.controlIssue, liftComment(target, replay));
     if (posted.author.toLowerCase() !== actor.toLowerCase()) return { code: 4, data: {}, text: `model-pause lift: the session that posted the lift is ${posted.author}, not the selected maintainer ${actor}; the pause stays in force` };
-    await submitOne(liftIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, model, actor: posted.author, replay, comment: { id: posted.id, createdAt: posted.createdAt } }));
+    await submitOne(liftIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...target, actor: posted.author, replay, comment: { id: posted.id, createdAt: posted.createdAt } }));
   }
   catch (e) { return { code: 4, data: {}, text: `model-pause lift: ${(e as Error).message}; the pause stays in force` }; }
-  st.securityAudit('model-pause-lift-requested', { model, actor, replay });
+  st.securityAudit('model-pause-lift-requested', { ...target, actor, replay });
   if (c.flags.drain) await writerDrain(c);
-  return { code: 0, data: { ok: true, model, actor, requested: true }, text: `model-pause: lift of ${model} requested by ${actor} (a passing replay is on record); the pause ends when a writer applies it (\`warden writer drain\`), not before` };
+  return { code: 0, data: { ok: true, ...target, actor, requested: true }, text: `model-pause: lift of ${label} requested by ${actor} (a passing replay is on record); the pause ends when a writer applies it (\`warden writer drain\`), not before` };
 }
