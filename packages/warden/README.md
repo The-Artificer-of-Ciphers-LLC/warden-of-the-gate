@@ -28,7 +28,7 @@ Requirements: Node >= 26. Any model-backed task also needs macOS (Seatbelt `sand
 | `warden writer drain` / `warden journal reconcile` / `warden event handle` | the one serialized effect path, durable-journal recovery, and the Actions doorbell for `/warden` commands |
 | `warden approvals request\|revise\|list\|check` | action and feature-design approvals bound to revision, policy and evidence |
 | `warden credentials configure\|status\|ack-revocation\|ack-denied` | protected GitHub App provisioning and controller state |
-| `warden model-pause list\|lift --model ID\|migrate` | a model's auto-merge pause (ADR 0018), kept on the control issue's ledger so every writer reads it; only a maintainer lifts it (applied by a writer), after a passing replay of that model; `migrate` moves a retired local `model-pauses.json` onto the ledger |
+| `warden model-pause list\|lift --model ID\|--family NAME\|migrate` | a model's auto-merge pause (ADR 0018), kept on the control issue's ledger so every writer reads it; only a maintainer lifts it, after a passing replay of that model (the command posts the maintainer's `/warden lift-pause` comment and the writer checks GitHub's author of it); a paused model is also a Retro flag; `migrate` moves a retired local `model-pauses.json` onto the ledger |
 | `warden data status\|export\|purge` | scoped, redacted, confirmed, receipted local-data controls; decisions are protected |
 | `warden upgrade --dry-run` | reports behavior, config, schema and default changes; there is no apply path in this candidate |
 | `warden sim ...` | a simulated GitHub world for tests and evidence only (`--backend sim:<file>`) |

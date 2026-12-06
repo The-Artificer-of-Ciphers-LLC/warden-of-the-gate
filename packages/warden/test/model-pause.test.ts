@@ -46,7 +46,7 @@ test('only a maintainer lifts a pause (case-insensitive login match); anyone els
   const good = [replay('m-a', T0 + 1000)];
   for (const actor of ['random-contributor', 'warden-writer', '', 'maint1-evil']) assert.deepEqual(liftPause(kv, { model: 'm-a', actor, maintainers: MAINT, replays: good, now: T0 + 2000 }), { ok: false, reason: 'not-maintainer', note: 'only a maintainer lifts a model pause' });
   assert.equal(pausedModels(kv).length, 1);
-  assert.deepEqual(liftPause(kv, { model: 'm-a', actor: 'MAINT2', maintainers: MAINT, replays: good, now: T0 + 2000 }), { ok: true });
+  assert.deepEqual(liftPause(kv, { model: 'm-a', actor: 'MAINT2', maintainers: MAINT, replays: good, now: T0 + 2000 }), { ok: true, lifted: { model: 'm-a' } });
   assert.deepEqual(pausedModels(kv), []);
 });
 

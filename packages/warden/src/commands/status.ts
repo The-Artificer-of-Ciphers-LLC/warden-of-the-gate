@@ -13,6 +13,7 @@ import { redact } from '../util.ts';
 import { existsSync } from 'node:fs';
 import { CLI_VERSION } from '../version.ts';
 import type { Ledger } from '../state/model.ts';
+import { isControlLedger } from '../state/model.ts';
 
 /** `warden status`: works with no model and no secrets. Local state is always shown; remote parts degrade to explicit `unreachable/unknown`. */
 export async function status(c: Ctx): Promise<Result> {
@@ -49,6 +50,7 @@ export async function status(c: Ctx): Promise<Result> {
     for (const it of await store.listIssues({ state: 'open' })) {
       if ([cfg.inbox.inboxIssue, cfg.inbox.controlIssue].includes(it.number)) continue;
       const lc = (await store.listComments(it.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const l = lc ? (parseLedger(lc.body) as Ledger | null) : null;
+      if (isControlLedger(l)) continue;
       if (lc && (!l || l.repository !== cfg.repository || l.item !== it.number || l.kind !== (it.isPr ? 'pr' : 'issue')
         || !l.approvals || typeof l.approvals !== 'object' || Array.isArray(l.approvals) || !l.evidence || typeof l.evidence !== 'object'
         || Object.values(l.approvals).some((a) => !a || typeof a !== 'object' || typeof a.status !== 'string'))) {

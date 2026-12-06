@@ -19,6 +19,8 @@ export interface ModelProfile {
   /** `mode` is for a request that declares no tools; `withTools` is for one that does (default prompt-only: a server may skip the grammar when tools are declared). */
   structuredOutput?: { mode: 'prompt-only' | 'json-schema'; target?: 'response_format' | 'sdk-format'; withTools?: 'prompt-only' | 'json-schema'; tasks?: string[] };
   window?: { context?: number | null; output?: number | null };
+  /** The model family this pool entry belongs to (W-40, ADR 0018). A pause raised by a model with a family pauses the whole family; a model with none is paused by its exact id only. Not part of the request, so not in any digest. */
+  family?: string;
   notes?: string;
 }
 

@@ -78,7 +78,11 @@ test('duplicate delivery and a lost acknowledgement produce exactly one accepted
 // so a writer on another runner with no shared filesystem sees it: the pause is recorded by one Writer ('mac') and the merge is decided by another ('actions'); the only thing they share is GitHub.
 const PROV = (model: string) => ({ tier: 'local-unverified', endpoint: '127.0.0.1:1', model, harness: 'opencode 2.2.7' });
 const pauseIt = (r: Rig, model: string, o: Record<string, unknown> = {}) => r.send({ kind: 'model-pause', item: r.control, itemKind: 'issue', origin: 'deterministic', actor: 'warden-implement', payload: { model, trigger: 'unresolved-citation', reason: 'cited a rule that does not exist', evidence: [], ...o } });
-const liftIt = (r: Rig, model: string, actor: string) => r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: 'deterministic', actor, payload: { model, replay: 'report-x.json' } });
+const liftIt = async (r: Rig, model: string, actor: string, o: { as?: string; edit?: boolean } = {}) => {   // a lift is the maintainer's own `/warden lift-pause` comment on the control issue; the writer proves the actor from GitHub's author of that comment
+  const cm = await r.world.view(o.as ?? actor).createComment(r.control, `/warden lift-pause ${model} report-x.json`);
+  if (o.edit) await r.world.view(o.as ?? actor).updateComment(cm.id, `/warden lift-pause ${model} report-y.json`);
+  return r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: 'maintainer', actor, payload: { model, replay: 'report-x.json' }, source: { kind: 'gh-comment', id: String(cm.id), observedAt: cm.createdAt } });
+};
 const controlLedger = async (r: Rig) => { const c = (await r.world.view('x').listComments(r.control)).find((x) => x.body.startsWith(LEDGER_MARK)); return c ? parseLedger(c.body)! : null; };
 const pausedSetup = async (o: { writer?: string; reviewer?: string | null; pausedModel?: string | null }) => {
   const { r, n } = await setup();

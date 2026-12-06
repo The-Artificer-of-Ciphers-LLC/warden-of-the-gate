@@ -63,6 +63,7 @@ export async function eventHandle(c: Ctx): Promise<Result> {
   if (!line) return { code: 0, data: { ignored: 'no-command' }, text: 'event: no /warden command in comment' };
   const command = parseMaintainerCommand(ev.comment.body);
   if (!command) return { code: 0, data: { ignored: 'unrecognized-command', line: line }, text: `event: unrecognized /warden command (${line}); ignored` };
+  if (command.kind === 'model-pause-lift') return { code: 0, data: { ignored: 'model-pause-lift' }, text: 'event: a model pause is lifted only by `warden model-pause lift`, which checks that a passing replay is on record; this comment was ignored' };
   const { kind, payload } = command;
   const be = openBackend(c, cfg); const sub = be.open('submit');
   if (!sub) return { code: 4, data: {}, text: `event: cannot submit: ${be.unavailable}` };

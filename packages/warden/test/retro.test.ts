@@ -25,7 +25,7 @@ class Runner implements AgentRunner {
 const packet = (): RetroPacket => ({ window: { from: '2026-10-19T12:00:00Z', to: '2026-11-18T12:00:00Z', days: 30 },
   decisions: [{ id: 'd1', item: 5, decision: 'approved', action: 'merge', by: 'maint', at: '2026-11-10T00:00:00Z', reason: '', approvalId: 'a1' }, { id: 'd2', item: 6, decision: 'denied', action: 'auto-merge', by: 'maint', at: '2026-11-01T00:00:00Z', reason: 'too risky', approvalId: 'a2' }],
   denials: [{ id: 'n2', item: 6, action: 'auto-merge', at: '2026-11-01T00:00:00Z', reason: 'too risky', approvalId: 'a2' }], escapes: [{ id: 'e1', item: 9, reason: 'secret in diff', at: '2026-11-15T00:00:00Z' }],
-  outcomes: { reviews: { accepted: 3 }, triage: {}, implement: {}, rework: {}, findingSeverities: { major: 2 } } });
+  pauses: [], outcomes: { reviews: { accepted: 3 }, triage: {}, implement: {}, rework: {}, findingSeverities: { major: 2 } } });
 const prop = (o: Partial<RetroOutput['proposals'][number]> = {}) => ({ id: 'p1', category: 'static-check' as const, title: 't', rationale: 'r', evidence: ['d1', 'e1'], example: 'x', validation: 'v', scope: 's', ...o });
 const budgets = { maxToolCalls: 1, maxModelTurns: 1, wallTimeMs: 1000 };
 
@@ -54,7 +54,7 @@ test('validation: evidence must exist; a denied action cannot be re-proposed wit
 
 test('runRetro: no evidence makes no model call; a valid result is proposals-only and flags authority expansion; an invalid one is rejected whole; stop and preflight block', async () => {
   const base = { budgets, localModels: ['local-default'], packetRoot: join(tmpdir(), 'warden-retro-packets'), stopped: () => false };
-  const empty: RetroPacket = { ...packet(), decisions: [], denials: [], escapes: [], outcomes: { reviews: {}, triage: {}, implement: {}, rework: {}, findingSeverities: {} } };
+  const empty: RetroPacket = { ...packet(), decisions: [], denials: [], escapes: [], pauses: [], outcomes: { reviews: {}, triage: {}, implement: {}, rework: {}, findingSeverities: {} } };
   const r0 = new Runner({ proposals: [] }); assert.equal((await runRetro({ ...base, packet: empty, runner: r0 })).kind, 'no-data'); assert.equal(r0.calls, 0);
   const ok = await runRetro({ ...base, packet: packet(), runner: new Runner({ proposals: [prop({ authorityExpansion: { action: 'merge' } })] }) }); assert.equal(ok.kind, 'proposed'); assert.deepEqual(ok.needsMaintainer, ['p1']); assert.match(ok.notice, /Nothing was applied/);
   assert.equal((await runRetro({ ...base, packet: packet(), runner: new Runner({ noChange: { reason: 'quiet month' }, proposals: [] }) })).kind, 'no-change');

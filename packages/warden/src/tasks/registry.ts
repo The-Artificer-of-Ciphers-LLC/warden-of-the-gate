@@ -2,7 +2,7 @@ import type { Store } from '../github/store.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { WardenConfig } from '../config/load.ts';
 import { readOnly } from '../github/store.ts';
-import { claimEndedOnGitHub, type Ledger } from '../state/model.ts';
+import { claimEndedOnGitHub, isControlLedger, type Ledger } from '../state/model.ts';
 import { evaluateClock, type Due } from '../sweep/clocks.ts';
 import { authorActivity, clockConfigOf, clockItemFrom, isFresh, type SweepObs } from '../sweep/derive.ts';
 import { makeIntent } from '../writer/protocol.ts';
@@ -34,6 +34,7 @@ export async function intakeDryRun(rawStore: Store, cfg: WardenConfig, o: { item
     const kind = it.isPr ? 'pr' : 'issue';
     const cs = await store.listComments(it.number);
     const led = cs.filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
+    if (isControlLedger(led)) continue;                       // the control issue is instance storage, never work
     if (led) { proposals.push({ item: it.number, kind, adopted: true, from: led.state, to: null, labels: { add: [], remove: [] }, reasons: ['already has a Warden ledger: intake proposes no transition'], effects: [] }); continue; }
     const { to, reasons, effects } = decideIntake(it, { draftsAllowed: cfg.drafts.allowed });
     const add = cfg.labels.projection ? [cfg.labels.states[to]].filter(Boolean) : [];
@@ -52,7 +53,7 @@ export async function planSweep(rawStore: Store, cfg: WardenConfig, o: { now: nu
   for (const it of issues.filter((i) => !skip.has(i.number) && i.state === 'open')) {
     const cs = await store.listComments(it.number);
     const l = cs.filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
-    if (!l) continue;
+    if (!l || isControlLedger(l)) continue;
     const obs: SweepObs = { keepOpen: it.labels.includes(cfg.labels.keepOpen), draft: !!it.draft, authorLastActivityAt: authorActivity(cs, it.author) };
     const due = evaluateClock(clockItemFrom(l, obs), { now: iso(o.now), stopped: false, cfg: clocks }).due;
     if (due.kind !== 'none') out.push({ item: it.number, itemKind: it.isPr ? 'pr' : 'issue', state: l.state, due, obs });
@@ -94,7 +95,7 @@ export async function planReconcile(rawStore: Store, cfg: WardenConfig, o: { ski
   const states = Object.values(cfg.labels.states);
   for (const it of (await store.listIssues({ state: 'all' })).filter((i) => !skip.has(i.number))) {
     const l = (await store.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
-    if (!l || ['closed', 'merged', 'resolved'].includes(l.state)) continue;
+    if (!l || isControlLedger(l) || ['closed', 'merged', 'resolved'].includes(l.state)) continue;
     const itemKind = it.isPr ? 'pr' : 'issue'; let why = '';
     if (it.state === 'closed') why = itL(l, 'closed-outside-warden');
     else if (l.kind === 'issue' && l.owner?.kind === 'contributor' && claimEndedOnGitHub(l.owner, it.assignees) && ['claimed', 'implementing'].includes(l.state)) why = 'owner-no-longer-assigned';
