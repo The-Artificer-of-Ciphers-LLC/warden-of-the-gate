@@ -72,7 +72,17 @@ export function diffLines(patch: string | undefined): Map<number, string> {
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** The model's id with every trailing counter removed: "race-1", "race-2" and "race-2-3" are the same rule; an id that is only digits keeps itself. */
-export const ruleOf = (id: string) => id.toLowerCase().replace(/([-_]?\d+)+$/, '') || id.toLowerCase();
+export function ruleOf(id: string): string {
+  const low = id.toLowerCase(); const isDigit = (c: string) => c >= '0' && c <= '9';
+  let end = low.length;   // linear scan from the right: each trailing counter is a run of digits with at most one '-' or '_' before it
+  for (;;) {
+    let start = end; while (start > 0 && isDigit(low[start - 1])) start--;
+    if (start === end) break;
+    if (start > 0 && (low[start - 1] === '-' || low[start - 1] === '_')) start--;
+    end = start;
+  }
+  return low.slice(0, end) || low;
+}
 
 /** Fingerprint = rule + path + the anchor line's text (whitespace-normalised), not its number: the same finding on the same code survives a line shift. When the line is not in the diff the
  *  anchor is the number itself, so such a finding still gets a stable, if less shift-proof, identity. */

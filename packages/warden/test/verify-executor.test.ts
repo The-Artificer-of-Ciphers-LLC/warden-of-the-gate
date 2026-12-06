@@ -22,7 +22,7 @@ test('the executor runs checks inside the boundary, records command/revision/sta
 
 test('baseline separation: fail-before/pass-after is `fixed`; a failure present on the base stays a baseline failure; a new failure is a regression', async (t) => {
   const base = proj(BUG_TEST); t.after(() => rmSync(base, { recursive: true, force: true }));
-  const fixed = proj(BUG_TEST); t.after(() => rmSync(fixed, { recursive: true, force: true })); writeFileSync(join(fixed, 'sum.js'), 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i < n; i++) t += i; return t; };\n'.replace('i < n', 'i <= n').replace('1; i <= n', '1; i <= n'));
+  const fixed = proj(BUG_TEST); t.after(() => rmSync(fixed, { recursive: true, force: true }));
   // base: sumTo(3)=3, sumTo(4)=6 => the second assertion (7) fails. fixed: i<=n gives sumTo(3)=6 => the first assertion fails: change the tests to a matching contract instead
   writeFileSync(join(fixed, 'sum.js'), 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i < n; i++) t += i; return t + (n > 3 ? 1 : 0); };\n');
   const b = await runChecks({ workspace: base, revision: 'base', checks }); const c = await runChecks({ workspace: fixed, revision: 'cand', checks });
