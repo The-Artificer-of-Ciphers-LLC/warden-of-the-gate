@@ -162,9 +162,16 @@ test('judgeRouting still fails closed at once on non-local routing, a substitute
   assert.match(remoteModel.reasons.join(';'), /routes to a non-local endpoint/);
   const swapped = judgeRouting(ok200([provider()]), ok200(model('openai/gpt-oss-20b')), MODEL);
   assert.equal(swapped.loading, false); assert.match(swapped.reasons.join(';'), /resolved model openai\/gpt-oss-20b != expected .* \(silent substitution\)/);
-  const otherProvider = judgeRouting(ok200([provider(), provider('lmstudio')]), ok200(model(MODEL, 'lmstudio')), MODEL);
-  assert.match(otherProvider.reasons.join(';'), /comes from provider "lmstudio", not Warden's "mlx-serve"/);
+  const otherProvider = judgeRouting(ok200([provider(), provider('other-local')]), ok200(model(MODEL, 'other-local')), MODEL);
+  assert.match(otherProvider.reasons.join(';'), /comes from provider "other-local", not Warden's "mlx-serve"/);
   assert.equal(judgeRouting({ status: 500, body: 'boom' }, { status: 500, body: 'boom' }, MODEL).loading, false, 'an error reply is a failure, not a wait');
+});
+
+test('judgeRouting allowlists the configured provider: any other enabled provider is refused, even one on a loopback address, and a disabled one is ignored', () => {
+  const extra = judgeRouting(ok200([provider(), provider('other-local')]), ok200(model()), MODEL);
+  assert.match(extra.reasons.join(';'), /enabled provider "other-local" is not Warden's "mlx-serve"/); assert.equal(extra.reasons.length, 1, 'loopback alone does not pass it');
+  const disabled = judgeRouting(ok200([provider(), { ...provider('other-local'), activation: 'disabled' }]), ok200(model()), MODEL);
+  assert.deepEqual(disabled.reasons, []);
 });
 
 test('broker routing requires the selected provider, exact loopback endpoint and model', () => {
@@ -194,14 +201,14 @@ test('resolve asks again while OpenCode is still loading, and refuses when it ne
   assert.equal(r3.ok, false); assert.equal(wrong.calls(), 1, 'a substitution fails on the first reading, without waiting');
 });
 
-test('the generated OpenCode config registers only Warden\'s mlx-serve provider and denies OpenCode\'s own LM Studio and Ollama providers', () => {
+test('the generated OpenCode config registers only Warden\'s mlx-serve provider and denies OpenCode\'s own Ollama provider', () => {
   const cfg = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576 }) as unknown as { config(): any }).config();
   assert.equal(LOCAL_PROVIDER_ID, 'mlx-serve'); assert.equal(cfg.model, `mlx-serve/${MODEL}`);
-  assert.deepEqual(Object.keys(cfg.providers), ['mlx-serve'], 'no lmstudio provider (owner, 2026-11-28: "drop lmstudio we aren\'t using it")');
+  assert.deepEqual(Object.keys(cfg.providers), ['mlx-serve'], 'only the configured provider is registered (owner, 2026-11-28: "we are only using mlx-serve")');
   assert.equal(cfg.providers['mlx-serve'].package, '@ai-sdk/openai-compatible', 'still the plain OpenAI-compatible endpoint, whatever serves it');
   assert.deepEqual(cfg.providers['mlx-serve'].settings, { baseURL: LOCAL });
   const denied = cfg.policies.filter((x: any) => x.action === 'provider.use' && x.effect === 'deny').map((x: any) => x.resource);
-  assert.deepEqual(denied, ['opencode', ...BUILTIN_LOCAL_PROVIDERS]); assert.deepEqual([...BUILTIN_LOCAL_PROVIDERS], ['lmstudio', 'ollama']);
+  assert.deepEqual(denied, ['opencode', ...BUILTIN_LOCAL_PROVIDERS]); assert.deepEqual([...BUILTIN_LOCAL_PROVIDERS], ['ollama']);
   assert.deepEqual(cfg.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null }, 'unset output limit overrides the harness default');
   const sampled = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, sampling: { temperature: 1, topP: 0.95, topK: 20, minP: 0 } }) as unknown as { config(): any }).config();
   assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null, temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
