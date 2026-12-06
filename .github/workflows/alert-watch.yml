@@ -1,7 +1,8 @@
-# Opens one GitHub issue for every open code-scanning alert (CodeQL security and quality rules) and every open Dependabot alert that has no issue yet.
+# Opens one GitHub issue for every open code-scanning alert (CodeQL security and quality rules), every open Dependabot alert and every open secret-scanning alert that has no issue yet.
 # Why: alerts sit in the Security tab and nobody is told. An issue is something the team can assign, label, and close.
-# Secret-scanning alerts are NOT covered: the GITHUB_TOKEN cannot read them (GitHub docs: "Secret scanning alerts cannot be read with this
-# permission and require a GitHub App or a personal access token"). See docs/alert-watch.md for the sources and what it would take.
+# Secret-scanning alerts need a GitHub App or a personal access token: the GITHUB_TOKEN cannot read them (GitHub docs: "Secret scanning alerts
+# cannot be read with this permission and require a GitHub App or a personal access token"). So the run mints a token from the org-owned App
+# (the same App and APP_ID variable / APP_PRIVATE_KEY secret as dependabot-keep-current) with exactly the read permissions it needs plus issues: write.
 # GitHub documents no `on:` event for alert creation (code_scanning_alert, dependabot_alert and secret_scanning_alert are not in "Events that
 # trigger workflows"), so this runs on a schedule, on every push to main, and by hand. A `workflow_run` trigger (after the codeql workflow) would
 # close the gap between a push and the schedule, but zizmor rejects it (dangerous-triggers, required check "Workflow audit (zizmor)"), so it is
@@ -28,16 +29,23 @@ jobs:
     if: github.repository == 'The-Artificer-of-Ciphers-LLC/warden-of-the-gate'
     runs-on: ubuntu-24.04
     permissions:
-      contents: read # checkout of the script
-      issues: write # create issues, labels and comments
-      security-events: read # list code-scanning alerts
-      vulnerability-alerts: read # list Dependabot alerts
+      contents: read # checkout of the script; every alert API call uses the App token below
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Create an App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-issues: write # create issues, labels and comments
+          permission-security-events: read # list code-scanning alerts
+          permission-vulnerability-alerts: read # list Dependabot alerts
+          permission-secret-scanning-alerts: read # list secret-scanning alerts
       - name: Open an issue for each alert that has none
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}
         run: .github/scripts/alert-watch.sh
