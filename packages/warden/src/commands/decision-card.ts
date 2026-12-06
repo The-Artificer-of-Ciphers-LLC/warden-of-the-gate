@@ -5,6 +5,7 @@ import type { Ledger } from '../state/model.ts';
 import { fileKV } from '../review/slice.ts';
 import { renderDecisionCard } from '../factory/decision-card.ts';
 import { redact } from '../util.ts';
+import { originOf } from '../merge/gates.ts';
 
 /** `warden decision-card --item N [--json]`: the card a maintainer reads before deciding on implementation work (ADR 0015). Read-only: it reads GitHub and local state, writes nothing and posts nothing. */
 export async function decisionCard(c: Ctx): Promise<Result> {
@@ -17,7 +18,7 @@ export async function decisionCard(c: Ctx): Promise<Result> {
     if (!l || l.kind !== 'pr') return { code: 4, data: { item }, text: `decision-card: #${item} is not a pull request with Warden state` };
     const issue = l.linked.length ? await store.getIssue(l.linked[0]).catch(() => undefined) : undefined;
     const rec = fileKV(st).read(item); const findings = rec?.marker && rec.marker.head === pr.head ? rec.marker.findings : undefined;
-    const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths });
+    const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths, attention: cfgs.orders?.attention, origin: originOf(pr, cfg.merge.automationLogins, { requiredApprovals: 0, approvals: [], factoryLogins: cfg.merge.factoryLogins }) });
     return { code: 0, data: { item, card: text, posted: false }, text };
   } catch (e) { return { code: 4, data: { item }, text: `decision-card: ${redact(String((e as Error).message))}` }; }
 }
