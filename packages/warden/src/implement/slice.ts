@@ -41,6 +41,8 @@ import type { MutationCfg } from '../verify/mutation.ts';
 import { LoopMonitor, describeSignature, treeHash } from './loop-monitor.ts';
 import type { Decision, LoopSignature, ModelOffer } from './loop-monitor.ts';
 import { provenanceOf } from '../runner/provenance.ts';
+import { citationBreach, pauseModel } from '../merge/model-pause.ts';
+import type { PauseKV } from '../merge/model-pause.ts';
 
 /** P4 Implement (factory). One issue per invocation, one fresh serial session in a trusted checkout of the base, writable ONLY in that checkout, no shell
  *  for the model, no network. The executor (never the model) produces the evidence; weakened gates, authority-path edits and oversize diffs are refused whole.
@@ -54,7 +56,8 @@ export interface LoopEvent { signature: LoopSignature; action: 'escalated' | 'st
 export interface ImplKV { read(item: number): ImplRecord | null; write(item: number, r: ImplRecord): void }
 export interface ImplConfig { repository: string; source: string; baseSha: string; factoryLogins: string[]; factoryAuthor: { name: string; email: string }; model: string; harness: string; maxFactoryPrs: number; maxAttempts: number; maxLaunchRetries: number;
   budgets: Budgets; localModels: string[]; workRoot?: string; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check (default 3). */ loopTurns?: number }
-export interface ImplementOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig; runner: AgentRunner; kv: ImplKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number }
+export interface ImplementOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig; runner: AgentRunner; kv: ImplKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number;
+  /** W-40 (ADR 0018): where the per-model pauses are kept. A breach (an unresolved citation) pauses auto-merge for the model that wrote the session. Absent: breaches are still refused, nothing is recorded. */ pause?: PauseKV }
 export type ImplKind = 'opened' | 'prepared' | 'blocked' | 'rejected' | 'insufficient-evidence' | 'interrupted' | 'owner-decision';
 export interface ImplOutcome { kind: ImplKind; notice: string; reason?: string; pr?: { number: number | null; url: string }; evidence?: { sufficient: boolean; reasons: string[] }; /** Loop monitor: the loops this run detected (signature, escalation or stop). */ loop?: { events: LoopEvent[] }; attempts: { completed: number; max: number; launchRetries: number } }
 
@@ -264,7 +267,14 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     // ADR 0018: every rule the session cited must resolve against the TRUSTED BASE (ORDERS programs and effective warden.yml from the policy snapshot; the approved issue text). An unresolved citation blocks the PR.
     const pin = kind === 'bug' ? pinnedSpecSources(rec.specSnapshot) : pinnedCriteriaSources(l.evidence);   // a feature: the approved criteria text on the ledger, verified against its digest at use time
     const cites = resolveCitations(fin.citations, { orders: o.policy.orders, config: o.policy.config, spec: 'spec' in pin ? pin.spec : [], specUnavailable: 'unavailable' in pin ? pin.unavailable : undefined });
-    if (!cites.ok) { rec.unresolvedCitations = cites.unresolved; return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}`, 'unresolved-citation'); }
+    if (!cites.ok) {
+      rec.unresolvedCitations = cites.unresolved;
+      // W-40: the first trigger. The breach pauses auto-merge for the model that wrote this session, named by the exact id the runner's preflight reported (never by the model itself).
+      const breach = citationBreach(cites, { model: provenanceOf(pf as PreflightReport, c.harness).model, item: o.item });
+      const paused = breach && o.pause ? pauseModel(o.pause, { ...breach, now: now() }) : null;
+      const pauseNote = !o.pause ? '' : paused?.kind === 'paused' ? ` Auto-merge is now paused for ${breach!.model}: only a maintainer lifts it, after that model passes its replay tests again.` : paused?.kind === 'already-paused' ? ` Auto-merge is already paused for ${breach!.model}.` : ' The breach could not be attributed to a model, so no pause was recorded.';
+      return fail('rejected', `Not opened: ${citationFindings(cites).join(' ')}${pauseNote}`, 'unresolved-citation');
+    }
     rec.unresolvedCitations = undefined;
     const ev = evidenceFor(kind, cmp, weak); rec.lastEvidence = ev;
     if (!ev.sufficient) return fail('insufficient-evidence', `Not opened: ${ev.reasons.join('; ')}${turn >= maxTurns && maxTurns > 1 && Number.isFinite(maxTurns) ? ` (after ${turn} fix session(s); the loop limit is ${maxTurns})` : ''}.`, 'insufficient-evidence', { evidence: ev });
@@ -303,7 +313,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     const sha = commitAll(ws, `${kind === 'bug' ? 'Fix' : 'Implement'} #${o.item}: ${fin.summary}`, c.factoryAuthor, credited);
     const pr = await o.publisher.open({ branch, sha, title: `${kind === 'bug' ? 'Fix' : 'Implement'} #${o.item}: ${it.title}`, body, workspace: ws, baseSha: c.baseSha }); if (pr.number === null) { note('prepared', pr.url); return out('prepared', `Prepared branch ${branch} (${door.door} door) locally at ${pr.url}. Nothing was published: opening a PR needs write credentials the current ceiling does not grant.`, { pr, evidence: ev, ...(events.length ? { loop: { events } } : {}) }); }
     rec.pr = pr.number;
-    for (const i of [{ kind: 'intake', item: pr.number, itemKind: 'pr', payload: { expect: 'needs-review' } }, { kind: 'link-pr', item: o.item, itemKind: 'issue', payload: { pr: pr.number } }, { kind: 'link-pr', item: pr.number, itemKind: 'pr', payload: { issue: o.item, factory: true, frozen, failOnBase: pre.map((r) => ({ check: r.id, exit: r.code })), ...(hold && hold.length ? { holdout: hold } : {}) } }] as const)
+    for (const i of [{ kind: 'intake', item: pr.number, itemKind: 'pr', payload: { expect: 'needs-review' } }, { kind: 'link-pr', item: o.item, itemKind: 'issue', payload: { pr: pr.number } }, { kind: 'link-pr', item: pr.number, itemKind: 'pr', payload: { issue: o.item, factory: true, ...(provenanceOf(pf as PreflightReport, c.harness).model !== 'unknown' ? { model: provenanceOf(pf as PreflightReport, c.harness).model } : {}), frozen, failOnBase: pre.map((r) => ({ check: r.id, exit: r.code })), ...(hold && hold.length ? { holdout: hold } : {}) } }] as const)
       await o.intents.submit({ v: 1, kind: i.kind, repo: c.repository, item: i.item, itemKind: i.itemKind, origin: 'deterministic', source: { kind: 'implement', id: `${i.kind}:${o.item}:${pr.number}:${i.item}`, observedAt: iso(now()) }, actor: c.factoryLogins[0], payload: i.payload });
     note('opened', `#${pr.number}`); return out('opened', `Opened PR #${pr.number} on ${branch} (${door.door} door). It still needs Review and the merge gates: Implement claims neither.`, { pr, evidence: ev, ...(events.length ? { loop: { events } } : {}) });
   } finally { rmSync(work, { recursive: true, force: true }); }

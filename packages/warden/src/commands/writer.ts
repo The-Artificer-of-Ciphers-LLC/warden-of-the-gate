@@ -7,6 +7,7 @@ import type { Origin } from '../writer/protocol.ts';
 import { parseMaintainerCommand } from '../approvals/approvals.ts';
 import { buildPolicy } from '../config/snapshot.ts';
 import { InstanceStorage } from '../storage/instance.ts';
+import { fileModelPauseKV } from '../merge/model-pause.ts';
 import { SUBMIT_LOGIN, WRITER_LOGIN, homeDir, loadConfigs, openBackend, openStorage, str } from './common.ts';
 import type { Ctx, Result } from './common.ts';
 
@@ -30,7 +31,9 @@ export async function writerDrain(c: Ctx): Promise<Result> {
   const pol = buildPolicy(cfg, cfgs.orders);
   const global = cfg.inbox.globalControl ? { store: be.open('writer', cfg.inbox.globalControl.repository) ?? store, issue: cfg.inbox.globalControl.issue } : null;
   const keyFile = str(c.flags, 'ledger-key-file'); const ledgerKey = keyFile ? readFileSync(keyFile, 'utf8').trim() : c.env.WARDEN_LEDGER_KEY;
+  const pst = optStorage(c, cfg.repository);   // W-40: the per-model pauses live in this instance's storage; a writer with no instance storage has none to read
   const w = new Writer(store, defaultWriterConfig({
+    ...(pst ? { pause: fileModelPauseKV(pst) } : {}),
     repository: cfg.repository, inboxIssue: cfg.inbox.inboxIssue, controlIssue: cfg.inbox.controlIssue, global, policy: pol,
     submitters: (str(c.flags, 'submitters') ?? be.submitLogin ?? SUBMIT_LOGIN).split(','), writerIdentities: (str(c.flags, 'writer-identities') ?? store.actor()).split(','),
     env: str(c.flags, 'env') ?? 'actions', holder: c.env.GITHUB_RUN_ID ? `run-${c.env.GITHUB_RUN_ID}` : 'writer-' + process.pid, ledgerKey, assignable: () => true,
