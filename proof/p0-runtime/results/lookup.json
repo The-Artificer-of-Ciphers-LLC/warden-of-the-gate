@@ -1,7 +1,7 @@
 {
   "proof": "PROOF-lookup",
   "area": "lookup",
-  "startedAt": "2026-12-06T03:13:08.481Z",
+  "startedAt": "2026-12-06T03:25:01.856Z",
   "host": {
     "os": "macOS 27.2.1 (26B131)",
     "arch": "arm64",
@@ -212,12 +212,12 @@
     {
       "severity": "required",
       "id": "G7-citations-carry-revision",
-      "claim": "all 19 citations carry repo, commit c86694a0ff, content sha256, span, compiler version, tsconfig hash and precision label",
+      "claim": "all 19 citations carry repo, commit fb98d5a7f1, content sha256, span, compiler version, tsconfig hash and precision label",
       "expected": "every field present, commit = R1, clean tree",
       "observed": {
         "sample": {
           "repo": "warden-fixture/core",
-          "commit": "c86694a0ff734c7af20932e6733941878bd7b567",
+          "commit": "fb98d5a7f1473beeec08f5cda8ebe99a3b2f87a5",
           "dirty": false,
           "path": "src/ledger.ts",
           "contentSha256": "601ffefc139a2b527f780db34a1430a038031fa994e86b22657924c416e1cad1",
@@ -261,7 +261,7 @@
       "expected": "dirty=true on all",
       "observed": {
         "dirty": true,
-        "commit": "c86694a0ff"
+        "commit": "fb98d5a7f1"
       },
       "pass": true
     },
@@ -288,8 +288,8 @@
       "claim": "a fresh lookup at r2 is bound to commit r2, includes the new call site and the shifted line numbers, and verifies",
       "expected": "commit=R2, reference count +1, all verified",
       "observed": {
-        "commit": "ac84261b43",
-        "r2": "ac84261b43",
+        "commit": "a9b12f7321",
+        "r2": "a9b12f7321",
         "refsBefore": 5,
         "refsAfter": 6,
         "verify": [
@@ -309,10 +309,10 @@
       "claim": "INFORMATIONAL: measured cost on this Mac",
       "expected": "informational",
       "observed": {
-        "programBuildMs": 96,
-        "referencesMs": 9,
-        "definitionMs": 2,
-        "rssMB": 68,
+        "programBuildMs": 225,
+        "referencesMs": 7,
+        "definitionMs": 1,
+        "rssMB": 67,
         "files": 5
       },
       "pass": true
@@ -324,7 +324,7 @@
       "expected": "exit 0, index decodes, documents listed",
       "observed": {
         "exit": 0,
-        "ms": 576,
+        "ms": 557,
         "documents": [
           "legacy/util.js",
           "src/cli.ts",
@@ -444,6 +444,6 @@
     }
   ],
   "notes": [],
-  "finishedAt": "2026-12-06T03:13:12.248Z",
+  "finishedAt": "2026-12-06T03:25:05.981Z",
   "verdict": "PASS"
 }
