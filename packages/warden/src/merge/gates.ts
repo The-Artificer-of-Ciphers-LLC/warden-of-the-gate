@@ -41,7 +41,8 @@ export function branchRulesFromProtection(protection: unknown, who: Pick<BranchR
   const rv = pr.required_pull_request_reviews;
   if (rv != null) {
     if (typeof rv !== 'object') bad('required_pull_request_reviews is not an object');
-    const n = rv.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('required_pull_request_reviews has no review count');
+    // GitHub always returns `required_approving_review_count` inside `required_pull_request_reviews` (live: 1 on a classic-protected sandbox branch). A review object without a usable count is therefore not a response Warden understands: it is unreadable and fails closed, never read as 0 approvals.
+    const n = rv.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('required_pull_request_reviews has no review count (GitHub always returns one)');
     approvals = n as number;
     if (rv.require_code_owner_reviews === true) unverifiable.add('code owner review');
     if (rv.require_last_push_approval === true) unverifiable.add('last-push approval');
@@ -73,7 +74,8 @@ export function branchRulesFromRulesets(rules: unknown, who: Pick<BranchRules, '
     if (!r || typeof r !== 'object' || typeof (r as { type?: unknown }).type !== 'string') bad('a rule has no type');
     const { type, parameters: p } = r as { type: string; parameters?: Record<string, unknown> };
     if (type === 'pull_request') {
-      const n = p?.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('pull_request has no review count');
+      // GitHub always returns `required_approving_review_count` in a pull_request rule's parameters (live: 2 on a sandbox ruleset). Absent or null is not a response Warden understands: fail closed, never 0 approvals.
+      const n = p?.required_approving_review_count; if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) bad('pull_request has no review count (GitHub always returns one)');
       approvals = Math.max(approvals, n as number);
       if (p!.require_code_owner_review === true) unverifiable.add('code owner review');
       if (p!.require_last_push_approval === true) unverifiable.add('last-push approval');
@@ -104,6 +106,8 @@ export interface MergeInput {
   checks?: ReadonlyArray<{ name: string; state: CheckState }>;
   /** W-47: whether the PR branch is behind its base. Absent means unknown, and unknown counts as behind when the rules require an up-to-date branch. */
   behindBase?: boolean;
+  /** #107: why the legacy commit statuses could not be read, when they could not; named on a required check that has no result. */
+  checksNote?: string;
 }
 export type MergeVerdict = { action: 'merge'; origin: Origin; via: 'standing-order' | 'maintainer-approval'; approvalId?: string } | { action: 'wait' | 'escalate' | 'block'; reasons: string[]; origin: Origin };
 export type Origin = 'contributor' | 'factory' | 'automation';
@@ -135,7 +139,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   // W-47: the branch's own rules. A named required check must be seen passing at this head; a missing result is never read as a pass.
   if (i.rules.requiredChecks?.length) {
     if (!i.checks) wait.push(`required checks were not observed (${i.rules.requiredChecks.length} named by the branch rules)`);
-    else for (const name of i.rules.requiredChecks) { const c = i.checks.find((x) => x.name === name); if (!c) wait.push(`required check "${name}" has no result`); else if (c.state !== 'passing') wait.push(`required check "${name}" is ${c.state}`); }
+    else for (const name of i.rules.requiredChecks) { const c = i.checks.find((x) => x.name === name); if (!c) wait.push(`required check "${name}" has no result${i.checksNote ? ` (${i.checksNote})` : ''}`); else if (c.state !== 'passing') wait.push(`required check "${name}" is ${c.state}`); }
   }
   if (i.rules.strictUpToDate && i.behindBase !== false) wait.push(i.behindBase ? 'the branch is behind its base and the rules require it up to date' : 'the branch rules require the branch up to date and its position against the base is unknown');
   const risk = l.facets.risk ?? 'uncertain';                      // missing risk is uncertain, never low
@@ -188,9 +192,15 @@ export function deliverable(b: MergeBinding, now: MergeInput): { ok: true } | { 
   return v.action === 'merge' ? { ok: true } : { ok: false, reason: `no longer eligible: ${v.reasons.join('; ')}` };
 }
 
-/** W-47: which linked issues may be resolved after a merge. Only when GitHub shows the pull request merged AND at the head the merge was bound to; anything else (not merged, a different
- *  head was merged) leaves the issue open with the reason. Pure: it closes nothing. */
-export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: Pick<MergeBinding, 'expectedHead'>): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
+/** W-47 (#107): which linked issues may be resolved after a merge. PRD section 5 P4 says to "confirm actual merged scope before resolving linked issues" and the lifecycle table says "resolve linked issue according to repository linkage and verified scope". A change is
+ *  partly merged, and its linked issue stays open with the reason, when:
+ *  - GitHub does not show the pull request merged, or it merged at a head other than the one the review and the approval were bound to (the merged scope is not the verified scope); or
+ *  - another pull request linked to the same issue is still open (the change is split across pull requests and not all of it has merged). `siblings` maps an issue to those other open pull requests, as read from the issue's own ledger and GitHub.
+ *  A pull request that was closed unmerged (a replaced one) is not a part still to come. Pure: it closes nothing. */
+export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: Pick<MergeBinding, 'expectedHead'>, siblings: ReadonlyMap<number, readonly number[]> = new Map()): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
   const why = !pull.merged ? 'the pull request is not merged' : pull.head !== b.expectedHead ? `the merged head ${pull.head.slice(0, 8)} is not the head ${b.expectedHead.slice(0, 8)} that was approved` : null;
-  return why ? { resolve: [], keepOpen: linked.map((issue) => ({ issue, reason: why })) } : { resolve: [...linked], keepOpen: [] };
+  if (why) return { resolve: [], keepOpen: linked.map((issue) => ({ issue, reason: why })) };
+  const resolve: number[] = []; const keepOpen: Array<{ issue: number; reason: string }> = [];
+  for (const issue of linked) { const open = siblings.get(issue) ?? []; if (open.length) keepOpen.push({ issue, reason: `the change is only partly merged: pull request${open.length === 1 ? '' : 's'} ${open.map((n) => '#' + n).join(', ')} linked to the same issue ${open.length === 1 ? 'is' : 'are'} still open` }); else resolve.push(issue); }
+  return { resolve, keepOpen };
 }
