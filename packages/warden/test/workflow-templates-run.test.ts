@@ -9,11 +9,12 @@ import { cliEnv } from './cli-env.ts';
  *  The commands are read out of the template files, so a change to a template changes what this test runs. The only edits are the ones a simulated
  *  backend needs: the Actions-only credential flags are dropped (the simulation has no tokens) and the event placeholders are filled in. */
 const dir = new URL('../templates/workflows/', import.meta.url);
+const CLI = 'node packages/warden/dist/cli.js ';
 type Step = { run?: string };
 const commands = (file: string): string[][] => {
   const d = parse(readFileSync(new URL(file, dir), 'utf8')) as { jobs: Record<string, { steps: Step[] }> };
-  return Object.values(d.jobs).flatMap((j) => j.steps).flatMap((s) => (s.run ?? '').split('\n')).map((l) => l.trim()).filter((l) => l.startsWith('npx warden '))
-    .map((l) => l.slice('npx warden '.length).split(/\s+/));
+  return Object.values(d.jobs).flatMap((j) => j.steps).flatMap((s) => (s.run ?? '').split('\n')).map((l) => l.trim()).filter((l) => l.startsWith(CLI))
+    .map((l) => l.slice(CLI.length).split(/\s+/));
 };
 const NO_ACTIONS_CREDENTIALS = new Set(['--submit-auth', '--writer-auth', '--control-auth']);
 const forSim = (argv: string[], eventPath?: string, eventName?: string): string[] => {
@@ -29,6 +30,16 @@ const ledger = (e: { worldJson: () => any }, n: number) => {
   const m = c?.c.body.match(/```json\n([\s\S]*?)\n```/); return m ? JSON.parse(m[1]) : null;
 };
 const readyLedger = (item: number) => ({ v: 1, repository: 'acme/widgets', item, kind: 'issue', epoch: 0, seq: 0, state: 'ready', facets: {}, owner: null, attempts: { launchRetries: 0, reworkCycles: 0, contributorFixRounds: 0, review: 0 }, evidence: {}, obligations: [], approvals: {}, linked: [], ops: {}, order: [], dropped: 0 });
+
+test('each template installs from the lockfile and builds packages/warden from the checkout: no vendored tarball, no ad hoc package, no scripts', () => {
+  for (const f of ['warden-events.yml', 'warden-writer.yml', 'warden-sweep.yml']) {
+    const text = readFileSync(new URL(f, dir), 'utf8'); const d = parse(text) as { jobs: Record<string, { steps: Array<{ run?: string; 'working-directory'?: string }> }> };
+    assert.ok(!/\.tgz|adhoc-packages|npx warden|\.\/vendor/.test(text), f);   // comments may say 'vendored tarball' when explaining the change; no step or ignore may use one
+    const steps = Object.values(d.jobs)[0].steps; const ci = steps.findIndex((s) => s.run === 'npm ci --no-audit --no-fund --ignore-scripts'); const build = steps.findIndex((s) => s.run === 'npm run build');
+    assert.ok(ci >= 0 && build > ci, `${f}: npm ci, then build`); assert.equal(steps[ci]['working-directory'], 'packages/warden'); assert.equal(steps[build]['working-directory'], 'packages/warden');
+    assert.ok(steps.findIndex((s) => s.run?.startsWith('node packages/warden/dist/cli.js')) > build, `${f}: the CLI runs only after the build`);
+  }
+});
 
 test('the templates call only deterministic tasks: no model runner or endpoint flag anywhere', () => {
   for (const f of ['warden-events.yml', 'warden-writer.yml', 'warden-sweep.yml']) {
