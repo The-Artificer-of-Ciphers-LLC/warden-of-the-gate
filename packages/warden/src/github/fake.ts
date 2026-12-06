@@ -1,4 +1,4 @@
-import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store } from './store.ts';
+import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
 import { Faults, NetworkError, iso, jitter, sleep } from '../util.ts';
 
 interface FakeIssue extends IssueState { events: IssueEvent[]; pull?: Omit<PullInfo, 'number' | 'title' | 'author' | 'draft' | 'state' | 'merged' | 'approvals' | 'headRef'> & { headRef?: string } & { merged?: boolean; approvals?: string[]; commits?: PullCommit[] } }
@@ -21,6 +21,9 @@ export class FakeWorld {
   nonAssignable = new Set<string>();
   /** Posted reviews and check runs (the simulated GitHub keeps them so tests can read them back). */
   reviews: Array<{ id: number; item: number; body: string; commitId: string; author: string; comments: Array<{ path: string; line: number; body: string }> }> = [];
+  /** Workflow runs the simulated repository holds for approval, and the ids approved (the world keeps both so tests can read them back). */
+  runs: WaitingRun[] = [];
+  approvedRuns: number[] = [];
   checkRuns: Array<{ id: number; name: string; headSha: string; externalId: string; conclusion: string; title: string; summary: string }> = [];
   view(actor: string, faults = new Faults()): FakeStore { return new FakeStore(this, actor, faults); }
   now() { return this.clock ?? Date.now(); }
@@ -74,6 +77,9 @@ export class FakeStore implements Store {
   async listReviews(n: number) { await this.lat(); return this.w.reviews.filter((r) => r.item === n).map((r) => ({ id: r.id, body: r.body, commitId: r.commitId, author: r.author })); }
   async createCheckRun(o: { name: string; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string; externalId: string }) { await this.lat(); const id = this.w.nextId++; this.w.checkRuns.push({ id, name: o.name, headSha: o.headSha, externalId: o.externalId, conclusion: o.conclusion, title: o.title, summary: o.summary }); this.touch(); await this.maybeLost('createCheckRun'); return { id }; }
   async listCheckRuns(headSha: string) { await this.lat(); return this.w.checkRuns.filter((c) => c.headSha === headSha).map((c) => ({ id: c.id, name: c.name, externalId: c.externalId, conclusion: c.conclusion })); }
+  async listWaitingRuns(headSha: string) { await this.lat(); return this.w.runs.filter((r) => r.headSha === headSha && r.status === 'action_required').map((r) => ({ ...r, pullNumbers: [...r.pullNumbers] })); }
+  async getRun(runId: number) { await this.lat(); const r = this.w.runs.find((x) => x.id === runId); return r ? { ...r, pullNumbers: [...r.pullNumbers] } : null; }
+  async approveRun(runId: number) { await this.lat(); const r = this.w.runs.find((x) => x.id === runId); if (!r || r.status !== 'action_required') { const e: Error & { status?: number } = new Error('403 run is not waiting for approval'); e.status = 403; throw e; } r.status = 'queued'; this.w.approvedRuns.push(runId); this.touch(); }
   async canAssign(login: string) { await this.lat(); return !this.w.nonAssignable.has(login); }
   async addAssignee(n: number, login: string) { await this.lat(); const i = this.issue(n); if (!i.assignees.includes(login)) i.assignees.push(login); this.touch(); await this.maybeLost('addAssignee'); }
   async addLabel(n: number, label: string) {
