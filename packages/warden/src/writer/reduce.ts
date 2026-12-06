@@ -11,7 +11,8 @@ import type { Decision } from '../approvals/approvals.ts';
 import { iso } from '../util.ts';
 import { evaluateClock } from '../sweep/clocks.ts';
 import type { IssueState, PullInfo } from '../github/store.ts';
-import { bindingFor, evaluateMerge } from '../merge/gates.ts';
+import { bindingFor, branchRulesFromRulesets, evaluateMerge } from '../merge/gates.ts';
+import type { BranchRules } from '../merge/gates.ts';
 import { decideIntake } from '../tasks/intake.ts';
 import { clockItemFrom, isFresh, type SweepObs } from '../sweep/derive.ts';
 
@@ -420,12 +421,20 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pull = c.pull; if (!pull) return silent('merge-unobserved');
   const want = (i.payload as { expectedHead?: string }).expectedHead;
   if (want !== pull.head) return silent(`stale-request:expected-${String(want).slice(0, 8)}-found-${pull.head.slice(0, 8)}`);
+  // W-47: the base branch's own rules, as the store read them, are applied on top of warden.yml (the stricter approval count wins). Rules that were observed but cannot be read never read as "no rules".
+  const who = { approvals: pull.approvals.map((login) => ({ login })), factoryLogins: m.factoryLogins };
+  let rules: BranchRules = { requiredApprovals: m.requiredApprovals, ...who };
+  if (pull.branchRules) {
+    if ('error' in pull.branchRules) return silent(`merge-branch-rules-unreadable:${pull.branchRules.error}`);
+    try { const r = branchRulesFromRulesets(pull.branchRules.rules, who); rules = { ...r, requiredApprovals: Math.max(r.requiredApprovals, m.requiredApprovals) }; }
+    catch (e) { return silent(`merge-branch-rules-unreadable:${(e as Error).message}`); }
+  }
   const input = { ledger: l, pull, review: l.review ? { head: l.review.head, policyDigest: l.review.policyDigest, severities: l.review.severities } : null, gates: m.gates, policy: c.policy,
-    rules: { requiredApprovals: m.requiredApprovals, approvals: pull.approvals.map((login) => ({ login })), factoryLogins: m.factoryLogins }, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
+    rules, checks: pull.checks, behindBase: pull.behindBase, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);
-  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged' }] };
+  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead }] };
 }
 
 /** Persistent rework accounting (three cycles, configurable). A COMPLETED attempt consumes a cycle even with no progress; a failed LAUNCH consumes the

@@ -45,7 +45,12 @@ export class HttpStore implements Store {
     const runs = (await this.req('GET', `/commits/${p.head.sha}/check-runs`, undefined, { query: 'per_page=100' })).json?.check_runs ?? [];
     const ci: PullInfo['ci'] = !runs.length ? 'none' : runs.some((r: any) => r.status !== 'completed') ? 'pending' : runs.every((r: any) => ['success', 'neutral', 'skipped'].includes(r.conclusion)) ? 'passing' : 'failing';
     const latest = new Map<string, string>(); for (const r of await this.paged(`/pulls/${n}/reviews`)) if (r.state !== 'COMMENTED' && r.user?.login) latest.set(r.user.login, r.state);
-    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files };
+    // W-47: what the base branch's rulesets require, which check results exist at the head, and whether the head is behind the base. A read that fails is reported, never read as "no rules" / "not behind".
+    const baseRef = String(p.base.ref);
+    let branchRules: PullInfo['branchRules']; try { branchRules = { rules: await this.paged(`/rules/branches/${encodeURIComponent(baseRef)}`) }; } catch (e) { branchRules = { error: String((e as Error).message ?? e) }; }
+    const checks = runs.map((r: any): NonNullable<PullInfo['checks']>[number] => ({ name: String(r.name), state: r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'passing' : 'failing' }));
+    let behindBase: boolean | undefined; try { const cmp = (await this.req('GET', `/compare/${encodeURIComponent(baseRef)}...${p.head.sha}`)).json; if (typeof cmp?.behind_by === 'number') behindBase = cmp.behind_by > 0; } catch { /* unknown stays unknown */ }
+    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files, branchRules, checks, ...(behindBase === undefined ? {} : { behindBase }) };
   }
   async getIssue(n: number) { return this.is((await this.req('GET', `/issues/${n}`)).json); }
   async listIssues(o: { state?: 'open' | 'closed' | 'all' } = {}) { return (await this.paged('/issues', `state=${o.state ?? 'open'}`)).map(this.is); }
