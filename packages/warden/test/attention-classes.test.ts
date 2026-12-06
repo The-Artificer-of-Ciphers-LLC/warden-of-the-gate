@@ -11,7 +11,7 @@ import { validateEffective } from '../src/config/policy.ts';
 import { buildPolicy } from '../src/config/snapshot.ts';
 import { evaluateMerge } from '../src/merge/gates.ts';
 import type { MergeInput } from '../src/merge/gates.ts';
-import { attentionFloors, attentionFor, attentionOutcome } from '../src/verify/attention.ts';
+import { attentionFloors, attentionFor, attentionOutcome, isTrustedSource } from '../src/verify/attention.ts';
 import { renderDecisionCard } from '../src/factory/decision-card.ts';
 import { gatherDigest, readDigestMark, renderDigest, runDigest } from '../src/retro/digest.ts';
 import { prepareRetroBranch } from '../src/retro/slice.ts';
@@ -29,6 +29,7 @@ import type { Rig } from './helpers.ts';
  *  built from ledger records; `evidence-only` is today's behavior. A boundary class wins. An unread digest never pauses work, and `evidence-only` never weakens a merge gate. */
 const cls = (name: string, mode: AttentionClassCfg['mode'], ...paths: string[]): AttentionClassCfg => ({ name, mode, paths });
 const withAttention = (...a: AttentionClassCfg[]): Orders => ({ ...ORDERS, attention: a });
+const S = (origin: 'contributor' | 'factory' | 'automation', author = 'someone') => ({ origin, author, maintainers: ['maint1', 'maint2'] });
 const NOW = Date.parse('2026-11-18T12:00:00Z');
 
 // ---------- the file ----------
@@ -54,17 +55,17 @@ test('validateEffective: two attention classes with one name is an error', () =>
 test('classification: modes, strictest mode wins for one path, boundary wins over every attention class, trusted vs not trusted', () => {
   const files = [{ path: 'src/core/loop.ts' }, { path: 'src/ui/page.ts' }, { path: 'src/export/html.ts' }, { path: 'docs/a.md' }];
   const classes = [cls('core', 'read-before', 'src/core/'), cls('ui', 'read-after', 'src/ui/'), cls('export', 'evidence-only', 'src/export/'), cls('everything', 'read-after', 'src/**')];
-  const t = attentionOutcome(files, classes, 'factory');
+  const t = attentionOutcome(files, classes, S('factory'));
   assert.deepEqual(t.before.map((h) => h.path), ['src/core/loop.ts'], 'read-before beats the read-after class that also names the path');
   assert.deepEqual(t.after.map((h) => `${h.class}:${h.path}`), ['ui:src/ui/page.ts', 'everything:src/export/html.ts'], 'read-after beats evidence-only for one path');
   assert.deepEqual([t.fullReview, t.evidenceOnly], [[], []]);
-  const u = attentionOutcome(files, classes, 'contributor'); assert.deepEqual(u.after, [], 'read-after of an untrusted source is not light'); assert.deepEqual(u.fullReview.map((h) => h.path), ['src/ui/page.ts', 'src/export/html.ts']);
-  assert.deepEqual(attentionOutcome(files, classes, 'automation').after.length, 2, 'a verified automation identity is a trusted source');
-  assert.deepEqual(attentionOutcome(files, undefined, 'factory'), { before: [], after: [], fullReview: [], evidenceOnly: [] }); assert.deepEqual(attentionOutcome(files, [], 'contributor').before, []);
+  const u = attentionOutcome(files, classes, S('contributor')); assert.deepEqual(u.after, [], 'read-after of an untrusted source is not light'); assert.deepEqual(u.fullReview.map((h) => h.path), ['src/ui/page.ts', 'src/export/html.ts']);
+  assert.deepEqual(attentionOutcome(files, classes, S('automation')).after.length, 2, 'a verified automation identity is a trusted source');
+  assert.deepEqual(attentionOutcome(files, undefined, S('factory')), { before: [], after: [], fullReview: [], evidenceOnly: [] }); assert.deepEqual(attentionOutcome(files, [], S('contributor')).before, []);
   // boundary wins: migrations/ is a default boundary class, so an attention class on it never claims the path
-  const withBoundary = attentionFor([{ path: 'migrations/001.sql', status: 'modified' }, { path: 'src/core/x.ts', status: 'modified' }], [cls('db', 'read-before', 'migrations/'), cls('core', 'read-before', 'src/core/')], undefined, 'factory');
+  const withBoundary = attentionFor([{ path: 'migrations/001.sql', status: 'modified' }, { path: 'src/core/x.ts', status: 'modified' }], [cls('db', 'read-before', 'migrations/'), cls('core', 'read-before', 'src/core/')], undefined, S('factory'));
   assert.deepEqual(withBoundary.before.map((h) => h.path), ['src/core/x.ts']);
-  assert.deepEqual(attentionFloors(attentionOutcome(files, [cls('ui', 'read-after', 'src/ui/'), cls('export', 'evidence-only', 'src/export/')], 'factory')), [], 'read-after (trusted) and evidence-only never floor');
+  assert.deepEqual(attentionFloors(attentionOutcome(files, [cls('ui', 'read-after', 'src/ui/'), cls('export', 'evidence-only', 'src/export/')], S('factory'))), [], 'read-after (trusted) and evidence-only never floor');
 });
 
 // ---------- merge gate ----------
@@ -126,7 +127,7 @@ test('card: read-before shows the whole diff of those paths inline, however long
   const files: PullInfo['files'] = [{ path: 'src/core/loop.ts', status: 'modified', patch: long }, { path: 'src/ui/page.ts', status: 'modified', patch: '@@ -1 +1 @@\n-ui old\n+ui new' }, { path: 'src/export/html.ts', status: 'modified', patch: '@@ -1 +1 @@\n-html old\n+html new' }, { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+drop table x;' }];
   const attention = [cls('core', 'read-before', 'src/core/'), cls('ui', 'read-after', 'src/ui/'), cls('export', 'evidence-only', 'src/export/'), cls('db', 'read-before', 'migrations/')];
   const l = newLedger('acme/widgets', 7, 'pr'); l.facets = { risk: 'low', workKind: 'bug' };
-  const card = (origin?: 'factory' | 'contributor') => renderDecisionCard({ repo: 'acme/widgets', pr: { ...pull(files), author: 'x' }, ledger: l, attention, origin });
+  const card = (origin?: 'factory' | 'contributor') => renderDecisionCard({ repo: 'acme/widgets', pr: { ...pull(files), author: 'x' }, ledger: l, attention, source: origin ? { origin, maintainers: ['maint1'] } : undefined });
   const t = card('factory');
   assert.match(t, /Shown here because of the attention classes you named \(full diff, never a link\)/); assert.match(t, /\*\*src\/core\/loop\.ts\*\* \(core, read-before/);
   assert.ok(t.includes('-old line 1999\n+new line 1999'), 'the last line of a 2000-line diff is inline: no cut'); assert.ok(t.includes(long));
@@ -215,4 +216,21 @@ test('warden run --task retro sends the digest with Retro, even when the model r
   const run = await e.json('run', '--task', 'retro'); assert.equal(run.code, 0); assert.equal(run.data.outcome, 'no-data', 'no model evidence, no model call'); assert.equal(run.data.digest.entries, 1);
   const text = readFileSync(run.data.digest.file, 'utf8'); assert.match(text, /## PR #3: Clarify rules/); assert.ok(text.includes('-the old rule\n+the new rule'));
   assert.equal((await e.json('run', '--task', 'retro')).data.digest.entries, 0, 'listed once');
+});
+
+test('a maintainer is a trusted source for read-after (owner decision 2026-12-06): the same path from a maintainer merges, from another contributor needs full review', async () => {
+  assert.equal(isTrustedSource('contributor', 'maint1', ['maint1']), true); assert.equal(isTrustedSource('contributor', 'MAINT1', ['maint1']), true, 'logins compare without case');
+  assert.equal(isTrustedSource('contributor', 'contrib1', ['maint1']), false); assert.equal(isTrustedSource('factory', 'x', []), true); assert.equal(isTrustedSource('automation', 'x', []), true);
+  const orders = withAttention(cls('core', 'read-after', 'docs/core/'));
+  assert.equal(evaluateMerge(input(orders, CORE, { author: 'maint1' })).action, 'merge', 'maintainer: eligibility unchanged');
+  assert.equal(evaluateMerge(input(orders, CORE, { author: 'contrib1' })).action, 'escalate');
+  // read-before still floors a maintainer's own PR: trust only lightens read-after
+  assert.equal(evaluateMerge(input(withAttention(cls('core', 'read-before', 'docs/core/')), CORE, { author: 'maint1' })).action, 'escalate');
+  const files: PullInfo['files'] = [{ path: 'docs/core/a.md', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }]; const l = newLedger('acme/widgets', 7, 'pr');
+  const t = renderDecisionCard({ repo: 'acme/widgets', pr: pull(files, 'maint1'), ledger: l, attention: [cls('core', 'read-after', 'docs/core/')], source: { origin: 'contributor', maintainers: ['maint1'] } });
+  assert.match(t, /weekly digest/); assert.doesNotMatch(t, /not trusted/);
+  // through the writer: a maintainer's read-after PR merges and is recorded for the digest
+  const o: Orders = { ...ORDERS, attention: [cls('rules', 'read-after', 'docs/rules/')], programs: [{ name: 'docs', tasks: ['merge', 'review'], decision: 'allow', scope: { kinds: ['documentation'], paths: ['docs/**'] } }] };
+  const r = live(o); const n = await openPr(r, { author: 'maint2', files: [{ path: 'docs/rules/a.md', status: 'modified', patch: PATCH }] }); await mergeIt(r, n);
+  assert.equal(isMerged(r, n), true); assert.deepEqual((await ledgerOf(r, n)).merged!.attention, [{ class: 'rules', paths: ['docs/rules/a.md'] }]); assert.equal((await ledgerOf(r, n)).merged!.origin, 'contributor');
 });

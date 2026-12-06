@@ -5,7 +5,7 @@ schemaVersion: 1
 programs: []
 # Attention classes (ADR 0020, optional): path sets you choose to keep reading. None exist until you name them. Each has one mode:
 #   read-before   a pull request touching these paths floors at a maintainer decision, and the decision card shows the full diff of them
-#   read-after    no change to merge eligibility for a trusted source (a verified factory or automation identity); the change is listed in the
+#   read-after    no change to merge eligibility for a trusted source (a verified factory or automation identity, or a maintainer); the change is listed in the
 #                 digest that goes out with Retro. A pull request from any other source gets full review. An unread digest never pauses work.
 #   evidence-only today's behavior: nothing added, nothing removed
 # A path that a boundary class (warden.yml) covers always gets the boundary handling. Two classes naming one path: the stricter mode applies.

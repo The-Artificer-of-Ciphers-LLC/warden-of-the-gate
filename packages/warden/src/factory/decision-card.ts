@@ -3,7 +3,7 @@ import type { Ledger } from '../state/model.ts';
 import type { Finding } from '../review/schema.ts';
 import { boundaryClassesOf, boundaryHits, DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
 import { attentionFor } from '../verify/attention.ts';
-import type { SourceOrigin } from '../verify/attention.ts';
+import type { Source } from '../verify/attention.ts';
 import type { AttentionClassCfg } from '../config/load.ts';
 import { detectWeakening } from '../verify/executor.ts';
 import { DEFAULT_TEST_PATHS, isTestPath } from '../verify/frozen.ts';
@@ -16,7 +16,7 @@ import type { Provenance } from '../runner/provenance.ts';
 export interface CardInput {
   repo: string; pr: PullInfo; ledger: Ledger; issue?: IssueState; findings?: Finding[]; boundaries?: Record<string, readonly string[]>; testGlobs?: readonly string[];
   /** ADR 0020: the approved attention classes and the verified origin of the pull request. Without them the card shows no attention section, and says so. */
-  attention?: readonly AttentionClassCfg[]; origin?: SourceOrigin;
+  attention?: readonly AttentionClassCfg[]; source?: Pick<Source, 'origin' | 'maintainers'>;
 }
 export const fence = (text: string): string => { const body = text; let f = '```'; while (body.includes(f)) f += '`'; return `${f}\n${body}\n${f}`; };
 
@@ -55,8 +55,8 @@ export function renderDecisionCard(i: CardInput): string {
   out.push(`Required checks: ${i.pr.ci}.`, '', '## 7. The implementation');
   out.push(`Linked, not inlined: ${url}/files`);
   if (classes.length) { out.push('', 'Shown here because they make it a boundary change:'); for (const h of hits) { const p = files.find((x) => x.path === h.path); out.push('', `**${h.path}** (${h.class}: ${h.why})`, p?.patch ? fence(p.patch) : '(no patch text)'); } if (hits.length > 5) out.push('', `... and ${hits.length - 5} more boundary file(s) in the diff.`); }
-  if (i.origin !== undefined) {
-    const at = attentionFor(files, i.attention, i.boundaries ?? DEFAULT_BOUNDARY_CLASSES, i.origin);
+  if (i.source !== undefined) {
+    const at = attentionFor(files, i.attention, i.boundaries ?? DEFAULT_BOUNDARY_CLASSES, { ...i.source, author: i.pr.author });
     const shown = [...at.before.map((h) => ({ h, why: 'read-before: the maintainer reads these before merge' })), ...at.fullReview.map((h) => ({ h, why: 'read-after, but this source is not trusted: full review' }))];
     if (shown.length) { out.push('', 'Shown here because of the attention classes you named (full diff, never a link):'); for (const { h, why } of shown) { const p = files.find((x) => x.path === h.path); out.push('', `**${h.path}** (${h.class}, ${why})`, p?.patch ? fence(p.patch) : '(no patch text)'); } }
     if (at.after.length) out.push('', `Read after merge, in the weekly digest (no change to eligibility): ${at.after.map((h) => `${h.path} (${h.class})`).join(', ')}.`);

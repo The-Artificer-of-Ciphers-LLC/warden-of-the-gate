@@ -152,7 +152,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
   // ADR 0015: a boundary change floors at a maintainer decision even when every other gate passes. The classes come from approved config; the reason names classes only (no file text).
   const classes = boundaryClassesOf(boundaryHits(pull.files, i.policy.boundaries)); if (classes.length) esc.push(`boundary change (${classes.join(', ')}): a maintainer decision is required`);
   // ADR 0020 (W-59): attention classes the maintainer named. `read-before` floors at a maintainer decision; `read-after` from a source that is not trusted gets full review; `read-after` from a trusted source and `evidence-only` change nothing here, and a path a boundary class hit is left to the boundary above.
-  esc.push(...attentionFloors(attentionFor(pull.files, i.policy.orders.attention, i.policy.boundaries, origin)));
+  esc.push(...attentionFloors(attentionFor(pull.files, i.policy.orders.attention, i.policy.boundaries, { origin, author: pull.author, maintainers: i.policy.maintainers })));
   // PRD section 5 Implement [S] (decided 2026-11-26): a factory PR adds no planning or design documents unless the issue asks; adding them is scope expansion and floors at a maintainer decision.
   if (origin === 'factory' && !i.planningDocsAsked) esc.push(...planningDocBlocks(pull.files));
   // ADR 0017 (decided 2026-11-26): editing or deleting a pre-existing test, and a bug fix or refactor with no pre-existing test over the changed code, floor at a maintainer decision. Provenance is computed

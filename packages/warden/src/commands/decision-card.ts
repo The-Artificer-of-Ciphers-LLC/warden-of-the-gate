@@ -18,7 +18,7 @@ export async function decisionCard(c: Ctx): Promise<Result> {
     if (!l || l.kind !== 'pr') return { code: 4, data: { item }, text: `decision-card: #${item} is not a pull request with Warden state` };
     const issue = l.linked.length ? await store.getIssue(l.linked[0]).catch(() => undefined) : undefined;
     const rec = fileKV(st).read(item); const findings = rec?.marker && rec.marker.head === pr.head ? rec.marker.findings : undefined;
-    const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths, attention: cfgs.orders?.attention, origin: originOf(pr, cfg.merge.automationLogins, { requiredApprovals: 0, approvals: [], factoryLogins: cfg.merge.factoryLogins }) });
+    const text = renderDecisionCard({ repo: cfg.repository, pr, ledger: l, issue, findings, boundaries: cfg.boundaries.classes, testGlobs: cfg.verification.testPaths, attention: cfgs.orders?.attention, source: { origin: originOf(pr, cfg.merge.automationLogins, { requiredApprovals: 0, approvals: [], factoryLogins: cfg.merge.factoryLogins }), maintainers: cfg.maintainers } });
     return { code: 0, data: { item, card: text, posted: false }, text };
   } catch (e) { return { code: 4, data: { item }, text: `decision-card: ${redact(String((e as Error).message))}` }; }
 }
