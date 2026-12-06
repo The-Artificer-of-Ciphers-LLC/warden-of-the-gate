@@ -319,6 +319,10 @@ function reviewRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pl = i.payload as { head?: string; base?: string; verdict?: string; severities?: unknown; fingerprints?: unknown; policyDigest?: string; provenance?: unknown };
   const prov = cleanProvenance(pl.provenance);
   const sev = Array.isArray(pl.severities) ? (pl.severities as unknown[]) : null;
+  // W-29: both identities ride on the verdict. Families come from the trusted config's profile for the model, never from the intent (a family in the payload is dropped); the writer is the ledger's own `writerModel`, set when the factory linked the pull request, so it is not the reviewer's to claim.
+  const familyOf = familyFromConfig(c.policy.config); const withFamily = <T extends { model: string }>(x: T): T => { const { family: _claimed, ...bare } = x as T & { family?: string }; const f = familyOf(x.model); return (f ? { ...bare, family: f } : bare) as T; };
+  const provenance = prov ? withFamily(prov) : null;
+  const writer = l.writerModel ? withFamily({ model: l.writerModel }) : l.owner?.kind === 'factory' ? { model: 'unknown' } : null;
   if (!pl.head || !pl.base || !pl.verdict || !sev || sev.some((s) => !['blocker', 'major', 'minor', 'nit'].includes(String(s)))) return silent('review-record-malformed');
   if (c.item?.isPr !== true) return silent('review-record-unobserved');
   // Findings a maintainer already dismissed (same fingerprint, so the same unchanged code) neither gate a merge nor are recorded again.
@@ -327,7 +331,7 @@ function reviewRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const sevs = keepIdx.map((k) => sev[k]) as Array<'blocker' | 'major' | 'minor' | 'nit'>; const fpsKept = fpsIn ? keepIdx.map((k) => fpsIn[k]) : undefined; const gates = c.policy.merge?.gates; const gated = sevs.some((s) => s === 'blocker' || (gates ? gates[s] : true));
   const from = l.state; const to: WorkflowState | null = !['needs-review', 'waiting-checks'].includes(from) ? null : gated ? (l.owner?.kind === 'factory' ? 'needs-rework' : null) : 'merge-ready';
   const move = to && canTransition('pr', from, to).ok ? to : null;
-  return { accept: true, plan: move ? [...project(c.policy, from, move), ...(move === 'needs-rework' ? [note(`Review found ${sevs.filter((s) => s === 'blocker' || (gates ? gates[s] : true)).length} blocking finding(s); this factory pull request returns to rework (cycle accounting is persisted).`)] : [])] : [], apply: (led) => { if (move) moveTo(led, move, undefined, c.now); led.review = { head: pl.head!, base: pl.base!, verdict: pl.verdict!, severities: sevs, ...(fpsKept ? { fingerprints: fpsKept } : {}), policyDigest: pl.policyDigest, ...(prov ? { provenance: prov } : {}), acceptedAt: iso(c.now) }; if (led.forceReview && Date.parse(i.source.observedAt) >= Date.parse(led.forceReview.at)) delete led.forceReview; } };
+  return { accept: true, plan: move ? [...project(c.policy, from, move), ...(move === 'needs-rework' ? [note(`Review found ${sevs.filter((s) => s === 'blocker' || (gates ? gates[s] : true)).length} blocking finding(s); this factory pull request returns to rework (cycle accounting is persisted).`)] : [])] : [], apply: (led) => { if (move) moveTo(led, move, undefined, c.now); led.review = { head: pl.head!, base: pl.base!, verdict: pl.verdict!, severities: sevs, ...(fpsKept ? { fingerprints: fpsKept } : {}), policyDigest: pl.policyDigest, ...(provenance ? { provenance } : {}), ...(writer ? { writer } : {}), acceptedAt: iso(c.now) }; if (led.forceReview && Date.parse(i.source.observedAt) >= Date.parse(led.forceReview.at)) delete led.forceReview; } };
 }
 
 /** `/warden review`: a maintainer asks for a full review of this pull request even though the head is unchanged. The writer only records the request; the next review run on the Mac sees it in the ledger
