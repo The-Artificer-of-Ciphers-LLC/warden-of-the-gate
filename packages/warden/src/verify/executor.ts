@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { requireContainment, runContained } from '../runner/seatbelt.ts';
 import type { ContainmentSpec } from '../runner/seatbelt.ts';
 import { iso } from '../util.ts';
-import { DEFAULT_TEST_PATHS, isGuardedPath, isTestPath } from './frozen.ts';
+import { DEFAULT_TEST_PATHS, isGuardedPath, isTestPath, overlayFrozen } from './frozen.ts';
+import type { FrozenCopy } from './frozen.ts';
 
 /** P3 trusted verification executor. The executor, never the model, runs the repository's checks inside the OS boundary and records what happened:
  *  the exact command, the workspace revision, status, bounded output and a digest. Candidate and baseline are run separately so a failure that already
@@ -13,21 +14,23 @@ import { DEFAULT_TEST_PATHS, isGuardedPath, isTestPath } from './frozen.ts';
  *  Nothing here trusts model-supplied evidence. */
 export interface Check { id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }
 export interface CheckResult { id: string; kind: Check['kind']; command: string; args: string[]; code: number | null; timedOut: boolean; durationMs: number; outputTail: string; outputSha256: string; revision: string; at: string; contained: true }
-export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number }
+/** `frozen` (ADR 0014): the executor's own copy of the frozen tests. When it names any file, the checks run in a staged copy of the workspace with those files put back from the copy, so what is run does not depend on what the workspace holds at those paths. The stage is `stage/` beside the copy, a fixed path, so a check's output does not change from run to run because of where it ran. */
+export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number; frozen?: FrozenCopy }
 
 /** Runs every check inside Seatbelt with a writable workspace copy, no network and a private HOME/TMPDIR. Containment is verified by canaries first:
  *  an unverified boundary throws and nothing runs. */
 export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   await requireContainment();
-  const ws = realpathSync(o.workspace); const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'warden-verify-'))); const out: CheckResult[] = [];
+  let ws = realpathSync(o.workspace); const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'warden-verify-'))); const out: CheckResult[] = []; let stage: string | undefined;
   try {
+    if (o.frozen?.files.length) { stage = join(dirname(o.frozen.dir), 'stage'); rmSync(stage, { recursive: true, force: true }); mkdirSync(stage, { recursive: true }); stage = realpathSync(stage); cpSync(ws, stage, { recursive: true, verbatimSymlinks: true }); overlayFrozen(o.frozen, stage); ws = stage; }
     for (const c of o.checks) {
       const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [] };
       const r = await runContained(spec, c.command, c.args, { cwd: ws, timeoutMs: c.timeoutMs, maxBytes: o.maxOutputBytes });
       const text = (r.stdout + (r.stderr ? '\n' + r.stderr : ''));
       out.push({ id: c.id, kind: c.kind, command: c.command, args: c.args, code: r.code, timedOut: r.timedOut, durationMs: r.durationMs, outputTail: text, outputSha256: createHash('sha256').update(text).digest('hex'), revision: o.revision, at: iso((o.now ?? Date.now)()), contained: true });
     }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+  } finally { rmSync(scratch, { recursive: true, force: true }); if (stage) rmSync(stage, { recursive: true, force: true }); }
   return out;
 }
 

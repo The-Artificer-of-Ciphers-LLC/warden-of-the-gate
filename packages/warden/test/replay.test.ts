@@ -341,3 +341,22 @@ test('W-23: warden.yml selects each option and the replay command records the op
     assert.equal(report.execution.uncertainFindings, want.uncertainFindings); assert.equal(report.execution.minConfidence, want.minConfidence);
   }
 });
+
+test('W-27: a replay report records how often test-dispute happened in Implement and Rework, with the attempts it is out of, and says so in its text', async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { InstanceStorage } = await import('../src/storage/instance.ts');
+  const cwd = mkdtempSync(join(tmpdir(), 'warden-replay-trial-')); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, '.github')); writeFileSync(join(cwd, '.github/warden.yml'), 'schemaVersion: 1\nrepository: a/b\nmaintainers: [m]\n');
+  const home = join(cwd, 'state'); const st = InstanceStorage.open(home, 'a/b', { create: true });
+  const file = join(cwd, 'set.json'); writeFileSync(file, JSON.stringify(set())); const c = { cwd, env: { WARDEN_HOME: home }, now: Date.now, flags: { set: file } };
+  const empty = await replay(c); assert.match(empty.text, /test-dispute trial: no Implement or Rework attempt is on record yet/);
+  assert.deepEqual(JSON.parse(readFileSync(String(empty.data.reportFile), 'utf8')).implementTrial.implement, { records: 0, attempts: 0, frozenAttempts: 0, disputedAttempts: 0, disputes: 0 });
+  mkdirSync(st.path('implement')); mkdirSync(st.path('rework'));
+  st.writeJson(st.path('implement', '7.json'), { v: 1, item: 7, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }, { event: 'test-dispute' }, { event: 'test-dispute' }] });
+  st.writeJson(st.path('implement', '8.json'), { v: 1, item: 8, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }, { event: 'verified' }] });
+  st.writeJson(st.path('rework', '9.json'), { v: 1, item: 9, started: 1, log: [{ event: 'attempt-started' }, { event: 'test-dispute' }] });
+  const r = await replay({ ...c, now: () => Date.now() + 5000 }); const report = JSON.parse(readFileSync(String(r.data.reportFile), 'utf8'));
+  assert.deepEqual(report.implementTrial.implement, { records: 2, attempts: 2, frozenAttempts: 2, disputedAttempts: 1, disputes: 2 }); assert.deepEqual(report.implementTrial.rework, { records: 1, attempts: 1, frozenAttempts: null, disputedAttempts: 1, disputes: 1 });
+  assert.match(r.text, /test-dispute trial: Implement 1 of 2 attempt\(s\) that froze tests ended in a dispute \(2 dispute\(s\) over 2 attempt\(s\) started\); Rework 1 of 1 attempt\(s\) \(1 dispute\(s\)\)/);
+});

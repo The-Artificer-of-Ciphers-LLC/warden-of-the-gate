@@ -22,6 +22,16 @@ Review cases require file paths, statuses and patches, and either `clean: true`
 or a nonempty `mustFind` list with valid positive line ranges. Alternative and
 verified-real citations also require valid ranges.
 
+A review case may also carry `scanMustTrip`, a nonempty list of test-diff scan
+check ids (`assertions`, `tolerances-timeouts`, `retries`, `snapshots`,
+`skip-focus-todo`, `runner-config`, `moved-out`, `own-output`; ADR 0015). The case
+passes that expectation when Review's own output (`marker.testScan`) shows each
+listed check as a finding. It measures Warden's deterministic scan, not the model:
+scan findings are never counted as model findings, the result is reported per case
+(`scan`) and as `metrics.scanCaught` beside the gate, and a miss adds a
+qualification reason because it means the scan regressed. `fixtures/replay/test-weakening.json`
+holds the synthetic cases (a weakened test, a weakened harness and an intact change).
+
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
 `list` tool: `read` lists directories. For search, set `path` to `./repo` and use
@@ -48,6 +58,15 @@ Saved reports include:
   shows "not recorded".
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+- `implementTrial` (ADR 0014 trial, W-27): how often a session disputed a frozen test
+  (`test-dispute`), counted from the Implement and Rework records in the instance
+  (`implement/` and `rework/`) at the time the report is written. For Implement it gives
+  the attempts started, the attempts that froze tests, the attempts that ended in a
+  dispute and the disputes in all (an attempt can dispute twice: the first goes back to
+  the test session, the second to a maintainer); for Rework, the attempts and the
+  disputes. The replay set holds no Implement cases, so these counts come from recorded
+  runs, not from the replay itself; `warden metrics` shows the same line. No threshold
+  is applied: the owner judges the number.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and
   determinism checks as pass, fail or not applicable. `rejected` retains failed
   cases and reasons; rejected cases are not run or counted. A rejected critical
