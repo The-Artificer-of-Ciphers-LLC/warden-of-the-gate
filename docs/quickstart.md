@@ -182,3 +182,5 @@ Scopes are explicit; credentials are never exported; decisions are kept until yo
 ## What this release does not include
 
 Discord live operation (the owner creates the Discord application and channel and supplies a bot token; the cards themselves are built, see section 6); a published package; a live GitHub publisher for factory PRs (the publisher is built and tested against the simulation, but needs an owner-granted contents and pull-request write permission and a publish credential, neither of which exists here); live activation (never implied; a separate explicit owner step) and a maintainer-curated qualification set (P7: the replay framework exists, see below, but the curated set of at least 20 PRs and 20 issues is the owner's to supply); Linux or Windows hosts; non-TypeScript lookup. See `docs/handoff/2026-11-18-p3-progress.md` for the current state; the P1 scheduling gate was changed on 2026-11-28 ([ADR 0026](adr/0026-external-dispatch-for-sweep.md)).
+
+To check an Open Responses endpoint with the upstream compliance tool (a manual or CI proof, not part of the per-scan preflight), see [Open Responses compliance](open-responses-compliance.md).
