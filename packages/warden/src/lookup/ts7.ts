@@ -1,6 +1,6 @@
 import { SymbolFlags } from 'typescript/unstable/sync';
 import type { NodeHandle, Project, Symbol as TsSymbol } from 'typescript/unstable/sync';
-import { SyntaxKind, getTouchingPropertyName } from 'typescript/unstable/ast';
+import { NodeFlags, SyntaxKind, getTouchingPropertyName } from 'typescript/unstable/ast';
 import type { Node, SourceFile } from 'typescript/unstable/ast';
 
 /** Language-service queries rebuilt on the TypeScript 7 API (`typescript/unstable/sync`), which exposes the checker and find-all-references but no
@@ -253,18 +253,144 @@ export class Ls {
     });
   }
 
-  /** TS 6 `getImplementationAtPosition`, rebuilt for the cases the P0 proof uses: an interface or abstract member's concrete declarations, i.e. the
-   *  find-references groups other than the queried one whose definition has a body or initializer. */
+  /** TS 6 `getImplementationAtPosition`. TS 7 has no implementation request, so this follows TS 6 `Core.getReferencedSymbolsForNode` in `implementations` mode:
+   *  find-references supplies the candidate locations, `relatedTo` keeps those that TS 6's search set reaches (the queried symbol itself or a symbol that
+   *  inherits it, never a base), `implementationEntries` applies `addImplementationReferences`, and the TS 6 queue then re-queries every entry. */
   implementationsAt(file: string, pos: number): At[] {
     const sf = this.sourceFile(file); if (!sf) return [];
     const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
-    const out: At[] = [];
-    for (const e of this.checker.getReferencedSymbolsForNode(node, pos)) {
-      const d = this.resolve(e.definition); const decl = d && (DECLARATION.has(d.kind) ? d : (d.parent as N | undefined)); if (!decl) continue;
-      const concrete = !!decl.body || !!decl.initializer || decl.kind === K.ClassDeclaration || decl.kind === K.ClassExpression;
-      if (concrete && !(decl.flags & 33554432 /* NodeFlags.Ambient */)) out.push(this.at(decl));
+    const first = this.implementationEntryNodes(node);
+    const parent = node.parent as N | undefined;
+    let entries: N[];
+    if (parent?.kind === K.PropertyAccessExpression || parent?.kind === K.BindingElement || parent?.kind === K.ElementAccessExpression || node.kind === K.SuperKeyword) entries = first;
+    else {
+      entries = []; const seen = new Set<string>(); const queue = [...first];
+      for (let e = queue.shift(); e; e = queue.shift()) {
+        const key = `${e.getSourceFile().fileName}:${e.kind}:${e.pos}:${e.end}`; if (seen.has(key)) continue; seen.add(key);
+        entries.push(e); queue.push(...this.implementationEntryNodes(e));
+      }
+    }
+    const out: At[] = []; const have = new Set<string>();
+    for (const d of entries) {
+      const f = d.getSourceFile(); const nm = d.name && d.kind !== K.PropertyAccessExpression ? (d.name as N) : d; const a = { fileName: f.fileName, start: nm.getStart(f), end: nm.getEnd() };
+      const k = `${a.fileName}:${a.start}`; if (!have.has(k)) { have.add(k); out.push(a); }
     }
     return out;
+  }
+
+  /** TS 6 `getImplementationReferenceEntries`. */
+  private implementationEntryNodes(node: N): N[] {
+    if (node.kind === K.SourceFile) return [];
+    const parent = node.parent as N | undefined;
+    if (parent?.kind === K.ShorthandPropertyAssignment) return this.shorthandValueDeclarations(node);
+    if (node.kind === K.SuperKeyword || (isPA(parent) && parent.expression?.kind === K.SuperKeyword && parent.name === node)) {
+      const s = this.checker.getSymbolAtLocation(node); const d = this.resolve(s?.valueDeclaration); return d ? [d] : [];
+    }
+    // A declaration node (a class reached through a heritage clause) is queried through its name; an expression without a name has no symbol.
+    const q = DECLARATION.has(node.kind) && node.name && isId(node.name) ? (node.name as N) : node;
+    const symbol = this.resolvedAlias(this.checker.getSymbolAtLocation(q)); if (!symbol) return [];
+    // TS 6 `populateSearchSymbolSet` without base types: an object-literal property searches the contextual property it implements.
+    let search = symbol; let from: N = q; const el = containingObjectLiteralElement(q);
+    if (el) {
+      const ct = this.checker.getContextualType(el.parent as N); const name = propertyNameText(el.name);
+      if (ct && name !== undefined) {
+        const t = this.checker.getNonNullableType(ct) ?? ct; const types = t.isUnionType() ? (t.getTypes() ?? []) : [t];
+        for (const x of types) { const p = this.checker.getPropertyOfType(x, name); const d = p && this.decls(p)[0]; if (p && d) { search = p; from = nameOfDeclaration(d) ?? d; break; } }
+      }
+    }
+    // TS 6 `getParentSymbolsOfPropertyAccess`: `x.m` with `x` typed by a class or interface that does not own `m` restricts the derived symbols.
+    let parents: TsSymbol[] | undefined;
+    if (isRightSideOfPropertyAccess(q)) {
+      const lhs = this.checker.getTypeAtLocation((q.parent as N).expression); const ts = !lhs ? [] : lhs.isUnionType() || lhs.isIntersectionType() ? (lhs.getTypes() ?? []) : lhs.getSymbol()?.id === symbol.getParent()?.id ? [] : [lhs];
+      const ps = ts.map((t) => t.getSymbol()).filter((s): s is TsSymbol => !!s && !!(s.flags & (SymbolFlags.Class | SymbolFlags.Interface))); parents = ps.length ? ps : undefined;
+    }
+    const sfq = from.getSourceFile(); const out: N[] = []; const seenTyped = new Set<N>();
+    const add = (n: N) => { if (!out.some((o) => same(o, n))) out.push(n); };
+    // The queried node is a reference to its own symbol; TS 7 find-references omits it for a property of a mapped type.
+    const candidates: N[] = [q]; for (const g of this.checker.getReferencedSymbolsForNode(from, from.getStart(sfq))) for (const h of g.references) { const r = this.resolve(h); if (r && !candidates.some((c) => same(c, r))) candidates.push(r); }
+    for (const r of candidates) if (this.relatedTo(r, search, parents)) this.addImplementationReferences(r, add, seenTyped);
+    return out;
+  }
+
+  private resolvedAlias(s: TsSymbol | undefined): TsSymbol | undefined {
+    if (!s || !(s.flags & SymbolFlags.Alias)) return s;
+    const a = this.checker.getAliasedSymbol(s); return a && !this.checker.isUnknownSymbol(a) && a.declarations.length ? a : s;
+  }
+  /** Same symbol: TS 7 returns a different symbol object for a property reached through an instance type, so declarations are compared as well. */
+  private sameSymbol(a: TsSymbol | undefined, b: TsSymbol | undefined): boolean {
+    if (!a || !b) return false; if (a.id === b.id) return true;
+    const key = (d: N) => `${d.getSourceFile().fileName}:${d.pos}:${d.end}`; const ka = new Set(this.decls(a).map(key));
+    return ka.size > 0 && this.decls(b).some((d) => ka.has(key(d)));
+  }
+  /** TS 6 `forEachRelatedSymbol` (no rename), the part a search for `search` reaches: `r`'s symbol is `search`, or inherits it through its class or interface bases. */
+  private relatedTo(r: N, search: TsSymbol, parents: TsSymbol[] | undefined): boolean {
+    const spec = r.parent?.kind === K.ImportSpecifier || r.parent?.kind === K.ExportSpecifier;
+    const raw = this.checker.getSymbolAtLocation(r); if (!raw) return false;
+    if (spec) {
+      if (this.sameSymbol(raw, search)) return true;
+      if (!(raw.flags & SymbolFlags.Alias)) return false;
+      return this.sameSymbol(this.checker.getImmediateAliasedSymbol(raw), search) || this.sameSymbol(this.resolvedAlias(raw), search);
+    }
+    // TS 6 relates an object-literal property to the property its contextual type declares.
+    const el = containingObjectLiteralElement(r);
+    if (el) {
+      const ct = this.checker.getContextualType(el.parent as N); const name = propertyNameText(el.name);
+      if (ct && name !== undefined) {
+        const t = this.checker.getNonNullableType(ct) ?? ct;
+        for (const x of t.isUnionType() ? (t.getTypes() ?? []) : [t]) {
+          const p = this.checker.getPropertyOfType(x, name); if (!p) continue;
+          if (this.sameSymbol(p, search)) return true;
+          const o = p.getParent(); if (o && (o.flags & (SymbolFlags.Class | SymbolFlags.Interface)) && this.baseHas(o, name, search, new Set())) return true;
+        }
+      }
+    }
+    const sr = this.resolvedAlias(raw)!;
+    if (this.sameSymbol(sr, search)) return true;
+    const owner = sr.getParent(); if (!owner || !(owner.flags & (SymbolFlags.Class | SymbolFlags.Interface))) return false;
+    if (parents && !parents.some((p) => this.inheritsFrom(owner, p, new Set()))) return false;
+    return this.baseHas(owner, sr.name, search, new Set());
+  }
+  private superTypeNodes(d: N): N[] {
+    if (d.kind !== K.ClassDeclaration && d.kind !== K.ClassExpression && d.kind !== K.InterfaceDeclaration) return [];
+    return ((d.heritageClauses as N[] | undefined) ?? []).flatMap((h) => (h.types as N[] | undefined) ?? []);
+  }
+  private baseHas(owner: TsSymbol, name: string, search: TsSymbol, seen: Set<number>): boolean {
+    if (!(owner.flags & (SymbolFlags.Class | SymbolFlags.Interface)) || seen.has(owner.id)) return false; seen.add(owner.id);
+    return this.decls(owner).some((d) => this.superTypeNodes(d).some((tn) => {
+      const t = this.checker.getTypeAtLocation(tn); const ts = t?.getSymbol(); const p = ts && this.checker.getPropertyOfType(t!, name);
+      return this.sameSymbol(p, search) || (!!ts && this.baseHas(ts, name, search, seen));
+    }));
+  }
+  private inheritsFrom(sym: TsSymbol, parent: TsSymbol, seen: Set<number>): boolean {
+    if (sym.id === parent.id) return true; if (seen.has(sym.id)) return false; seen.add(sym.id);
+    return this.decls(sym).some((d) => this.superTypeNodes(d).some((tn) => { const ts = this.checker.getTypeAtLocation(tn)?.getSymbol(); return !!ts && this.inheritsFrom(ts, parent, seen); }));
+  }
+  private shorthandValueDeclarations(node: N): N[] {
+    const ref = this.checker.getSymbolAtLocation(node); const vd = this.resolve(ref?.valueDeclaration); const v = vd && this.checker.getShorthandAssignmentValueSymbol(vd);
+    return v ? this.decls(v).filter((d) => d.kind !== K.InterfaceDeclaration && d.kind !== K.TypeAliasDeclaration) : [];
+  }
+
+  /** TS 6 `addImplementationReferences` and `isImplementation`. */
+  private addImplementationReferences(r: N, add: (n: N) => void, seenTyped: Set<N>): void {
+    const p = r.parent as N | undefined; if (!p) return;
+    if (DECLARATION.has(p.kind) && p.name === r && isImplementationDeclaration(p)) { add(r); return; }
+    if (p.kind === K.ImportSpecifier || p.kind === K.ExportSpecifier) {
+      // TS 6 adds the specifier's name that refers to the searched export itself: the renamed side (`propertyName`), or `export { x as y } from '…'`; a name without `propertyName` is not added.
+      if (p.propertyName === r && (p.kind === K.ImportSpecifier || !!p.parent?.parent?.moduleSpecifier)) add(r);
+      return;
+    }
+    if (!isId(r)) return;
+    if (p.kind === K.ShorthandPropertyAssignment) for (const d of this.shorthandValueDeclarations(r)) add(d);
+    let c: N | undefined = r; while (c && (isId(c) || isPA(c))) c = c.parent as N | undefined;
+    if (c?.kind === K.ExpressionWithTypeArguments) { const cls = c.parent?.parent as N | undefined; if (cls && (isClassLike(cls) || cls.kind === K.InterfaceDeclaration)) { add(cls); return; } }
+    let typeNode: N = r; while (typeNode.parent && (typeNode.parent.kind === K.QualifiedName || isTypeNodeKind(typeNode.parent.kind) || isTypeElementKind(typeNode.parent.kind))) typeNode = typeNode.parent as N;
+    const holder = typeNode.parent as N | undefined; if (!holder || holder.type !== typeNode || seenTyped.has(holder)) return; seenTyped.add(holder);
+    const addIf = (e: N | undefined) => { if (e && isImplementationExpression(e)) add(e); };
+    if (holder.initializer) addIf(holder.initializer);
+    else if (isFunctionLike(holder) && holder.body) {
+      const b = holder.body as N;
+      if (b.kind === K.Block) forEachReturn(b, (s) => addIf(s.expression)); else addIf(b);
+    } else if (holder.kind === K.TypeAssertionExpression || holder.kind === K.AsExpression || holder.kind === K.SatisfiesExpression) addIf(holder.expression);
   }
 }
 
@@ -275,6 +401,37 @@ function moduleDefs(sf: N, node: N): At[] {
   const own = node.parent; if (isModuleExports(own) && isBin(own.parent) && own.parent.operatorToken?.kind === K.EqualsToken && own.parent.left === own) return [{ fileName: sf.fileName, start: node.getStart(sf), end: node.getEnd() }];
   let first: N | undefined; const visit = (n: N): void => { if (first) return; if (isId(n) && n.text === 'module' && rootsTarget(n)) { first = n; return; } n.forEachChild(visit); };
   visit(sf); return first ? [{ fileName: sf.fileName, start: first.getStart(sf), end: first.getEnd() }] : [];
+}
+
+/** TS 6 `Core.isImplementation`: an ambient declaration other than an interface or type alias, a variable-like with an initializer, a function-like with a body, a class, module or enum. */
+function isImplementationDeclaration(n: N): boolean {
+  if (n.flags & NodeFlags.Ambient) return n.kind !== K.InterfaceDeclaration && n.kind !== K.TypeAliasDeclaration;
+  if (VARIABLE_LIKE.has(n.kind)) return !!n.initializer;
+  if (n.kind === K.FunctionDeclaration || n.kind === K.MethodDeclaration || n.kind === K.Constructor || n.kind === K.GetAccessor || n.kind === K.SetAccessor || n.kind === K.FunctionExpression || n.kind === K.ArrowFunction) return !!n.body;
+  return isClassLike(n) || n.kind === K.ModuleDeclaration || n.kind === K.EnumDeclaration;
+}
+const VARIABLE_LIKE = new Set<number>([K.BindingElement, K.EnumMember, K.Parameter, K.PropertyAssignment, K.PropertyDeclaration, K.PropertySignature, K.ShorthandPropertyAssignment, K.VariableDeclaration]);
+/** TS 6 `isImplementationExpression`, through parentheses. */
+function isImplementationExpression(n: N): boolean {
+  switch (n.kind) {
+    case K.ParenthesizedExpression: return isImplementationExpression(n.expression);
+    case K.ArrowFunction: case K.FunctionExpression: case K.ObjectLiteralExpression: case K.ClassExpression: case K.ArrayLiteralExpression: return true;
+    default: return false;
+  }
+}
+const isTypeNodeKind = (k: number): boolean => (k >= K.FirstTypeNode && k <= K.LastTypeNode) || [K.AnyKeyword, K.UnknownKeyword, K.NumberKeyword, K.BigIntKeyword, K.ObjectKeyword, K.BooleanKeyword, K.StringKeyword, K.SymbolKeyword, K.VoidKeyword, K.UndefinedKeyword, K.NeverKeyword, K.IntrinsicKeyword, K.ExpressionWithTypeArguments].includes(k);
+const isTypeElementKind = (k: number): boolean => [K.ConstructSignature, K.CallSignature, K.PropertySignature, K.MethodSignature, K.IndexSignature, K.GetAccessor, K.SetAccessor].includes(k);
+/** TS 6 `forEachReturnStatement`. */
+function forEachReturn(body: N, f: (s: N) => void): void {
+  const visit = (n: N): void => {
+    switch (n.kind) {
+      case K.ReturnStatement: f(n); return;
+      case K.CaseBlock: case K.CaseClause: case K.DefaultClause: case K.Block: case K.IfStatement: case K.DoStatement: case K.WhileStatement: case K.ForStatement: case K.ForInStatement: case K.ForOfStatement:
+      case K.WithStatement: case K.SwitchStatement: case K.LabeledStatement: case K.TryStatement: case K.CatchClause: n.forEachChild(visit); return;
+      default: return;
+    }
+  };
+  body.forEachChild(visit);
 }
 
 function same(a: Node, b: Node): boolean { return a === b || (a.kind === b.kind && a.pos === b.pos && a.end === b.end && a.getSourceFile().fileName === b.getSourceFile().fileName); }

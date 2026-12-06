@@ -24,7 +24,8 @@ const project = api.updateSnapshot({ openProjects: [cfgPath] }).getProject(cfgPa
 const ls7 = new Ls(project);
 
 const lc = (text: string, pos: number) => { const before = text.slice(0, pos); return `${before.split('\n').length}:${pos - before.lastIndexOf('\n')}`; };
-const rel = (f: string) => path.relative(dir, f);
+// The two compilers ship their own copies of the lib files: a lib site is named by its file name only.
+const rel = (f: string) => (/\/lib\/lib\.[^/]*\.d\.ts$/.test(f) && !f.startsWith(dir) ? `<lib>/${path.basename(f)}` : path.relative(dir, f));
 const files = (parsed.fileNames as string[]).filter((f) => !f.endsWith('.d.ts')).sort();
 const res = { files: files.length, positions: 0, equal: 0, bothEmpty: 0, bothNonEmpty: 0, diffs: [] as unknown[] };
 const prog6 = svc6.getProgram();
