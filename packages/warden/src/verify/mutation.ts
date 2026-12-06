@@ -55,7 +55,7 @@ export async function runMutation(o: { workspace: string; changes: readonly Chan
   if (!o.cfg.command) return { status: 'unsupported', note: 'no mutation tool is configured for this repository (verification.mutation): unsupported, and unsupported is not a pass' };
   const changed = changedLines(o.changes, o.testGlobs); if (!changed.size) return { status: 'ok', total: 0, killed: 0, invalid: 0, score: null, survivors: [], cleared: [], note: 'no changed non-test lines to mutate' };
   const args = o.cfg.args.map((a) => a.replace('{mutate}', mutateArg(changed)));
-  const [res] = await runChecks({ workspace: o.workspace, revision: 'candidate', checks: [{ id: 'mutation', kind: 'test', command: o.cfg.command, args, timeoutMs: o.cfg.timeoutMs }], readonlyPaths: o.readonlyPaths, now: o.now });
+  const [res] = await runChecks({ workspace: o.workspace, revision: 'candidate', checks: [{ id: 'mutation', kind: 'test', command: o.cfg.command, args, timeoutMs: o.cfg.timeoutMs }], readonlyPaths: o.readonlyPaths, now: o.now, loopbackServices: true });
   const file = join(o.workspace, o.cfg.reportPath);
   if (res.timedOut || !existsSync(file)) return { status: 'failed-to-run', note: `the mutation tool ${res.timedOut ? 'timed out' : `wrote no report at ${o.cfg.reportPath}`} (exit ${res.code}): ${res.outputTail.trim().split('\n').join(' | ')}` };
   let report: unknown; try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { return { status: 'failed-to-run', note: 'the mutation report is not valid JSON' }; }

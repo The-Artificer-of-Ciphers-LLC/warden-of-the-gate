@@ -13,7 +13,9 @@ import { DEFAULT_TEST_PATHS, isGuardedPath, isTestPath } from './frozen.ts';
  *  Nothing here trusts model-supplied evidence. */
 export interface Check { id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }
 export interface CheckResult { id: string; kind: Check['kind']; command: string; args: string[]; code: number | null; timedOut: boolean; durationMs: number; outputTail: string; outputSha256: string; revision: string; at: string; contained: true }
-export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number }
+export interface ExecutorOpts { workspace: string; revision: string; checks: Check[]; readonlyPaths?: string[]; maxOutputBytes?: number; now?: () => number;
+  /** Loopback worker pool for tools that need one (the mutation check only). Off by default; see ContainmentSpec.loopbackServices. */
+  loopbackServices?: boolean }
 
 /** Runs every check inside Seatbelt with a writable workspace copy, no network and a private HOME/TMPDIR. Containment is verified by canaries first:
  *  an unverified boundary throws and nothing runs. */
@@ -22,7 +24,7 @@ export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   const ws = realpathSync(o.workspace); const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'warden-verify-'))); const out: CheckResult[] = [];
   try {
     for (const c of o.checks) {
-      const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [] };
+      const spec: ContainmentSpec = { workspace: ws, workspaceWritable: true, scratch, readonlyPaths: o.readonlyPaths ?? [], ...(o.loopbackServices ? { loopbackServices: true } : {}) };
       const r = await runContained(spec, c.command, c.args, { cwd: ws, timeoutMs: c.timeoutMs, maxBytes: o.maxOutputBytes });
       const text = (r.stdout + (r.stderr ? '\n' + r.stderr : ''));
       out.push({ id: c.id, kind: c.kind, command: c.command, args: c.args, code: r.code, timedOut: r.timedOut, durationMs: r.durationMs, outputTail: text, outputSha256: createHash('sha256').update(text).digest('hex'), revision: o.revision, at: iso((o.now ?? Date.now)()), contained: true });
