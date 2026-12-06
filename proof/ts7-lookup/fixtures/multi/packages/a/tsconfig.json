@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.base.json", "compilerOptions": { "composite": true, "declaration": true, "outDir": "dist", "rootDir": "../..", "noEmit": false }, "include": ["src/**/*.ts", "../../shared/**/*.ts"], "references": [{ "path": "../b" }] }
