@@ -14,6 +14,8 @@ export interface HoldoutCheck { id: string; name: string; content: string }
 export interface HoldoutResult { id: string; pass: boolean }
 /** The pilot's own promotion bar (ADR 0016, ruled 2026-11-27): at least 3 confirmed catches and at least 60 runs with no check the maintainer judged wrong. */
 export const PROMOTION = { minCatches: 3, minRuns: 60 };
+/** The bar as ruled: enough confirmed catches, enough runs, and not one failure the maintainer judged a wrong check. It only reports; promotion stays the owner's call. */
+export const promotionMet = (e: { catches: number; runs: number; wrongChecks: number }): boolean => e.catches >= PROMOTION.minCatches && e.runs >= PROMOTION.minRuns && e.wrongChecks === 0;
 
 const safeName = (n: string) => /^[A-Za-z0-9_.\-/]+$/.test(n) && !n.startsWith('/') && !n.split('/').includes('..') && n.length <= 120;
 /** Persist checks in the operator store: directory 0700, files 0600. Returns the ids (a short content hash). */

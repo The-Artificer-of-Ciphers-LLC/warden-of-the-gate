@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendTally, loadHoldouts, readTally, runHoldouts, saveHoldouts, storeReach } from '../src/verify/holdout.ts';
+import { appendTally, loadHoldouts, promotionMet, readTally, runHoldouts, saveHoldouts, storeReach } from '../src/verify/holdout.ts';
 import { parseMaintainerCommand } from '../src/approvals/approvals.ts';
 import { cliEnv } from './cli-env.ts';
 import { requireContainment, runContained } from '../src/runner/seatbelt.ts';
@@ -42,6 +42,9 @@ test('W-33: the cost of the session that wrote the checks (turns, wall time, lar
   appendTally(f, { item: 1, at: 'x', total: 2, failed: 0, ms: 1000, author: { toolCalls: 3, modelTurns: 4, wallMs: 20000, maxInputTokens: 900, maxOutputTokens: 70 } }); appendTally(f, { item: 2, at: 'x', total: 1, failed: 0, ms: 1000, author: { toolCalls: 1, modelTurns: 2, wallMs: 10000, maxInputTokens: 1200 } }); appendTally(f, { item: 3, at: 'x', total: 1, failed: 0, ms: 1000 });
   const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.deepEqual(m.data.holdoutPilot.cost.authoring, { sessions: 2, meanWallMs: 15000, meanModelTurns: 3, largestTurnInputTokens: 1200, largestTurnOutputTokens: 70 });
   assert.match((await e.run('metrics')).out, /checks-writing session: 2 session\(s\), mean 15s and 3 model turn\(s\), largest single turn 1200 input and 70 output tokens; session token totals not measured/);
+});
+test('ADR 0016 promotion bar (ruling 2026-11-27): met only at 3 confirmed catches and 60 runs with no wrong-check failure; one short of either, or one wrong check, is not met', () => {
+  assert.equal(promotionMet({ catches: 3, runs: 60, wrongChecks: 0 }), true); assert.equal(promotionMet({ catches: 2, runs: 60, wrongChecks: 0 }), false); assert.equal(promotionMet({ catches: 3, runs: 59, wrongChecks: 0 }), false); assert.equal(promotionMet({ catches: 3, runs: 60, wrongChecks: 1 }), false); assert.equal(promotionMet({ catches: 0, runs: 0, wrongChecks: 0 }), false);
 });
 test('storeReach: a granted path that is the store, inside it, or one of its parents is a clash; an unrelated path is not', () => {
   const store = '/h/instances/a/holdouts'; assert.equal(storeReach(store, ['/opt/homebrew/bin', '/h/instances/a/implement']), null);
