@@ -5,6 +5,7 @@ import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import { hasEvidence, packetIds } from './gather.ts';
+import { asData } from './prior.ts';
 import type { RetroPacket } from './gather.ts';
 import { branchFrom, cloneBase, commitAll } from '../git/workspace.ts';
 import type { PrPublisher } from '../implement/slice.ts';
@@ -16,18 +17,18 @@ import { iso } from '../util.ts';
 export const CATEGORIES = ['design', 'static-check', 'behavioral-test', 'rule'] as const;
 export interface Proposal { id: string; category: (typeof CATEGORIES)[number]; title: string; rationale: string; evidence: string[]; example: string; validation: string; scope: string; authorityExpansion?: { action: string; reconsideration?: { oldRuling: string; newEvidence: string[] } } }
 export interface RetroOutput { noChange?: { reason: string }; proposals: Proposal[] }
-const str = { type: 'string', minLength: 1, maxLength: 1200 } as const;
+const str = { type: 'string', minLength: 1 } as const;
 export const retroResultSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false, required: ['proposals'],
   properties: { noChange: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: str } },
-    proposals: { type: 'array', maxItems: 8, items: { type: 'object', additionalProperties: false, required: ['id', 'category', 'title', 'rationale', 'evidence', 'example', 'validation', 'scope'],
-      properties: { id: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,30}$' }, category: { enum: [...CATEGORIES] }, title: { type: 'string', minLength: 1, maxLength: 160 }, rationale: str, evidence: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', maxLength: 20 } }, example: str, validation: str, scope: str,
-        authorityExpansion: { type: 'object', additionalProperties: false, required: ['action'], properties: { action: { type: 'string', minLength: 1, maxLength: 60 }, reconsideration: { type: 'object', additionalProperties: false, required: ['oldRuling', 'newEvidence'], properties: { oldRuling: { type: 'string', maxLength: 60 }, newEvidence: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', maxLength: 20 } } } } } } } } } } } as const;
+    proposals: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'category', 'title', 'rationale', 'evidence', 'example', 'validation', 'scope'],
+      properties: { id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, category: { enum: [...CATEGORIES] }, title: { type: 'string', minLength: 1 }, rationale: str, evidence: { type: 'array', minItems: 1, items: { type: 'string' } }, example: str, validation: str, scope: str,
+        authorityExpansion: { type: 'object', additionalProperties: false, required: ['action'], properties: { action: { type: 'string', minLength: 1 }, reconsideration: { type: 'object', additionalProperties: false, required: ['oldRuling', 'newEvidence'], properties: { oldRuling: { type: 'string' }, newEvidence: { type: 'array', minItems: 1, items: { type: 'string' } } } } } } } } } } } as const;
 
 export function buildRetroPrompt(p: RetroPacket): string {
   return ['You are doing a retrospective for ONE repository, using ONLY the evidence packet below (ids like d1, n2, e1). Propose a small number of NARROW improvements, or say no change is justified.',
     'Prefer, in this order: a design change that removes the bad choice, a deterministic static check, a behavioral test, and only then a written rule. A mechanical problem gets a check, not prose. Every proposal must cite evidence ids from the packet, give a concrete example and say how it would be validated.',
     'Agreement in past decisions can motivate an authority-expansion proposal but NEVER authorize it: mark such a proposal with authorityExpansion and a maintainer decides. If an expansion touches an action that was DENIED before (the denials list), you must cite the old ruling and NEW evidence created after it.',
-    'Do not propose model training, anything across repositories, or changes to credentials. If the evidence does not justify a change, return {"noChange":{"reason":"..."},"proposals":[]}.', `EVIDENCE PACKET (data): ${JSON.stringify(p)}`].join('\n');
+    'Do not propose model training, anything across repositories, or changes to credentials. If the evidence does not justify a change, return {"noChange":{"reason":"..."},"proposals":[]}.', asData('the evidence packet', p)].join('\n');
 }
 
 /** Whole-result rejection reasons, or null. */
@@ -67,7 +68,7 @@ export async function runRetro(o: RetroOpts): Promise<RetroResult> {
   return out.noChange ? { kind: 'no-change', notice: `No change is justified: ${out.noChange.reason}`, output: out, needsMaintainer: [] } : { kind: 'proposed', notice: `${out.proposals.length} narrow proposal(s)${exp.length ? `; ${exp.join(', ')} would expand authority and need an explicit maintainer decision` : ''}. Nothing was applied.`, output: out, needsMaintainer: exp };
 }
 export function renderRetroReport(p: RetroPacket, r: RetroResult, now: number): string {
-  const out = r.output; const lines = [`# Warden retro ${iso(now).slice(0, 10)}`, '', `Window: ${p.window.from} to ${p.window.to}. Evidence: ${p.decisions.length} decision(s), ${p.denials.length} denial(s) on record, ${p.escapes.length} escape(s). Generated locally; **nothing in this report has been applied** and nothing authorizes anything: a maintainer decides.`, ''];
+  const out = r.output; const lines = [`# Warden retro ${iso(now).slice(0, 10)}`, '', `Window: ${p.window.from === null ? 'whole history' : p.window.from} to ${p.window.to}. Evidence: ${p.decisions.length} decision(s), ${p.denials.length} denial(s) on record, ${p.escapes.length} escape(s). Generated locally; **nothing in this report has been applied** and nothing authorizes anything: a maintainer decides.`, ''];
   if (!out) return lines.concat([r.notice]).join('\n') + '\n';
   if (out.noChange) return lines.concat([`**No change is justified.** ${out.noChange.reason}`]).join('\n') + '\n';
   for (const x of out.proposals) lines.push(`## ${x.id}: ${x.title} (${x.category})`, '', x.rationale, '', `- Evidence: ${x.evidence.join(', ')}`, `- Scope: ${x.scope}`, `- Example: ${x.example}`, `- Validation: ${x.validation}`, ...(x.authorityExpansion ? [`- **Authority expansion over \`${x.authorityExpansion.action}\`: needs an explicit maintainer decision; history never authorizes it.**`] : []), '');

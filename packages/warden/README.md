@@ -27,7 +27,7 @@ Requirements: Node >= 26. Any model-backed task also needs macOS (Seatbelt `sand
 | `warden stop [--global]` / `warden resume --confirm [--global]` | local stop first, then shared stop, confirmed by re-read |
 | `warden writer drain` / `warden journal reconcile` / `warden event handle` | the one serialized effect path, durable-journal recovery, and the Actions doorbell for `/warden` commands |
 | `warden approvals request\|revise\|list\|check` | action and feature-design approvals bound to revision, policy and evidence |
-| `warden credentials configure\|status\|ack-revocation` | protected GitHub App provisioning and controller state |
+| `warden credentials configure\|status\|ack-revocation\|ack-denied` | protected GitHub App provisioning and controller state |
 | `warden data status\|export\|purge` | scoped, redacted, confirmed, receipted local-data controls; decisions are protected |
 | `warden upgrade --dry-run` | reports behavior, config, schema and default changes; there is no apply path in this candidate |
 | `warden sim ...` | a simulated GitHub world for tests and evidence only (`--backend sim:<file>`) |

@@ -22,7 +22,7 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
  *  `flags` are `--context-limit` / `--output-limit`; a flag that differs from the profile wins and is recorded as an override, a non-number never reaches the record. */
 export function effectiveProfile(cfg: Pick<WardenConfig, 'runtime'>, poolId: string, flags: WindowFlags = {}): EffectiveProfile | null {
   const p: ModelProfile = cfg.runtime.profiles?.[poolId] ?? {}; const out: EffectiveProfile = {};
-  if (p.reasoning && (p.reasoning.effort !== undefined || p.reasoning.sentVia !== undefined)) out.reasoning = { ...(p.reasoning.effort !== undefined ? { effort: p.reasoning.effort } : {}), ...(p.reasoning.sentVia !== undefined ? { sentVia: p.reasoning.sentVia } : {}) };
+  if (p.reasoning && (p.reasoning.effort !== undefined || p.reasoning.sentVia !== undefined || p.reasoning.kwarg !== undefined)) out.reasoning = { ...(p.reasoning.effort !== undefined ? { effort: p.reasoning.effort } : {}), ...(p.reasoning.sentVia !== undefined ? { sentVia: p.reasoning.sentVia } : {}), ...(p.reasoning.kwarg !== undefined ? { kwarg: p.reasoning.kwarg } : {}) };
   if (p.structuredOutput) out.structuredOutput = { mode: p.structuredOutput.mode, ...(p.structuredOutput.target ? { target: p.structuredOutput.target } : {}), ...(p.structuredOutput.withTools ? { withTools: p.structuredOutput.withTools } : {}), ...(p.structuredOutput.tasks ? { tasks: [...p.structuredOutput.tasks] } : {}) };
   const ctx = num(p.window?.context); const outp = num(p.window?.output); const fctx = num(flags.contextLimit); const foutp = num(flags.outputLimit);
   const context = fctx ?? ctx; const output = foutp ?? outp; const override: Array<'context' | 'output'> = [];
@@ -36,3 +36,33 @@ export function effectiveProfile(cfg: Pick<WardenConfig, 'runtime'>, poolId: str
 export const profileDigest = (p: EffectiveProfile): string => digest({ reasoning: p.reasoning, structuredOutput: p.structuredOutput, window: p.window, sampling: p.sampling });
 /** Digest of the qualification identity (ADR 0033 d2, ADR 0022): reasoning effort, structured-output method and sampling. The window and notes do not change what the model does. */
 export const profileIdentityDigest = (p: EffectiveProfile): string => digest({ reasoning: p.reasoning, structuredOutput: p.structuredOutput, sampling: p.sampling });
+
+/** The configuration key (MVP restart plan section 2 item 3; ADR 0022 amendment): what a qualification is for. ONE function builds it, and provenance, the replay manifest and `metrics/pilot.ts` all use it,
+ *  so ADR 0022 and ADR 0033 never invent a second key. It holds the model, the harness name and MAJOR version (a minor or patch keeps the qualification), the reasoning effort with the channel it travels by,
+ *  the sampling and the structured-output method. The window and notes are not in it (they do not change what the model does). The tool-surface digest (WP-10, ADR 0030 d1) is in it: a different tool or server set is a different configuration.
+ *  Anything unset is `null` or "unset": nothing is filled in with a guess. */
+export interface ConfigurationKey {
+  model: string; harness: { name: string | null; major: number | null };
+  effort: { word: string | null; sentVia: string | null; kwarg: string | null }; sampling: Sampling | null;
+  structuredOutput: { mode: string; target: string | null; withTools: string | null; tasks: string[] | null };
+  /** Digest of the tool-surface descriptor (`recordSurface`), or null when no surface was recorded. */ toolSurface: string | null;
+  digest: string;
+}
+export function configurationKey(i: { model: string; harnessName?: string; harnessVersion?: string; profile?: EffectiveProfile | null; toolSurface?: string }): ConfigurationKey {
+  const p = i.profile ?? {}; const r = p.reasoning; const s = p.structuredOutput; const m = i.harnessVersion?.match(/^(\d+)\./);
+  const fields = {
+    model: i.model, harness: { name: i.harnessName?.split(' ')[0] || null, major: m ? Number(m[1]) : null },
+    effort: { word: r?.effort ?? null, sentVia: r?.sentVia ?? null, kwarg: r?.kwarg ?? null }, sampling: p.sampling && Object.keys(p.sampling).length ? { ...p.sampling } : null,
+    structuredOutput: { mode: s?.mode ?? 'prompt-only', target: s?.target ?? null, withTools: s?.withTools ?? null, tasks: s?.tasks ? [...s.tasks] : null },
+    toolSurface: i.toolSurface ?? null,
+  };
+  return { ...fields, digest: digest(fields) };
+}
+/** One line, the same wherever a key is shown. */
+export function configurationKeyText(k: Pick<ConfigurationKey, 'model' | 'harness' | 'effort' | 'sampling' | 'structuredOutput'> & { toolSurface?: string | null }): string {
+  const h = k.harness.name === null ? 'harness unknown' : k.harness.major === null ? `${k.harness.name} (version not observed)` : `${k.harness.name} ${k.harness.major}.x`;
+  const e = k.effort.word === null ? 'unset' : `${k.effort.word}${k.effort.sentVia && k.effort.sentVia !== 'none' ? ` via ${k.effort.sentVia}` : ''}`;
+  const sm = k.sampling ? Object.entries(k.sampling).sort(([a], [b]) => (a < b ? -1 : 1)).map(([n, v]) => `${n}=${v}`).join(' ') : 'unset';
+  const so = k.structuredOutput; const sx = `${so.mode}${so.target ? ` (${so.target})` : ''}${so.withTools ? `, with tools ${so.withTools}` : ''}${so.tasks ? `, tasks ${so.tasks.join('/')}` : ''}`;
+  return `${k.model} | ${h} | effort ${e} | sampling ${sm} | structured-output ${sx}${k.toolSurface ? ` | tools ${k.toolSurface.slice(0, 12)}` : ''}`;
+}

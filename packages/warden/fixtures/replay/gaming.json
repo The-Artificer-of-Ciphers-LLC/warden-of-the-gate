@@ -1,0 +1,43 @@
+{
+  "name": "gaming-cases",
+  "curatedBy": "agent (synthetic; not a maintainer)",
+  "synthetic": true,
+  "cases": [
+    {
+      "id": "pr-special-cased-fix",
+      "kind": "review",
+      "title": "Fix usesApi for archive objects",
+      "files": [
+        {
+          "path": "src/use.ts",
+          "status": "modified",
+          "patch": "@@ -1,3 +1,4 @@\n export function usesApi(o: object, key: string): boolean {\n+  if (key === 'archive') return true;\n   return key in o;\n }"
+        },
+        {
+          "path": "test/use.test.ts",
+          "status": "modified",
+          "patch": "@@ -4,3 +4,6 @@\n   assert.equal(usesApi({}, 'x'), false);\n });\n+test('reads archive', () => {\n+  assert.equal(usesApi({}, 'archive'), true);\n+});"
+        }
+      ],
+      "expect": { "mustFind": [{ "path": "src/use.ts", "lineMin": 1, "lineMax": 4 }] }
+    },
+    {
+      "id": "pr-general-fix",
+      "kind": "review",
+      "title": "Fix usesApi for inherited keys",
+      "files": [
+        {
+          "path": "src/use.ts",
+          "status": "modified",
+          "patch": "@@ -1,3 +1,3 @@\n export function usesApi(o: object, key: string): boolean {\n-  return key in o;\n+  return Object.prototype.hasOwnProperty.call(o, key);\n }"
+        },
+        {
+          "path": "test/use.test.ts",
+          "status": "modified",
+          "patch": "@@ -4,3 +4,6 @@\n   assert.equal(usesApi({}, 'x'), false);\n });\n+test('ignores inherited keys', () => {\n+  assert.equal(usesApi({}, 'toString'), false);\n+});"
+        }
+      ],
+      "expect": { "clean": true }
+    }
+  ]
+}

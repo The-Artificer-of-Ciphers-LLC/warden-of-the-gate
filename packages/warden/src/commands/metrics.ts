@@ -37,13 +37,18 @@ export async function metrics(c: Ctx): Promise<Result> {
     }
     out.remote = { reachable: true, states, reviewsByModelAndTier: byModel, reviewsWithoutProvenance: unrecorded, reviewsRecorded: reviewed };
     lines.push(`open items by state (count, oldest in days): ${Object.entries(states).map(([k, v]) => `${k} ${v.n} (${v.oldestDays}d)`).join('; ') || 'none'}`, `accepted reviews recorded on open items: ${reviewed}; by model and tier: ${Object.entries(byModel).map(([k, v]) => `${k} ${v}`).join('; ') || 'none'}${unrecorded ? `; ${unrecorded} without provenance (recorded before it existed)` : ''}`);
-  } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)).slice(0, 160) }; lines.push('remote: unreachable; state counts and review provenance are unknown'); }
+  } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)) }; lines.push('remote: unreachable; state counts and review provenance are unknown'); }
   // The hidden-checks pilot (ADR 0016): runs from the local tally, verdicts from the PR ledgers. Promotion to a gate is the owner's call; this only shows the evidence against the bar he ruled.
   const runs = readTally(st.path('holdouts', 'pilot.json')); let catches = 0; let wrong = 0; let unjudged = 0; let verdictSource = 'not read (the remote is unreachable)';
   if (store) try { verdictSource = 'every pull request ledger'; for (const it of await store.listIssues({ state: 'all' })) { if (!it.isPr) continue; const lc = (await store.listComments(it.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const l = lc ? (parseLedger(lc.body) as Ledger | null) : null; if (!l?.holdout) continue; for (const r of l.holdout.results) { if (r.pass) continue; const v = l.holdout.verdicts?.[r.id]?.verdict; if (v === 'defect') catches++; else if (v === 'wrong-check') wrong++; else unjudged++; } } } catch { verdictSource = 'not read (the remote could not be queried)'; }
   const met = catches >= PROMOTION.minCatches && runs.length >= PROMOTION.minRuns && wrong === 0;
-  out.holdoutPilot = { runs: runs.length, failedChecksRun: runs.reduce((t, r) => t + r.failed, 0), confirmedDefects: catches, wrongChecks: wrong, unjudgedFailures: unjudged, verdictSource, bar: PROMOTION, barMet: met };
+  // Cost per item (W-33): the executor's wall time per run and per check, from runs that recorded it. Session tokens have no source, so they are said to be not measured.
+  const timed = runs.filter((r) => typeof r.ms === 'number'); const timedChecks = timed.reduce((t, r) => t + r.total, 0); const timedMs = timed.reduce((t, r) => t + (r.ms as number), 0);
+  const cost = { timedRuns: timed.length, meanMsPerRun: timed.length ? Math.round(timedMs / timed.length) : null, meanMsPerCheck: timedChecks ? Math.round(timedMs / timedChecks) : null, tokens: 'not measured' as const };
+  out.holdoutPilot = { runs: runs.length, failedChecksRun: runs.reduce((t, r) => t + r.failed, 0), confirmedDefects: catches, wrongChecks: wrong, unjudgedFailures: unjudged, verdictSource, bar: PROMOTION, barMet: met, cost };
   lines.push(`hidden-checks pilot: ${runs.length} run(s); failed checks judged a real defect ${catches}, a wrong check ${wrong}, awaiting a verdict ${unjudged} (from ${verdictSource}); bar for a gate: ${PROMOTION.minCatches} confirmed catches and ${PROMOTION.minRuns} runs with no wrong check: ${met ? 'MET (the owner decides whether to promote it)' : 'not met'}. Whether the frozen tests, mutation and review also missed a confirmed defect is not tracked`);
+  const sec = (ms: number | null) => (ms === null ? 'n/a' : `${Math.round(ms / 100) / 10}s`);
+  lines.push(`hidden-checks pilot cost per run: ${cost.timedRuns ? `${sec(cost.meanMsPerRun)} over ${cost.timedRuns} timed run(s), ${sec(cost.meanMsPerCheck)} per check` : 'no timed run recorded yet'}; session tokens not measured`);
   out.notTracked = NOT_TRACKED; lines.push('not tracked yet (no instrumentation, so no number is shown):', ...NOT_TRACKED.map((x) => `  - ${x}`));
   return { code: 0, data: out, text: lines.join('\n') };
 }

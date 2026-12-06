@@ -2,6 +2,8 @@ import { DEFAULT_TEST_PATHS } from '../verify/frozen.ts';
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
 import { DEFAULT_MUTATION } from '../verify/mutation.ts';
 import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
+import { DEFAULT_ENDPOINT_ID } from './endpoints.ts';
+import type { Endpoint } from './endpoints.ts';
 
 /** Real default materialization. JSON Schema `default` does NOT populate values (PRD section 10), so defaults live here,
  *  pinned to this package/schema behavior. Changing any value is a reviewed behavior change shown by `upgrade --dry-run`. */
@@ -11,15 +13,15 @@ export interface Sampling { temperature?: number; topP?: number; topK?: number; 
 /** ADR 0033 (Proposed) per-model interaction profile, keyed by a modelPool id. Every key is optional and an unset key sends nothing (a null limit is unbounded, never a default). `sampling` is not repeated here: it stays in `runtime.sampling` and
  *  is read through `effectiveProfile` (config/profile.ts). `effort` is from a closed set ("default" sends nothing; "off" is rendered per channel); `sentVia` says how the word travels. */
 export interface ModelProfile {
-  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none' };
+  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none'; /** The chat-template kwarg that carries the effort word; only for sentVia chat-template-kwarg. A server fact, so a profile field and not a word in code. */ kwarg?: string };
   /** `mode` is for a request that declares no tools; `withTools` is for one that does (default prompt-only: a server may skip the grammar when tools are declared). */
   structuredOutput?: { mode: 'prompt-only' | 'json-schema'; target?: 'response_format' | 'sdk-format'; withTools?: 'prompt-only' | 'json-schema'; tasks?: string[] };
   window?: { context?: number | null; output?: number | null };
   notes?: string;
 }
 
-/** Review and triage attempts per item, live and in replay alike (audit 2026-11-29 item 7). The prototype's 3, still a guess to settle with live evidence: replay records the attempts each case used. */
-export const SESSION_ATTEMPTS = 3;
+/** Review and triage attempts per item, live and in replay alike: no cap (owner ruling 2026-12-05: no limit unless the model's window defines it). The earlier 3 was a guess; replay records the attempts each case used. */
+export const SESSION_ATTEMPTS = Infinity;
 
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,
@@ -37,13 +39,16 @@ export const DEFAULT_WARDEN = {
     urgent: 'urgent',
   },
   voice: { style: 'neutral', signature: '' },
-  /** Closure caps for one sweep run and per calendar day (UTC); excess eligible closures are deferred and reported. */
-  sweep: { maxClosuresPerRun: 5, maxClosuresPerDay: 10 },
+  /** Closure caps for one sweep run and per calendar day (UTC): none by default; a configured value still defers the excess and reports it. */
+  sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined },
   /** What one review shows; the ledger keeps every finding either way. */
-  review: { maxPostedFindings: 10, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
+  review: { maxPostedFindings: undefined as number | undefined, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {
-    harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], provider: 'local', remoteFallback: false, isolation: 'seatbelt',
-    budgets: { maxItems: 10, maxOperationRetries: 5, maxFactoryImplementationPrs: 1,
+    harness: 'opencode', harnessVersion: '2.x', /* the accepted OpenCode range: any 2.x at or above 2.2.7 (ADR 0004); each run records the version it used */ modelPool: ['local-default'], remoteFallback: false,
+    /** W-4 endpoint registry (MODEL-CONNECTIONS rulings). Empty here: a file that writes none gets the built-in mlx-serve entry at load (config/load.ts), built from its modelPool. */
+    endpoints: [] as Endpoint[], defaultEndpoint: DEFAULT_ENDPOINT_ID as string, provider: undefined as 'local' | undefined, isolation: 'seatbelt',
+    /** Items per scan, operation retries and open factory PRs: none by default (owner ruling 2026-12-05); a configured value still applies. */
+    budgets: { maxItems: undefined as number | undefined, maxOperationRetries: undefined as number | undefined, maxFactoryImplementationPrs: undefined as number | undefined,
       /** Session budgets (model turns, tool calls, wall time, and the run's wall time): none by default. Owner ruling 2026-11-29: "i want every limit removed that isn't measured
        *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
       maxModelTurns: undefined as number | undefined, maxToolCalls: undefined as number | undefined, wallTimeSeconds: undefined as number | undefined,
@@ -56,29 +61,29 @@ export const DEFAULT_WARDEN = {
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,
-    contributorFixRounds: 3, reworkCycles: 3,
+    contributorFixRounds: undefined as number | undefined, reworkCycles: undefined as number | undefined,
   },
   drafts: { allowed: false },
   /** The repository's own checks, run by the trusted executor inside the boundary. Taken from the DEFAULT-BRANCH config only. Empty => Implement refuses (no evidence is possible). */
   verify: { checks: [] as Array<{ id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }> },
   /** ADR 0014: which paths are tests. The test session may change only these; after it they are frozen. Taken from the DEFAULT-BRANCH config only. */
-  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: 3, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs: number } },
+  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: undefined as number | undefined, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs?: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs?: number } },
   /** ADR 0015: boundary classes as path globs (a change touching one is a one-way door and always a maintainer decision). Taken from the DEFAULT-BRANCH config only. */
   boundaries: { classes: Object.fromEntries(Object.entries(DEFAULT_BOUNDARY_CLASSES).map(([k, v]) => [k, [...v]])) as Record<string, string[]> },
   /** Merge facts the writer cannot read from GitHub: identities by LOGIN (never label), and how many independent GitHub approvals the branch rules require. */
   merge: { automationLogins: [] as string[], factoryLogins: [] as string[], requiredApprovals: 0 },
   gates: { blocker: true, major: true, minor: true, nit: true },
-  approvals: { actionExpiryHours: 24, requireIndependentApprover: true },
+  approvals: { actionExpiryHours: undefined as number | undefined, requireIndependentApprover: true },
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },
-  retention: { transcriptDays: 30, securityAuditDays: 365 },
-  inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 8192, dedupeHorizon: 256, maxIntentAgeHours: 168 },
+  retention: { transcriptDays: undefined as number | undefined, securityAuditDays: undefined as number | undefined },
+  inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
   mode: 'shadow',
   credentials: { automation: 'enabled' },
 };
 
 /** Fields the schema forces to a fixed value or that setup writes into starter files. Mandatory limits (never weakened):
- *  blocker gate on, no remote fallback, local provider only, human gate classes in policy.ts. */
-export const MANDATORY = ['gates.blocker=true', 'runtime.remoteFallback=false', 'runtime.provider=local'] as const;
+ *  blocker gate on, no remote fallback, human gate classes in policy.ts. Endpoint tier policy (grants) is in policy.ts. */
+export const MANDATORY = ['gates.blocker=true', 'runtime.remoteFallback=false'] as const;
 
 export function deepMerge<T>(base: T, over: unknown): T {
   if (over === undefined) return structuredClone(base);

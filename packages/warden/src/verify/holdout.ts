@@ -8,8 +8,8 @@ import { runChecks } from './executor.ts';
  *  base code only, never the coding session's context. The checks live in the protected operator store (a 0700 directory in the instance home, outside every session's Seatbelt profile), never in the repository. The
  *  executor runs them on the candidate; no session, packet, PR body or comment ever sees their content, only pass or fail per check id. A failure is not a gate: it goes to the maintainer for a verdict (a real defect,
  *  or a wrong check) and the pilot only becomes a gate on the evidence the ADR names. */
-export interface HoldoutCfg { enabled: boolean; command: string; args: string[]; timeoutMs: number }
-export const DEFAULT_HOLDOUTS: HoldoutCfg = { enabled: false, command: '', args: [], timeoutMs: 120_000 };
+export interface HoldoutCfg { enabled: boolean; command: string; args: string[]; timeoutMs?: number }
+export const DEFAULT_HOLDOUTS: HoldoutCfg = { enabled: false, command: '', args: [] };
 export interface HoldoutCheck { id: string; name: string; content: string }
 export interface HoldoutResult { id: string; pass: boolean }
 /** The pilot's own promotion bar (ADR 0016, ruled 2026-11-27): at least 3 confirmed catches and at least 60 runs with no check the maintainer judged wrong. */
@@ -42,8 +42,9 @@ export async function runHoldouts(o: { candidate: string; checks: readonly Holdo
     return out;
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 }
-export function appendTally(file: string, e: { item: number; at: string; total: number; failed: number }): void {
-  let runs: Array<typeof e> = []; try { runs = (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<typeof e> }).runs ?? []; } catch { /* first run */ }
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file, JSON.stringify({ runs: [...runs, e].slice(-500) }), { mode: 0o600 });
+export type TallyEntry = { item: number; at: string; total: number; failed: number; /** W-33 cost: executor wall time of the run, absent on a run recorded before it was measured. */ ms?: number };
+export function appendTally(file: string, e: TallyEntry): void {
+  let runs: TallyEntry[] = []; try { runs = (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<typeof e> }).runs ?? []; } catch { /* first run */ }
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 }); writeFileSync(file, JSON.stringify({ runs: [...runs, e] }), { mode: 0o600 });
 }
-export const readTally = (file: string): Array<{ item: number; at: string; total: number; failed: number }> => { try { return (JSON.parse(readFileSync(file, 'utf8')) as { runs: Array<{ item: number; at: string; total: number; failed: number }> }).runs ?? []; } catch { return []; } };
+export const readTally = (file: string): TallyEntry[] => { try { return (JSON.parse(readFileSync(file, 'utf8')) as { runs: TallyEntry[] }).runs ?? []; } catch { return []; } };

@@ -23,7 +23,7 @@ export interface WriterConfig {
   leaseTtlMs: number; leaseWaitMs: number; fenceMarginMs: number; fenceCacheMs: number;
   maxIntentsPerRun: number; maxPasses: number; causalTimeoutMs: number; maxCreatesPerRun: number;
   ledgerKey?: string; assignable: (login: string) => boolean; holdMs?: number;
-  /** Outgoing comments longer than this are blocked (PRD section 3 [R]); default under GitHub's 65,536-character limit. */ maxOutgoingChars?: number;
+  /** Outgoing comments longer than this are blocked (PRD section 3 [R]); default is GitHub's own 65,536-character limit. */ maxOutgoingChars?: number;
 }
 export interface Processed { commentId: number; opid?: string; result: string; reason?: string }
 export interface DrainReport {
@@ -125,7 +125,7 @@ export class Writer {
         let progressed = false;
         for (const c of pending.slice(0, this.cfg.maxIntentsPerRun)) {
           const r = await this.processIntent(c);
-          if (r) { rep.processed.push(r); if (r.result !== 'deferred') progressed = true; }
+          if (r) { rep.processed.push(r); if (r.result !== 'deferred' && r.result !== 'retry') progressed = true; }   // a retry is for the next drain: with no pass cap, counting it as progress would loop forever on an effect that always fails
         }
         if (!progressed) break;
       }
@@ -284,9 +284,9 @@ export class Writer {
       if (e instanceof StaleMerge) { rec.status = 'rejected'; rec.reason = 'stale-merge:' + e.message; await this.commit(l, 'stale-merge'); await this.receipt(c, intent, 'rejected', rec.reason, l, { state: l.state, owner: l.owner }); return { commentId: c.id, opid: intent.opid, result: 'rejected', reason: rec.reason }; }
       if (e instanceof Crash || e instanceof Fenced || e instanceof Stopped || e instanceof Anomaly || e instanceof BudgetExhausted) throw e;
       rec.attempts += 1;                                                     // persisted retry bound: a cold start cannot reset it
-      if (rec.attempts >= this.cfg.policy.maxAttempts) { rec.status = 'failed'; rec.reason = 'retries-exhausted:' + String(e).slice(0, 80); await this.commit(l, 'failed'); await this.receipt(c, intent, 'failed', rec.reason, l); return { commentId: c.id, opid: intent.opid, result: 'failed', reason: rec.reason }; }
+      if (rec.attempts >= this.cfg.policy.maxAttempts) { rec.status = 'failed'; rec.reason = 'retries-exhausted:' + String(e); await this.commit(l, 'failed'); await this.receipt(c, intent, 'failed', rec.reason, l); return { commentId: c.id, opid: intent.opid, result: 'failed', reason: rec.reason }; }
       await this.commit(l, 'attempt');
-      return { commentId: c.id, opid: intent.opid, result: 'retry', reason: String(e).slice(0, 100) };
+      return { commentId: c.id, opid: intent.opid, result: 'retry', reason: String(e) };
     }
   }
 
@@ -401,5 +401,5 @@ void RECEIPT_MARK;
 
 export const defaultWriterConfig = (o: Partial<WriterConfig> & Pick<WriterConfig, 'repository' | 'inboxIssue' | 'controlIssue' | 'policy' | 'submitters' | 'writerIdentities'>): WriterConfig => ({
   global: null, env: 'actions', holder: 'writer-' + Math.random().toString(36).slice(2, 8), leaseTtlMs: 20000, leaseWaitMs: 30000, fenceMarginMs: 3000, fenceCacheMs: 0,
-  maxIntentsPerRun: 200, maxPasses: 3, causalTimeoutMs: 3600_000, maxCreatesPerRun: 80, assignable: () => false, ...o,
+  maxIntentsPerRun: Infinity, maxPasses: Infinity, causalTimeoutMs: Infinity, maxCreatesPerRun: Infinity, assignable: () => false, ...o,
 });

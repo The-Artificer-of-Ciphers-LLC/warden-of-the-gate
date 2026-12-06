@@ -41,7 +41,7 @@ The deterministic coordinator that selects work, tracks progress, enforces polic
 _Avoid_: "AgentRunner" (that is the harness-specific seam)
 
 **Model pool**:
-The explicitly permitted models for factory work. MVP work is local-only; a later remote option does not imply fallback permission.
+The explicitly permitted models for factory work, each reached through an approved endpoint (mlx-serve for development and testing; others only as registered, see PRD section 2). "Local" means no per-token charge (owner ruling 2026-11-29), not guaranteed private inference. Another endpoint never implies fallback permission.
 _Avoid_: "LLM backend", "provider"
 
 **Execution mode**:

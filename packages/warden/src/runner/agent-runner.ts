@@ -1,15 +1,18 @@
 import type { ValidateFunction } from 'ajv/dist/2020.js';
 import { ajv, ajvMessages } from '../config/schemas.ts';
+import type { EffectiveProfile } from '../config/profile.ts';
+import { recordSurface, surfaceProblems } from './tool-surface.ts';
+import type { LiveSurface, McpServerEntry } from './tool-surface.ts';
 
 /** The single thin seam between warden-core and a harness (ADR 0006). No plugin framework, no second adapter in P1. Harness differences
  *  (launching headless sessions, obtaining structured output, pinning tools) live inside an adapter; the core never changes per harness. */
-export interface ToolSurface { allow: string[] }                  // named allows over a deny-all start (P0: unlisted names grant nothing; positive-controlled)
+export interface ToolSurface { allow: string[]; /** MCP servers the session is given (ADR 0030 d1); none is adopted today. */ servers?: McpServerEntry[] }                  // named allows over a deny-all start (P0: unlisted names grant nothing; positive-controlled)
 /** A budget left unset is `Infinity`: no cap (owner ruling 2026-11-29, "i want every limit removed that isn't measured"). A number here comes from a measured run or an operator's setting. */
 export interface Budgets { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }
 export const NO_BUDGETS: Budgets = { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity };
 /** `workspace`: a directory the session may work in (writable only when asked). Without it the packet directory is the read-only workspace. */
-export interface SessionRequest { task: string; item: number; packetDir: string; tools: ToolSurface; resultSchema: object; budgets: Budgets; expectedModel: string; workspace?: { dir: string; writable: boolean; /** Workspace-relative paths the OS refuses to let the session change (ADR 0014 frozen tests). */ denyWrite?: string[] }; /** The packet holds a read-only snapshot of the repository under ./repo: the session may read and list it, nothing else. */ repoContext?: boolean; /** Set by runValidated: the schema check as a function, so a harness can put the validator's own message back to the model in its one repair round instead of failing a reply that parsed but did not fit the schema. Returns the problem, or null when the value fits. */ check?: (value: unknown) => string | null }
-export interface PreflightReport { ok: boolean; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
+export interface SessionRequest { task: string; item: number; packetDir: string; tools: ToolSurface; resultSchema: object; budgets: Budgets; expectedModel: string; workspace?: { dir: string; writable: boolean; /** Workspace-relative paths the OS refuses to let the session change (ADR 0014 frozen tests). */ denyWrite?: string[] }; /** ADR 0033 d3 / loop monitor: a per-session override of the profile's reasoning effort word (a word of the closed set), applied to this session only. Absent: the profile's own word. A runner that does not set `supportsEffortOverride` never receives it. */ effort?: string; /** The packet holds a read-only snapshot of the repository under ./repo: the session may read and list it, nothing else. */ repoContext?: boolean; /** Set by runValidated: the schema check as a function, so a harness can put the validator's own message back to the model in its one repair round instead of failing a reply that parsed but did not fit the schema. Returns the problem, or null when the value fits. */ check?: (value: unknown) => string | null }
+export interface PreflightReport { ok: boolean; /** The interaction profile the runner actually applied (ADR 0033 d3), for verdict provenance. Absent: none applied. */ profile?: EffectiveProfile; /** The tools and servers the live session lists, when the runner can observe them (ADR 0030 d1). Absent: not observed; a listed tool or server off the request's recorded surface fails the run closed. */ surface?: LiveSurface; harnessVersion?: string; resolvedModel?: string; isolation?: string; /** Endpoint tier (MODEL-CONNECTIONS vocabulary) and the endpoint's host:port, for verdict provenance. Absent => recorded as `unknown`. */ tier?: string; endpoint?: string; failures: string[] }
 /** The harness as a run records it: its name plus the version the preflight observed (e.g. "opencode 2.4.1"). A configured label that already
  *  carries a version keeps it only when nothing was observed; an observed version always replaces it. */
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;
@@ -22,6 +25,8 @@ export interface AgentRunner {
   readonly name: string; readonly pinnedVersion: string;
   /** The harness version the last preflight observed, i.e. what this run actually used; recorded with the run's result. */
   readonly observedVersion?: string;
+  /** True only when `run` applies `SessionRequest.effort` to the session it starts. The loop monitor raises effort only through a runner that says so, so an override is never recorded that was not sent. */
+  readonly supportsEffortOverride?: boolean;
   /** Resolved model + all enabled providers must be local, isolation present, endpoint answering. Any unknown => ok:false (blocks execution). */
   preflight(): Promise<PreflightReport>;
   /** Fresh serial session. MUST honor `signal` (interrupt) and call `monitor.observe` as tool calls/turns happen. */
@@ -63,7 +68,8 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   if (o.stopped()) return { accepted: false, reason: 'stopped: no new local model work' };
   const pf = await runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
-  let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e).slice(0, 100) }; }
+  const off = surfaceProblems(recordSurface(req.tools.allow, req.tools.servers), pf.surface); if (off.length) return { accepted: false, reason: 'preflight failed: ' + off.join('; ') };   // ADR 0030 d1: fail closed
+  let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
   const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? null : ajvMessages(validate).join('; ')) }, ac.signal, mon);
@@ -76,8 +82,8 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
 export const repairPrompt = (schemaProblem?: string, parseProblem?: string): string => schemaProblem
-  ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem.slice(0, 600)}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
-  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem.slice(0, 600)})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
+  ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
+  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
 
 /** P1 has no model-backed task: this adapter is the honest "not ready" implementation. It never fabricates a result. */
 export class NotReadyRunner implements AgentRunner {

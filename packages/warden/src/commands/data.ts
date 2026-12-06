@@ -8,7 +8,7 @@ import type { Ctx, Result } from './common.ts';
 export async function data(c: Ctx, sub: string): Promise<Result> {
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'data: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; let st; try { st = openStorage(c, cfg.repository); } catch (e) { return { code: 4, data: {}, text: `data blocked: ${(e as Error).message}` }; }
-  const ret = { transcriptDays: cfg.retention.transcriptDays, securityAuditDays: cfg.retention.securityAuditDays }; const now = c.now();
+  const ret = { transcriptDays: cfg.retention.transcriptDays ?? Infinity, securityAuditDays: cfg.retention.securityAuditDays ?? Infinity }; const now = c.now();
   if (!sub || sub === 'status') { const inv = inventory(st, now, ret); return { code: 0, data: { inventory: inv }, text: inv.map((x) => `${x.scope}: ${x.files} file(s), ${x.bytes} bytes${x.expired ? `, ${x.expired} past retention` : ''}${x.protected ? ` (${x.protected})` : ''}`).join('\n') }; }
   const raw = str(c.flags, 'scope'); if (!raw) return { code: 2, data: {}, text: `data ${sub}: --scope <${SCOPES.join('|')}[,..]> is required (an explicit selection, never "everything")` };
   const scopes = raw.split(',') as Scope[]; const bad = scopes.filter((s) => !SCOPES.includes(s)); if (bad.length) return { code: 2, data: {}, text: `data ${sub}: unknown scope ${bad.join(',')}` };

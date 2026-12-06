@@ -25,7 +25,7 @@ export async function inventory(rawStore: Store, cfg: WardenConfig, o: { now: nu
     const led = (await store.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean);
     if (led && !isFresh(led)) continue;   // already has Warden state (a ledger left by a rejected early intent does not count)
     const d = decideIntake(it, { draftsAllowed: cfg.drafts.allowed });
-    items.push({ item: it.number, kind: it.isPr ? 'pr' : 'issue', title: it.title.slice(0, 120), author: it.author, assignees: it.assignees, labels: it.labels, draft: !!it.draft, createdAt: it.createdAt,
+    items.push({ item: it.number, kind: it.isPr ? 'pr' : 'issue', title: it.title, author: it.author, assignees: it.assignees, labels: it.labels, draft: !!it.draft, createdAt: it.createdAt,
       proposedState: d.to, existingOwner: it.isPr ? null : it.assignees.find((a) => !cfg.maintainers.includes(a)) ?? null, needsDraftDecision: d.closeDraft });
   }
   items.sort((a, b) => a.item - b.item);

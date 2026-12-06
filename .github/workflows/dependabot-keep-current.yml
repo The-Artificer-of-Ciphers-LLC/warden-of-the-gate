@@ -1,0 +1,69 @@
+# Keeps armed Dependabot PRs up to date with main so auto-merge can finish under the "require branches to be up to date" ruleset.
+# Why: `gh pr merge --auto` only waits for checks; it never updates the branch. Dependabot rebases on conflict or manifest change, not
+# when a PR is merely behind (dependabot-core#2224), and it refuses a `@dependabot rebase` comment from the workflow token ("only users
+# with push access can use that command", observed 2026-12-05). A branch update made with GITHUB_TOKEN starts no workflows, so required
+# checks would never run on it. A GitHub App installation token does start them. So: after each push to main (and on a schedule, and by
+# hand) update ONE armed PR that is behind, using an App token. One at a time on purpose: updating all of them only makes the rest behind
+# again as soon as the first merges; the next push to main re-runs this and takes the next one.
+# This workflow NEVER merges and never touches a PR whose auto-merge is not armed (major bumps stay with the owner).
+# It does nothing (and does not fail) until the organization variable APP_ID and the secret APP_PRIVATE_KEY exist: see docs/dependabot-keep-current.md.
+# Research: docs/research/DEPENDABOT-AUTOMERGE-STALL-FIX.md
+name: dependabot-keep-current
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-keep-current
+  cancel-in-progress: false
+
+jobs:
+  update-one:
+    if: github.repository == 'The-Artificer-of-Ciphers-LLC/warden-of-the-gate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      APP_ID: ${{ vars.APP_ID }}
+      APP_KEY_SET: ${{ secrets.APP_PRIVATE_KEY != '' }}
+    steps:
+      - name: Check the App credentials exist
+        id: creds
+        run: |
+          if [ -n "$APP_ID" ] && [ "$APP_KEY_SET" = "true" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "APP_ID / APP_PRIVATE_KEY are not set: nothing to do (see docs/dependabot-keep-current.md)"; fi
+      - name: Create an App token
+        id: app
+        if: steps.creds.outputs.ready == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          # The action's README (pinned commit): `client-id` is the input to use; the legacy `app-id` input is deprecated.
+          client-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Update one armed Dependabot PR that is behind main
+        if: steps.creds.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Oldest first so the queue drains in order. Only PRs with auto-merge armed.
+          prs=$(gh pr list --repo "$REPO" --state open --author 'app/dependabot' --json number,autoMergeRequest,isDraft \
+            --jq '[.[] | select(.autoMergeRequest != null and (.isDraft | not))] | sort_by(.number) | .[].number')
+          for n in $prs; do
+            sha=$(gh pr view "$n" --repo "$REPO" --json headRefOid --jq .headRefOid)
+            behind=$(gh api "repos/$REPO/compare/main...$sha" --jq .behind_by)
+            if [ "$behind" = "0" ]; then echo "#$n is up to date"; continue; fi
+            echo "#$n is $behind commit(s) behind main: updating the branch"
+            # A conflict makes this fail (422); Dependabot rebases conflicted PRs itself, so move on to the next PR.
+            if gh api -X PUT "repos/$REPO/pulls/$n/update-branch" --silent; then break; else echo "#$n could not be updated (conflict?); trying the next"; fi
+          done

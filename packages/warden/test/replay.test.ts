@@ -15,7 +15,7 @@ class Model implements AgentRunner {
   async run(r: SessionRequest) { this.calls++; return done(this.fn(r)); }
 }
 const set = (): ReplaySet => JSON.parse(readFileSync(new URL('../fixtures/replay/synthetic.json', import.meta.url), 'utf8'));
-const o = (m: AgentRunner) => ({ runner: m, localModels: ['local-default'], budgets: { maxToolCalls: 1, maxModelTurns: 1, wallTimeMs: 1000 } });
+const o = (m: AgentRunner) => ({ runner: m, localModels: ['local-default'], maxAttempts: 3, budgets: { maxToolCalls: 1, maxModelTurns: 1, wallTimeMs: 1000 } });
 const smart = (r: SessionRequest) => r.task === 'review'
   ? (r.packetDir && /sum\.js|sumTo/.test(JSON.stringify(readPrompt(r))) ? { verdict: 'changes needed', findings: [{ id: 'f1', severity: 'major', path: 'src/sum.js', line: 3, rationale: 'off by one', correction: 'use <=' }] } : { verdict: 'no findings', findings: [] })
   : /crash|Exit code/i.test(JSON.stringify(readPrompt(r))) ? { kind: 'bug', outcome: 'likely-bug', summary: 'crash', severity: 'major', risk: 'low', quickWin: false, evidence: [{ kind: 'reporter-claim', detail: 'Exits with code 1 when saving an empty document.' }] } : { kind: 'question', outcome: 'needs-info', summary: 'vague', questions: ['Which version are you running?', 'What are the exact steps?'] };
@@ -61,7 +61,7 @@ test('replay saves the experiment configuration and refuses unsupported context 
   assert.equal(report.execution.outputLimit, null, 'no client output cap is recorded explicitly');
   assert.equal(report.execution.taskBudgets.review.maxToolCalls, null, 'JSON null represents an unbounded budget');
   assert.match(report.execution.setSha256, /^[0-9a-f]{64}$/);
-  assert.equal(report.execution.maxAttempts, 3);
+  assert.equal(report.execution.maxAttempts, null, 'no attempt cap by default: JSON null');
   assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'reference' } })).text, /requires --lookup-clone and --require-repo-context/);
   assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'unknown' } })).text, /must be inline or reference/);
   assert.match((await replay({ ...c, flags: { ...flags, compaction: 'unknown' } })).text, /must be auto or off/);
@@ -212,7 +212,7 @@ test('replay enforces the wall-time budget with a REAL clock (the fake world clo
     async run(_req: unknown, signal: AbortSignal, mon: { observe(d: object): string | null }) { while (!signal.aborted) { mon.observe({}); await new Promise((r) => setTimeout(r, 20)); } return { outcome: 'interrupted' as const, usage: { toolCalls: 0, modelTurns: 0, wallMs: 0 } }; } };
   const set = { name: 's', curatedBy: 'x', synthetic: true, cases: [{ id: 'pr-1', kind: 'review' as const, title: 't', files: [{ path: 'a.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }], expect: { clean: true as const } }] };
   const t0 = Date.now();
-  const rep = await runReplay(set, { runner: runner as never, localModels: ['local-default'], budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 150 } });
+  const rep = await runReplay(set, { runner: runner as never, localModels: ['local-default'], maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 150 } });
   assert.ok(Date.now() - t0 < 5000, 'the session was cut off by the budget instead of running forever');
   assert.equal(rep.results[0].outcome, 'rejected'); assert.match(rep.results[0].reason ?? '', /wall-time budget/);
 });
@@ -281,4 +281,10 @@ test('a replay case gets the live number of attempts, and every session is measu
   assert.ok(ms.review!.findings && ms.review!.longestText, 'findings per accepted review and the longest finding text are measured'); assert.equal(m.review!.promptChars, undefined, 'a harness that reports no prompt length gives no number');
   const capped = await runReplay(set(), { ...o(new Model(() => ({ nonsense: true }))), maxAttempts: 1 });
   assert.ok(capped.results.every((x) => x.attempts === 1), 'maxAttempts caps it');
+});
+
+test('triage orientation (ladder arm B) needs the required repository snapshot and is refused without it', async () => {
+  const m = new Model(smart);
+  await assert.rejects(runReplay(set(), { ...o(m), orientation: true }), /orientation needs required repository context/);
+  assert.equal(m.calls, 0);
 });

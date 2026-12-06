@@ -52,7 +52,7 @@ export async function setup(c: Ctx): Promise<Result> {
       const want = [...Object.values(cfg.labels.states), cfg.inbox.stopLabel, DRY_RUN_LABEL, cfg.labels.keepOpen];
       const have = new Set((await store.listLabels()).map((l) => l.name)); const missing = [...new Set(want)].filter((l) => !have.has(l));
       if (!missing.length) add('labels', 'ok', 'all projection labels exist');
-      else if (!c.flags['create-labels']) add('labels', 'missing', `${missing.length} missing (${missing.slice(0, 3).join(', ')}...); re-run with --create-labels to create them`);
+      else if (!c.flags['create-labels']) add('labels', 'missing', `${missing.length} missing (${missing.join(', ')}); re-run with --create-labels to create them`);
       else { for (const l of missing) await store.createLabel(l, 'Warden', '5319e7'); add('labels', 'created', `created ${missing.length} labels`); }
       (store as unknown as { onWrite?: () => void }).onWrite?.();
     } else add('labels', 'skipped', 'no GitHub access: labels not checked');

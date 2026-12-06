@@ -2,11 +2,9 @@ import { createHash } from 'node:crypto';
 import { SEVERITIES } from './schema.ts';
 import type { Finding, Severity } from './schema.ts';
 import type { PullFile } from '../github/store.ts';
-import { REVIEW_LIMITS } from './rules.ts';
 
 /** PRD section 5 Review [R]: each finding gets a stable fingerprint (rule, anchor, normalized location) so a repeated finding is recognised instead of duplicated; findings per review are
- *  capped (configurable) and ranked by severity while the ledger keeps the full list; every inline position is validated against the reviewed diff before anything is posted inline. */
-export const DEFAULT_MAX_POSTED_FINDINGS = REVIEW_LIMITS.posted.hard as number;   // the rule table's number (ADR 0028)
+ *  ranked by severity and capped only when `review.maxPostedFindings` is set (no cap by default) while the ledger keeps the full list; every inline position is validated against the reviewed diff before anything is posted inline. */
 
 /** The patch as the reviewer reads it: every context and added line carries its new-file number at the left, so a model cites a line by copying it instead of counting from the hunk header.
  *  Removed lines get a blank number (they have none in the new file); hunk headers and "\\ No newline" markers are kept as they are. */
@@ -74,7 +72,17 @@ export function diffLines(patch: string | undefined): Map<number, string> {
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 /** The model's id with every trailing counter removed: "race-1", "race-2" and "race-2-3" are the same rule; an id that is only digits keeps itself. */
-export const ruleOf = (id: string) => id.toLowerCase().replace(/([-_]?\d+)+$/, '') || id.toLowerCase();
+export function ruleOf(id: string): string {
+  const low = id.toLowerCase(); const isDigit = (c: string) => c >= '0' && c <= '9';
+  let end = low.length;   // linear scan from the right: each trailing counter is a run of digits with at most one '-' or '_' before it
+  for (;;) {
+    let start = end; while (start > 0 && isDigit(low[start - 1])) start--;
+    if (start === end) break;
+    if (start > 0 && (low[start - 1] === '-' || low[start - 1] === '_')) start--;
+    end = start;
+  }
+  return low.slice(0, end) || low;
+}
 
 /** Fingerprint = rule + path + the anchor line's text (whitespace-normalised), not its number: the same finding on the same code survives a line shift. When the line is not in the diff the
  *  anchor is the number itself, so such a finding still gets a stable, if less shift-proof, identity. */
@@ -99,8 +107,8 @@ export function annotate(findings: readonly Finding[], files: readonly PullFile[
   return order.map((fp) => byFp.get(fp)!);
 }
 
-/** What one review shows: the most severe findings first (ties keep the model's order), at most `cap`; `omitted` counts the rest, which stay in the ledger. */
-export function capFindings(findings: readonly Finding[], cap = DEFAULT_MAX_POSTED_FINDINGS): { shown: Finding[]; omitted: number } {
+/** What one review shows: the most severe findings first (ties keep the model's order), at most `cap` when one is given (none by default); `omitted` counts the rest, which stay in the ledger. */
+export function capFindings(findings: readonly Finding[], cap = Infinity): { shown: Finding[]; omitted: number } {
   const ranked = findings.map((f, i) => ({ f, i })).sort((a, b) => (RANK.get(a.f.severity)! - RANK.get(b.f.severity)!) || (a.i - b.i)).map((x) => x.f);
   const n = Math.max(0, Math.floor(cap)); return { shown: ranked.slice(0, n), omitted: Math.max(0, ranked.length - n) };
 }
