@@ -13,7 +13,7 @@ import { reviewResultSchema } from './schema.ts';
 import { buildReviewPrompt } from './prompt.ts';
 import type { DiagnosticHandoff } from './prompt.ts';
 import { citedPath, reviewChecks, reviewDrops } from './rules.ts';
-import { annotate, expandPatch, numberPatch } from './findings.ts';
+import { annotate, expandPatch, numberPatch, patchId } from './findings.ts';
 import { isScanFinding, MUTATION_PREFIX, renderScanChecklist, scanReport } from './test-scan.ts';
 import type { ScanCheckResult } from './test-scan.ts';
 import { specialCaseFindings } from './special-casing.ts';
@@ -33,7 +33,7 @@ import type { ContextPack, ContextSummary } from './context.ts';
 /** P3 first checkpoint: ONE read-only shadow review of ONE pull request. Lifts the pure rules of the accepted review-slice prototype into real
  *  components (store, runner seam, Ajv, persistence). There is deliberately NO code path that posts, merges or edits a contributor branch: the
  *  store handed to the scan is wrapped read-only, so a write throws instead of happening. The result is a local draft decision card only. */
-export interface Marker { head: string; base: string; verdict: ReviewOutput['verdict']; findings: Finding[]; ci: PullInfo['ci']; acceptedAt: string; policyDigest?: string; context?: ContextSummary;
+export interface Marker { head: string; base: string; /** W-21: the patch-equivalence digest of the diff this review saw (`patchId`); a later head with the same digest is the same change rebased and is not reviewed again. Absent on records written before it existed. */ patchId?: string; verdict: ReviewOutput['verdict']; findings: Finding[]; ci: PullInfo['ci']; acceptedAt: string; policyDigest?: string; context?: ContextSummary;
   /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). Absent only on records written before it existed. */
   provenance?: Provenance;
   /** Trusted policy, workflow or rule files this head changes (config/trusted.ts). Non-empty: reviewed in full and decided by a maintainer. */
@@ -105,7 +105,7 @@ export interface ReviewOpts {
   context?: (dest: string, pull: PullInfo) => void | Promise<void>; contextAt?: 'head' | 'base'; requireContext?: boolean;
 }
 export type ReviewKind = 'reused' | 'checks-only' | 'accepted' | 'rejected' | 'interrupted' | 'blocked';
-export interface ReviewOutcome { kind: ReviewKind; notice: string; reason?: string; mode?: 'full' | 'delta'; baseAdvanced?: boolean; invalidated?: string; attempts: { used: number; max: number }; marker: Marker | null; card: Card | null; context?: ContextSummary; trustedInputs?: string[]; /** How many changed files the reviewer got whole, and how many as a patch only. */ files?: { whole: number; patch: number }; /** Findings left out because they cite a file the reviewer was not shown (rules.ts `cite-path-and-line`). */ dropped?: number }
+export interface ReviewOutcome { kind: ReviewKind; notice: string; reason?: string; mode?: 'full' | 'delta'; baseAdvanced?: boolean; /** W-21: the head moved but the changed lines are the same (patch equivalence): the accepted review followed it and no model ran. */ rebased?: boolean; invalidated?: string; attempts: { used: number; max: number }; marker: Marker | null; card: Card | null; context?: ContextSummary; trustedInputs?: string[]; /** How many changed files the reviewer got whole, and how many as a patch only. */ files?: { whole: number; patch: number }; /** Findings left out because they cite a file the reviewer was not shown (rules.ts `cite-path-and-line`). */ dropped?: number }
 
 const fresh = (item: number): ReviewRecord => ({ v: 1, item, attempts: { used: 0 }, marker: null, card: null, log: [] });
 
@@ -141,6 +141,14 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
     const tail = baseAdvanced ? ` The base branch moved (${m.base.slice(0, 8)} -> ${pull.base.slice(0, 8)}): a compatibility assessment is pending, not a full re-review.` : '';
     if (m.ci === pull.ci) { note('reused', pull.head); return out('reused', `Same code, same checks, already reviewed: the accepted review is reused. No model call.${tail}`, { baseAdvanced }); }
     m.ci = pull.ci; note('checks-only', pull.ci); return out('checks-only', `Same code; only the checks changed (now ${pull.ci}). Merge gates are re-evaluated by plain rules. No model call.${tail}`, { baseAdvanced });
+  }
+  // W-21 interdiff: a new head whose changed lines are the same (a rebase, or a base update alone) is the same change. The accepted review follows the head; no model runs. Equivalence needs every patch; otherwise the review runs.
+  const pid = patchId(pull.files);
+  if (m && !invalidated && pid && m.patchId === pid) {
+    const from = m.head; const baseAdvanced = m.base !== pull.base; m.head = pull.head; m.base = pull.base; m.ci = pull.ci;
+    if (rec.card) rec.card = { ...rec.card, head: pull.head };
+    note('rebased', `${from} -> ${pull.head}: same changed lines (patch equivalence), no review`);
+    return out('reused', `The head moved (${from.slice(0, 8)} -> ${pull.head.slice(0, 8)}) but the changed lines are the same by patch equivalence: the accepted review follows the new head. No model call.`, { baseAdvanced, rebased: true });
   }
   // PRD §3 trusted base: a change to policy, workflow or enforced rule files gets a full review and a maintainer decision, never a delta review.
   const trusted = trustedInputsTouched(pull.files.map((f) => f.path));
@@ -262,7 +270,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   const findings = annotate([...kept, ...scan, ...mut, ...diff], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list
   const open = findings.length;
   const tests = testProvenance(pull.files, o.cfg.testPaths);   // ADR 0017: always shown, older tests first; the merge gate recomputes it from the same diff
-  rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(repoContext ? REVIEW_REPO_TOOLS : REVIEW_PACKET_TOOLS), o.cfg.familyOf?.(pf.resolvedModel?.trim() ?? '')), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}), testProvenance: tests, testScan: scanned.checks, ...(output.priorDecisions?.length ? { priorDecisions: output.priorDecisions } : {}) };
+  rec.marker = { head: pull.head, base: pull.base, ...(pid ? { patchId: pid } : {}), verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(repoContext ? REVIEW_REPO_TOOLS : REVIEW_PACKET_TOOLS), o.cfg.familyOf?.(pf.resolvedModel?.trim() ?? '')), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}), testProvenance: tests, testScan: scanned.checks, ...(output.priorDecisions?.length ? { priorDecisions: output.priorDecisions } : {}) };
   rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${diffLinesOut.length ? ` ${diffLinesOut.map((l) => l.trim()).join(' ')}` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}\n${renderScanChecklist(scanned.checks)}\n${renderProvenance(tests)}`, posted: false, head: pull.head };
   rec.attempts.used = 0;
   const prior = m ? priorModel.length : 0;
@@ -284,6 +292,8 @@ export async function planReview(store: Store, item: number, kv: ReviewKV, maxAt
   if (pull.state !== 'open') return { action: 'blocked', why: 'pull request is not open', attempts };
   const m = rec.marker;
   if (m && m.head === pull.head) return m.ci === pull.ci ? { action: 'reuse', why: 'same head and checks: accepted review reused, no model call', attempts } : { action: 'checks-only', why: `same head, checks now ${pull.ci}: gates re-evaluated, no model call`, attempts };
+  const pid = patchId(pull.files);
+  if (m && pid && m.patchId === pid) return { action: 'reuse', why: `new head since ${m.head.slice(0, 8)} with the same changed lines (patch equivalence): the accepted review follows it, no model call`, attempts };
   if (rec.attempts.used >= maxAttempts) return { action: 'blocked', why: 'retry budget used up; waits for a maintainer', attempts };
   const trusted = trustedInputsTouched(pull.files.map((f) => f.path));
   if (m && trusted.length) return { action: 'full', why: `new head since ${m.head.slice(0, 8)} changes trusted policy, workflow or rule files (${trusted.join(', ')}): full review, maintainer decision`, attempts };

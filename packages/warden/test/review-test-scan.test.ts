@@ -30,7 +30,7 @@ test('a clean model verdict still becomes changes needed when the test diff has 
   let asked: unknown = null; const runner = (out: unknown): AgentRunner => ({ name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async (req) => { asked = JSON.parse(require_('node:fs').readFileSync(join(req.packetDir, 'prior-findings.json'), 'utf8')); return done(out); } });
   const o = await runReview({ store: world.view('operator'), item: n, runner: runner({ verdict: 'no findings', findings: [] }), kv, cfg, stopped: () => false });
   assert.equal(o.kind, 'accepted', JSON.stringify(o)); assert.equal(o.marker?.verdict, 'changes needed'); assert.deepEqual(o.marker?.findings.map((f) => [f.id, f.severity]), [['test-scan-skipped-test-1', 'major']]); assert.ok(o.marker?.findings[0].fingerprint);
-  pr.pull!.head = 'ffff00000000'; pr.pull!.ci = 'pending';   // a new push: a delta review of the same hit
+  pr.pull!.head = 'ffff00000000'; pr.pull!.ci = 'pending'; pr.pull!.files[1] = { path: 'src/a.js', status: 'modified', patch: patch('x', 'y') };   // a new push that changes the code (an unchanged diff is not reviewed again, W-21): a delta review of the same hit
   const o2 = await runReview({ store: world.view('operator'), item: n, runner: runner({ verdict: 'no findings', findings: [], revalidated: [] }), kv, cfg, stopped: () => false });
   assert.equal(o2.kind, 'accepted', JSON.stringify(o2)); assert.deepEqual(asked, [], 'the model is not asked to re-check a scan finding'); assert.equal(o2.marker?.findings.length, 1);
   pr.pull!.files = [{ path: 'test/a.test.js', status: 'modified', patch: patch("test('x', () => {});") }, { path: 'src/a.js', status: 'modified', patch: patch('x') }]; pr.pull!.head = 'eeee00000000'; pr.pull!.ci = 'pending';
