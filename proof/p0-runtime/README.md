@@ -16,7 +16,7 @@ API key, no GitHub write token.
 
 ```bash
 cd proof/p0-runtime
-npm ci --ignore-scripts          # pinned: typescript 6.0.3, ajv 8.20.0, scip-typescript 0.6.2, @scip-code/scip 0.10.0
+npm ci --ignore-scripts          # pinned: typescript 7.0.2, ajv 8.20.0, scip-typescript 0.6.2, @scip-code/scip 0.10.0
 node src/run-all.ts --fast       # isolation + lookup, no model calls (~10 s)
 node src/run-all.ts              # + runtime proof with the local model (~25 min on an idle mlx-serve)
 node src/proofs/runtime.ts --only=B,C   # any subset of sections A-F
@@ -63,7 +63,7 @@ only records errno/length for real credential paths; nothing is printed or copie
 | `results/isolation.json` | 27/27 PASS | 1 (memory cap unavailable) |
 | `results/runtime.json` | 37/37 PASS (committed A–F run; **sections E,F were later changed and re-run, see below; A–D not re-run since**) | 7 (semantic sanity, reasoning overshoot, read-tool cap, same-session resume hazard, accepted-request fate, model-chosen escalation attempts, measured resources) |
 | `results/runtime.partial-EF.json` | E,F re-run (twice): 9/9 required each time (incl. model prerequisite) | 6 each (E1b, E1c, E2b, E3b, E6, F1) |
-| `results/lookup.json` | 19/19 PASS | 2 (latency/memory, SCIP occurrence comparison) |
+| `results/lookup.json` (re-run 2026-12-05 on typescript 7.0.2) | 19/19 PASS | 2 (latency/memory, SCIP occurrence comparison) |
 
 ### Findings that change the design (details in ADR 0004/0006/0007 proof records)
 

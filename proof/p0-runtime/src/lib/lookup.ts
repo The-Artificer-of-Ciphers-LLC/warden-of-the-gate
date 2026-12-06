@@ -1,11 +1,16 @@
-// Compiler-backed lookup spike (TypeScript LanguageService, pinned 6.0.3) with revision-bound citations.
-// Evidence harness, not a production module.
+// Compiler-backed lookup spike (TypeScript 7 `typescript/unstable/sync`, pinned 7.0.2) with revision-bound citations.
+// Evidence harness, not a production module. TS 7 exposes the checker and find-all-references but no go-to-definition or go-to-implementation; those
+// are the ones Warden rebuilt on it (packages/warden/src/lookup/ts7.ts, docs/research/TYPESCRIPT-7-MIGRATION-2026-12-05.md), reused here.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import { version } from 'typescript';
+import { API, type Diagnostic, type Project } from 'typescript/unstable/sync';
+import { SyntaxKind, type Node } from 'typescript/unstable/ast';
+import { Ls } from '../../../../packages/warden/src/lookup/ts7.ts';
 
+export { version as tsVersion };
 export interface Span { start: number; end: number; line: number; col: number }
 export interface Citation {
   repo: string;
@@ -29,13 +34,15 @@ export function repoRevision(dir: string): { commit: string | null; dirty: boole
 
 export interface QueryResult { items: Citation[]; coverage: { complete: boolean; outsideProgram: string[] }; ms: number }
 
+/** Line and column (1-based, UTF-16 like TypeScript) of a position in a text. */
+function lineCol(text: string, pos: number) { const before = text.slice(0, pos); const nl = before.lastIndexOf('\n'); return { line: before.split('\n').length, col: pos - nl }; }
+
 export class LookupService {
   readonly dir: string;
   readonly repo: string;
-  private svc: ts.LanguageService;
-  private cfg: ts.ParsedCommandLine;
-  private versions = new Map<string, number>();
-  private cache = new Map<string, { v: number; text: string }>();
+  private api: API;
+  readonly project: Project;
+  private ls: Ls;
   readonly rev: { commit: string | null; dirty: boolean };
   readonly tsconfigSha: string;
 
@@ -44,24 +51,16 @@ export class LookupService {
     this.rev = repoRevision(dir);
     const cfgPath = path.join(dir, 'tsconfig.json');
     this.tsconfigSha = sha256(readFileSync(cfgPath));
-    const raw = ts.readConfigFile(cfgPath, ts.sys.readFile);
-    this.cfg = ts.parseJsonConfigFileContent(raw.config, ts.sys, dir);
-    const host: ts.LanguageServiceHost = {
-      getCompilationSettings: () => this.cfg.options,
-      getScriptFileNames: () => this.cfg.fileNames,
-      getScriptVersion: (f) => String(this.versions.get(f) ?? 0),
-      getScriptSnapshot: (f) => { if (!existsSync(f)) return undefined; return ts.ScriptSnapshot.fromString(readFileSync(f, 'utf8')); },
-      getCurrentDirectory: () => dir,
-      getDefaultLibFileName: (o) => ts.getDefaultLibFilePath(o),
-      fileExists: ts.sys.fileExists, readFile: ts.sys.readFile, readDirectory: ts.sys.readDirectory,
-      directoryExists: ts.sys.directoryExists, getDirectories: ts.sys.getDirectories,
-    };
-    this.svc = ts.createLanguageService(host, ts.createDocumentRegistry());
+    this.api = new API({ cwd: dir });
+    try {
+      const p = this.api.updateSnapshot({ openProjects: [cfgPath] }).getProject(cfgPath); if (!p) throw new Error(`no project for ${cfgPath}`);
+      this.project = p; this.ls = new Ls(p);
+    } catch (e) { this.api.close(); throw e; }
   }
 
   private abs(p: string) { return path.isAbsolute(p) ? p : path.join(this.dir, p); }
   private rel(p: string) { return path.relative(this.dir, p); }
-  program() { return this.svc.getProgram()!; }
+  program() { return this.project.program; }
   inProgram(p: string) { return !!this.program().getSourceFile(this.abs(p)); }
 
   /** Source files (ts/tsx/js) in the repo that the compiler program does NOT cover - lookups cannot be complete for them. */
@@ -79,30 +78,30 @@ export class LookupService {
     return out.sort();
   }
 
-  /** Find the Nth identifier named `name` in a file whose parent satisfies `where` (AST, not text). */
-  findIdentifier(file: string, name: string, where: (n: ts.Identifier) => boolean = () => true): number {
+  /** Find the first identifier named `name` in a file whose parent satisfies `where` (AST, not text). */
+  findIdentifier(file: string, name: string, where: (n: Node) => boolean = () => true): number {
     const sf = this.program().getSourceFile(this.abs(file));
     if (!sf) throw new Error(`file not in program: ${file}`);
     let pos = -1;
-    const visit = (n: ts.Node) => {
+    const visit = (n: Node): void => {
       if (pos >= 0) return;
-      if (ts.isIdentifier(n) && n.text === name && where(n)) { pos = n.getStart(sf); return; }
-      ts.forEachChild(n, visit);
+      if (n.kind === SyntaxKind.Identifier && (n as Node & { text: string }).text === name && where(n)) { pos = n.getStart(sf); return; }
+      n.forEachChild(visit);
     };
     visit(sf);
     if (pos < 0) throw new Error(`identifier ${name} not found in ${file}`);
     return pos;
   }
 
-  private cite(file: string, start: number, length: number, kind: Citation['kind']): Citation {
+  private cite(file: string, start: number, end: number, kind: Citation['kind']): Citation {
     const abs = this.abs(file);
     const bytes = readFileSync(abs);
     const text = bytes.toString('utf8');
-    const lc = ts.getLineAndCharacterOfPosition(ts.createSourceFile(file, text, ts.ScriptTarget.Latest), start);
+    const lc = lineCol(text, start); const o = this.project.compilerOptions as { target?: unknown; lib?: unknown[]; allowJs?: boolean };
     return {
       repo: this.repo, commit: this.rev.commit, dirty: this.rev.dirty, path: this.rel(abs), contentSha256: sha256(bytes),
-      span: { start, end: start + length, line: lc.line + 1, col: lc.character + 1 }, text: text.slice(start, start + length), kind, precision: 'precise',
-      compiler: { typescript: ts.version, tsconfigSha256: this.tsconfigSha, target: ts.ScriptTarget[this.cfg.options.target ?? 0], libs: (this.cfg.options.lib ?? []).map(String), allowJs: !!this.cfg.options.allowJs },
+      span: { start, end, line: lc.line, col: lc.col }, text: text.slice(start, end), kind, precision: 'precise',
+      compiler: { typescript: version, tsconfigSha256: this.tsconfigSha, target: String(o.target ?? ''), libs: (o.lib ?? []).map(String), allowJs: !!o.allowJs },
     };
   }
 
@@ -113,23 +112,38 @@ export class LookupService {
 
   definitions(file: string, pos: number): QueryResult {
     const t0 = performance.now();
-    const defs = this.svc.getDefinitionAtPosition(this.abs(file), pos) ?? [];
-    return this.done(defs.map((d) => this.cite(d.fileName, d.textSpan.start, d.textSpan.length, 'definition')), t0);
+    return this.done(this.ls.definitionsAt(this.abs(file), pos).map((d) => this.cite(d.fileName, d.start, d.end, 'definition')), t0);
   }
   implementations(file: string, pos: number): QueryResult {
     const t0 = performance.now();
-    const impls = this.svc.getImplementationAtPosition(this.abs(file), pos) ?? [];
-    return this.done(impls.map((d) => this.cite(d.fileName, d.textSpan.start, d.textSpan.length, 'implementation')), t0);
+    return this.done(this.ls.implementationsAt(this.abs(file), pos).map((d) => this.cite(d.fileName, d.start, d.end, 'implementation')), t0);
   }
   references(file: string, pos: number): QueryResult {
     const t0 = performance.now();
-    const groups = this.svc.findReferences(this.abs(file), pos) ?? [];
-    const items: Citation[] = [];
-    for (const g of groups) for (const r of g.references) items.push(this.cite(r.fileName, r.textSpan.start, r.textSpan.length, r.isDefinition ? 'definition' : 'reference'));
+    const items: Citation[] = []; const seen = new Set<string>();
+    for (const g of this.ls.referencesAt(this.abs(file), pos)) for (const r of g.references) {
+      if (seen.has(`${r.fileName}:${r.start}`)) continue; seen.add(`${r.fileName}:${r.start}`);
+      items.push(this.cite(r.fileName, r.start, r.end, r.isDefinition ? 'definition' : 'reference'));
+    }
     return this.done(items, t0);
   }
-  dispose() { this.svc.dispose(); }
+  dispose() { this.api.close(); }
 }
+
+/** Diagnostics of a program built from compiler options and root files (of one file when `file` is given; program-wide kinds ignore it). TS 7 builds projects only from a tsconfig, so one is synthesized and served
+ *  through the API's filesystem callbacks (the route typescript-go's own API tests use); every other path falls back to the real filesystem. */
+export function optionsDiagnostics(dir: string, compilerOptions: Record<string, unknown>, files: string[], kinds: Array<'syntactic' | 'semantic' | 'suggestion' | 'program' | 'global'>, file?: string): Array<{ code: number; text: string }> {
+  let cfg = path.join(dir, 'tsconfig.options.json'); for (let i = 1; statExists(cfg); i++) cfg = path.join(dir, `tsconfig.options.${i}.json`);
+  const json = JSON.stringify({ compilerOptions, files });
+  const api = new API({ cwd: dir, fs: { readFile: (p) => (p === cfg ? json : undefined), fileExists: (p) => (p === cfg ? true : undefined) } });
+  try {
+    const prog = api.updateSnapshot({ openProjects: [cfg] }).getProject(cfg)?.program; if (!prog) throw new Error(`no project for ${cfg}`);
+    const all: Diagnostic[] = [];
+    for (const k of kinds) all.push(...(k === 'syntactic' ? prog.getSyntacticDiagnostics(file) : k === 'semantic' ? prog.getSemanticDiagnostics(file) : k === 'suggestion' ? prog.getSuggestionDiagnostics(file) : k === 'program' ? prog.getProgramDiagnostics() : prog.getGlobalDiagnostics()));
+    return all.map((d) => ({ code: d.code, text: d.text }));
+  } finally { api.close(); }
+}
+function statExists(p: string) { try { statSync(p); return true; } catch { return false; } }
 
 // ---------- citation verification (consumer side: never trust a citation, re-read the bytes) ----------
 export type Verification = { status: 'verified' | 'stale' | 'mismatch' | 'unverifiable'; reason?: string };

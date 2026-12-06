@@ -1,7 +1,11 @@
 import path from 'node:path';
-import ts from 'typescript';
+import { SyntaxKind, isArrowFunction, isBinaryExpression, isBindingElement, isCallExpression, isClassDeclaration, isEnumDeclaration, isFunctionDeclaration, isFunctionExpression,
+  isIdentifier, isImportSpecifier, isInterfaceDeclaration, isMethodDeclaration, isPropertyAccessExpression, isPropertyAssignment, isPropertyDeclaration, isTypeAliasDeclaration,
+  isVariableDeclaration, isVariableStatement } from 'typescript/unstable/ast';
+import type * as ts from 'typescript/unstable/ast';
 import type { PullFile } from '../github/store.ts';
 import { CodeLookup, TS_VERSION, isCode } from '../lookup/service.ts';
+import { isFunctionLike } from '../lookup/ts7.ts';
 import type { Site, Snippet, Tier } from '../lookup/service.ts';
 
 /** The reviewer's repository context pack (design: docs/adr/0013-code-lookup.md). Warden, not the model, runs the lookup BEFORE the session and
@@ -72,7 +76,7 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
       // 2. Definitions of identifiers used on added lines, when they live outside the hunk.
       let defs = 0; const unresolved = new Set<string>();
       const visit = (n: ts.Node) => {
-        if (ts.isIdentifier(n) && addedLines.has(lineOf(n.getStart(sf))) && !isDeclName(n)) {
+        if (isIdentifier(n) && addedLines.has(lineOf(n.getStart(sf))) && !isDeclName(n)) {
           const scope = scopeOf(n, sf, lineOf); const all = lk.definitions(f.path, n.getStart(sf));
           // A local (same function or hunk): follow its initializer one hop, so `const v = readCount(raw)` shows what readCount returns.
           const locals = all.filter((d) => d.path === f.path && (inHunk(d.path, d.line) || (scope && d.line >= scope[0] && d.line <= scope[1])));
@@ -89,7 +93,7 @@ export function buildContext(lk: CodeLookup, files: PullFile[], o: BuildOpts = {
             if (cands.length > before) { defs++; if (d.path === f.path) local.add(cands[cands.length - 1]); }
           }
         }
-        ts.forEachChild(n, visit);
+        n.forEachChild(visit);
       };
       visit(sf);
       // 3. Callers of named functions the change declares or edits.
@@ -164,14 +168,14 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const distinctive = (s: string) => s.length >= 6 && (/[a-z][A-Z]/.test(s) || /_/.test(s));
 function wordAt(lk: CodeLookup, h: Site, name: string): boolean { const line = lk.lines(h.path, h.line, h.line)?.text ?? ''; return new RegExp(`(^|[^\\w$])${escape(name)}([^\\w$]|$)`).test(line); }
 function isDeclName(n: ts.Identifier): boolean {
-  const p = n.parent; return !!p && ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isClassDeclaration(p) || ts.isParameter(p) || ts.isMethodDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p) || ts.isImportSpecifier(p) || ts.isBindingElement(p)) && (p as { name?: ts.Node }).name === n);
+  const p = n.parent; return !!p && ((isVariableDeclaration(p) || isFunctionDeclaration(p) || isClassDeclaration(p) || p.kind === SyntaxKind.Parameter || isMethodDeclaration(p) || isPropertyAssignment(p) || isPropertyDeclaration(p) || isInterfaceDeclaration(p) || isTypeAliasDeclaration(p) || isImportSpecifier(p) || isBindingElement(p)) && (p as { name?: ts.Node }).name === n);
 }
 /** The declaration around a definition site, from its first line to its last. */
 function declSnippet(lk: CodeLookup, d: Site): Snippet | null {
   const src = lk.sourceFile(d.path); let end = d.line;
   if (src) {
     const pos = src.sf.getPositionOfLineAndCharacter(d.line - 1, Math.max(0, d.col - 1)); let best: ts.Node | undefined;
-    const walk = (n: ts.Node) => { if (pos < n.getStart(src.sf) || pos >= n.getEnd()) return; if (ts.isFunctionLike(n) || ts.isVariableStatement(n) || ts.isClassDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n) || ts.isPropertyAssignment(n) || ts.isEnumDeclaration(n)) best = n; ts.forEachChild(n, walk); };
+    const walk = (n: ts.Node) => { if (pos < n.getStart(src.sf) || pos >= n.getEnd()) return; if (isFunctionLike(n) || isVariableStatement(n) || isClassDeclaration(n) || isInterfaceDeclaration(n) || isTypeAliasDeclaration(n) || isPropertyAssignment(n) || isEnumDeclaration(n)) best = n; n.forEachChild(walk); };
     walk(src.sf);
     if (best) { const s = src.sf.getLineAndCharacterOfPosition(best.getStart(src.sf)).line + 1; const e = src.sf.getLineAndCharacterOfPosition(best.getEnd()).line + 1; return lk.lines(d.path, Math.min(s, d.line), e); }
   }
@@ -179,35 +183,35 @@ function declSnippet(lk: CodeLookup, d: Site): Snippet | null {
 }
 /** Line range of the innermost function around a node, if any. */
 function scopeOf(n: ts.Node, sf: ts.SourceFile, lineOf: (p: number) => number): [number, number] | undefined {
-  for (let p: ts.Node | undefined = n.parent; p; p = p.parent) if (ts.isFunctionLike(p)) return [lineOf(p.getStart(sf)), lineOf(p.getEnd())];
+  for (let p: ts.Node | undefined = n.parent; p; p = p.parent) if (isFunctionLike(p)) return [lineOf(p.getStart(sf)), lineOf(p.getEnd())];
   return undefined;
 }
 /** Callee identifiers in the initializer of the variable declared at `d` (for `const v = a.b(c)`: `b`). */
 function initializerCallees(sf: ts.SourceFile, d: Site, lineOf: (p: number) => number): ts.Identifier[] {
   const out: ts.Identifier[] = [];
   const walk = (n: ts.Node) => {
-    if (ts.isVariableDeclaration(n) && lineOf(n.getStart(sf)) === d.line && n.initializer) {
-      const visit = (x: ts.Node) => { if (ts.isCallExpression(x)) { const c = x.expression; const id = ts.isIdentifier(c) ? c : ts.isPropertyAccessExpression(c) && ts.isIdentifier(c.name) ? c.name : undefined; if (id) out.push(id); } ts.forEachChild(x, visit); };
+    if (isVariableDeclaration(n) && lineOf(n.getStart(sf)) === d.line && n.initializer) {
+      const visit = (x: ts.Node) => { if (isCallExpression(x)) { const c = x.expression; const id = isIdentifier(c) ? c : isPropertyAccessExpression(c) && isIdentifier(c.name) ? c.name : undefined; if (id) out.push(id); } x.forEachChild(visit); };
       visit(n.initializer);
     }
-    ts.forEachChild(n, walk);
+    n.forEachChild(walk);
   };
   walk(sf); return out;
 }
 function fnName(n: ts.Node): ts.Identifier | undefined {
-  if ((ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n)) && n.name && ts.isIdentifier(n.name)) return n.name;
-  if ((ts.isArrowFunction(n) || ts.isFunctionExpression(n)) && n.parent) {
-    const p = n.parent; if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name)) return p.name;
-    if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)) return p.name;
-    if (ts.isBinaryExpression(p) && ts.isPropertyAccessExpression(p.left)) return p.left.name as ts.Identifier;
+  if ((isFunctionDeclaration(n) || isMethodDeclaration(n)) && n.name && isIdentifier(n.name)) return n.name;
+  if ((isArrowFunction(n) || isFunctionExpression(n)) && n.parent) {
+    const p = n.parent; if (isVariableDeclaration(p) && isIdentifier(p.name)) return p.name;
+    if (isPropertyAssignment(p) && isIdentifier(p.name)) return p.name;
+    if (isBinaryExpression(p) && isPropertyAccessExpression(p.left)) return p.left.name as ts.Identifier;
   }
   return undefined;
 }
 function touchedFunctions(sf: ts.SourceFile, added: Set<number>, lineOf: (p: number) => number): Array<{ name: string; pos: number; start: number; end: number }> {
   const out: Array<{ name: string; pos: number; start: number; end: number }> = [];
   const walk = (n: ts.Node) => {
-    if (ts.isFunctionLike(n)) { const id = fnName(n); if (id) { const s = lineOf(n.getStart(sf)); const e = lineOf(n.getEnd()); if ([...added].some((l) => l >= s && l <= e)) out.push({ name: id.text, pos: id.getStart(sf), start: s, end: e }); } }
-    ts.forEachChild(n, walk);
+    if (isFunctionLike(n)) { const id = fnName(n); if (id) { const s = lineOf(n.getStart(sf)); const e = lineOf(n.getEnd()); if ([...added].some((l) => l >= s && l <= e)) out.push({ name: id.text, pos: id.getStart(sf), start: s, end: e }); } }
+    n.forEachChild(walk);
   };
   walk(sf);
   return out.sort((a, b) => (a.end - a.start) - (b.end - b.start));   // innermost (most specific) first
@@ -217,7 +221,7 @@ function enclosing(sf: ts.SourceFile, added: Set<number>, lineOf: (p: number) =>
   const out: Array<[number, number]> = [];
   for (const l of [...added].sort((a, b) => a - b)) {
     if (out.some(([a, b]) => l >= a && l <= b)) continue; let best: [number, number] | undefined;
-    const walk = (n: ts.Node) => { const s = lineOf(n.getStart(sf)), e = lineOf(n.getEnd()); if (l < s || l > e) return; if (ts.isFunctionLike(n) && e - s >= 4) best = [s, e]; ts.forEachChild(n, walk); };
+    const walk = (n: ts.Node) => { const s = lineOf(n.getStart(sf)), e = lineOf(n.getEnd()); if (l < s || l > e) return; if (isFunctionLike(n) && e - s >= 4) best = [s, e]; n.forEachChild(walk); };
     walk(sf); if (!best) continue;
     const [s, e] = best;
     out.push([s, e]);

@@ -1,5 +1,10 @@
 # Project Research Summary
 
+## TypeScript 7 migration of the lookup code (2026-12-05)
+
+[Moving the lookup code to TypeScript 7](TYPESCRIPT-7-MIGRATION-2026-12-05.md)
+records how the lookup tier, the review context pack and the P0 lookup proof were moved to the `typescript@7.0.2` IPC API (`typescript/unstable/sync`). That API has no go-to-definition, no go-to-implementation, no program from options and no `moduleResolution: node10`. Warden serves synthesized tsconfigs through the API's file-system callbacks, rebuilds definitions and implementations from the checker and find-references, and resolves the inferred tier with `bundler`, the closest to `node10` by measurement. Measured against 6.0.3: P7 review outcomes are equal on 32 of 32 PRs and the P0 proof passes 21/21 with the same results. Every per-position difference is classified better, equal or worse; a small set of worse ones comes from the TypeScript 7 checker's contextual typing. Primary sources and measured runs only.
+
 ## Dependabot auto-merge stalls under a strict policy (2026-12-05)
 
 [Dependabot auto-merge stall and its documented fixes](DEPENDABOT-AUTOMERGE-STALL-FIX.md)

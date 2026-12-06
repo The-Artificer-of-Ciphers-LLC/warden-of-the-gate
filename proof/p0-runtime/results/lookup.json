@@ -1,30 +1,29 @@
 {
   "proof": "PROOF-lookup",
   "area": "lookup",
-  "startedAt": "2026-11-18T05:46:13.828Z",
+  "startedAt": "2026-12-06T03:25:01.856Z",
   "host": {
     "os": "macOS 27.2.1 (26B131)",
     "arch": "arm64",
-    "node": "v26.13.0",
+    "node": "v26.13.1",
     "cpus": "18",
     "memGiB": "128"
   },
   "versions": {
-    "typescript": "6.0.3",
-    "typescriptNativeLatest": "7.0.2 exists; its programmatic API is \"unstable/*\" - not adopted for the P3 baseline",
+    "typescript": "7.0.2",
     "scipTypescript": "0.6.2",
     "scipBindings": "0.10.0",
     "swiftc": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)",
     "xcodeSdk": "27.2",
-    "node": "v26.13.0"
+    "node": "v26.13.1"
   },
   "inputs": {
     "fixture": "fixtures/lookup-repo",
-    "baseline": "TypeScript LanguageService (stable JS API), pinned",
+    "baseline": "TypeScript 7 API (typescript/unstable/sync), pinned; definitions and implementations rebuilt on it in packages/warden/src/lookup/ts7.ts",
     "candidates": "scip-typescript (run + decoded), CodeGraphContext (identified), GSD Atlas (identified, pinned)",
     "groundTruth": "hand-annotated \"expect:<family>:<role>\" tags in fixture source (independent of any tool)",
     "comparisonCandidates": {
-      "compilerBaseline": "typescript@6.0.3 LanguageService - measured above",
+      "compilerBaseline": "typescript@7.0.2 unstable/sync API (definitions/implementations rebuilt in packages/warden/src/lookup/ts7.ts) - measured above",
       "scip": "@sourcegraph/scip-typescript@0.6.2 + @scip-code/scip@0.10.0 (Apache-2.0) - ran contained, decoded",
       "codeGraphContext": "codegraphcontext 0.6.13 on PyPI (MIT, Python>=3.10) - IDENTIFIED ONLY: not installed or run (Python/graph-DB footprint; tree-sitter derived => label heuristic). Unverified.",
       "atlas": "@opengsd/gsd-atlas 0.1.0-alpha.0 @ 7147e43 (open-gsd/gsd-atlas) - IDENTIFIED/PINNED ONLY: not run in P0 (full comparison is P3)"
@@ -213,12 +212,12 @@
     {
       "severity": "required",
       "id": "G7-citations-carry-revision",
-      "claim": "all 19 citations carry repo, commit 95925b1b5d, content sha256, span, compiler version, tsconfig hash and precision label",
+      "claim": "all 19 citations carry repo, commit fb98d5a7f1, content sha256, span, compiler version, tsconfig hash and precision label",
       "expected": "every field present, commit = R1, clean tree",
       "observed": {
         "sample": {
           "repo": "warden-fixture/core",
-          "commit": "95925b1b5df04a554e18c89fc3b5da7c996b7666",
+          "commit": "fb98d5a7f1473beeec08f5cda8ebe99a3b2f87a5",
           "dirty": false,
           "path": "src/ledger.ts",
           "contentSha256": "601ffefc139a2b527f780db34a1430a038031fa994e86b22657924c416e1cad1",
@@ -232,9 +231,9 @@
           "kind": "definition",
           "precision": "precise",
           "compiler": {
-            "typescript": "6.0.3",
+            "typescript": "7.0.2",
             "tsconfigSha256": "ff6ffcac25b28efb3dc0ef6e40468d0a97c405417420e457478ea89fab033fbc",
-            "target": "ES2022",
+            "target": "9",
             "libs": [
               "lib.es2022.d.ts"
             ],
@@ -262,7 +261,7 @@
       "expected": "dirty=true on all",
       "observed": {
         "dirty": true,
-        "commit": "95925b1b5d"
+        "commit": "fb98d5a7f1"
       },
       "pass": true
     },
@@ -289,8 +288,8 @@
       "claim": "a fresh lookup at r2 is bound to commit r2, includes the new call site and the shifted line numbers, and verifies",
       "expected": "commit=R2, reference count +1, all verified",
       "observed": {
-        "commit": "48236a528c",
-        "r2": "48236a528c",
+        "commit": "a9b12f7321",
+        "r2": "a9b12f7321",
         "refsBefore": 5,
         "refsAfter": 6,
         "verify": [
@@ -310,10 +309,10 @@
       "claim": "INFORMATIONAL: measured cost on this Mac",
       "expected": "informational",
       "observed": {
-        "programBuildMs": 18,
-        "referencesMs": 14,
+        "programBuildMs": 225,
+        "referencesMs": 7,
         "definitionMs": 1,
-        "rssMB": 183,
+        "rssMB": 67,
         "files": 5
       },
       "pass": true
@@ -325,7 +324,7 @@
       "expected": "exit 0, index decodes, documents listed",
       "observed": {
         "exit": 0,
-        "ms": 406,
+        "ms": 557,
         "documents": [
           "legacy/util.js",
           "src/cli.ts",
@@ -445,6 +444,6 @@
     }
   ],
   "notes": [],
-  "finishedAt": "2026-11-18T05:46:16.249Z",
+  "finishedAt": "2026-12-06T03:25:05.981Z",
   "verdict": "PASS"
 }
