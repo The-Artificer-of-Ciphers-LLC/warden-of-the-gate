@@ -6,7 +6,7 @@
 # hand) update ONE armed PR that is behind, using an App token. One at a time on purpose: updating all of them only makes the rest behind
 # again as soon as the first merges; the next push to main re-runs this and takes the next one.
 # This workflow NEVER merges and never touches a PR whose auto-merge is not armed (major bumps stay with the owner).
-# It does nothing (and does not fail) until the repository secrets APP_ID and APP_PRIVATE_KEY exist: see docs/dependabot-keep-current.md.
+# It does nothing (and does not fail) until the organization variable APP_CLIENT_ID and the secret APP_PRIVATE_KEY exist: see docs/dependabot-keep-current.md.
 # Research: docs/research/DEPENDABOT-AUTOMERGE-STALL-FIX.md
 name: dependabot-keep-current
 
@@ -31,20 +31,21 @@ jobs:
     permissions:
       contents: read
     env:
-      APP_ID: ${{ secrets.APP_ID }}
+      APP_CLIENT_ID: ${{ vars.APP_CLIENT_ID }}
       APP_KEY_SET: ${{ secrets.APP_PRIVATE_KEY != '' }}
     steps:
       - name: Check the App credentials exist
         id: creds
         run: |
-          if [ -n "$APP_ID" ] && [ "$APP_KEY_SET" = "true" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "APP_ID / APP_PRIVATE_KEY are not set: nothing to do (see docs/dependabot-keep-current.md)"; fi
+          if [ -n "$APP_CLIENT_ID" ] && [ "$APP_KEY_SET" = "true" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "APP_CLIENT_ID / APP_PRIVATE_KEY are not set: nothing to do (see docs/dependabot-keep-current.md)"; fi
       - name: Create an App token
         id: app
         if: steps.creds.outputs.ready == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.APP_ID }}
+          # The action's README (pinned commit): `client-id` is the input to use; the legacy `app-id` input is deprecated.
+          client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
