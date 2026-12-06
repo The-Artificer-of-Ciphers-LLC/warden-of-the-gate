@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # alert-watch: open one GitHub issue for every open code-scanning, Dependabot and secret-scanning alert that has no issue yet.
 # Docs: docs/alert-watch.md. Run by .github/workflows/alert-watch.yml; DRY_RUN=1 prints the issues it would create and writes nothing.
-# Needs: bash, jq, gh; env REPO (owner/name) and GH_TOKEN (or a logged-in gh). No limit of any kind: every page of every list is read.
+# Needs: bash, jq, gh; env REPO (owner/name) and GH_TOKEN (or a logged-in gh); optional ALERT_TOKEN, used only to read Dependabot and secret-scanning alerts (falls back to GH_TOKEN). No limit of any kind: every page of every list is read.
 set -euo pipefail
 
 : "${REPO:?REPO (owner/name) is required}"
@@ -9,6 +9,9 @@ DRY_RUN="${DRY_RUN:-}"
 failed=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# Code-scanning alerts and all issue writes use GH_TOKEN; the Dependabot and secret-scanning lists need the App token when one is given.
+tok_for() { if [ "$1" = code-scanning ]; then printf '%s' "${GH_TOKEN:-}"; else printf '%s' "${ALERT_TOKEN:-${GH_TOKEN:-}}"; fi; }
 
 note() { printf '%s\n' "$*"; }
 warn() { printf '::warning::%s\n' "$*"; }
@@ -109,7 +112,7 @@ JQ
 # ---------- one kind at a time. A kind that cannot be listed is reported and fails the run at the end; it never causes comments or issues for other kinds to be skipped. ----------
 process_kind() { # kind api-list-path title-filter body-filter labels-filter
   local kind=$1 path=$2 tf=$3 bf=$4 lf=$5 file="$work/$1.ndjson" alert key num title body labels created=0 existing=0 state marker msg anum inum comments
-  if ! gh api --paginate "$path" --jq '.[]' > "$file"; then
+  if ! GH_TOKEN="$(tok_for "$kind")" gh api --paginate "$path" --jq '.[]' > "$file"; then
     printf '::error::could not list %s alerts (%s). Check the token permissions in docs/alert-watch.md.\n' "$kind" "$path"
     failed=1; return 0
   fi
@@ -125,7 +128,7 @@ process_kind() { # kind api-list-path title-filter body-filter labels-filter
   jq -r '.number' "$file" | sort -u > "$work/$kind.open"
   while read -r anum inum; do
     grep -Fxq -- "$anum" "$work/$kind.open" && continue
-    if ! state=$(gh api "repos/$REPO/$apipart/$anum" --jq '.state' 2>/dev/null); then warn "$kind alert #$anum (issue #$inum) is not in the open list and could not be read"; continue; fi
+    if ! state=$(GH_TOKEN="$(tok_for "$kind")" gh api "repos/$REPO/$apipart/$anum" --jq '.state' 2>/dev/null); then warn "$kind alert #$anum (issue #$inum) is not in the open list and could not be read"; continue; fi
     [ "$state" = open ] && continue
     marker="<!-- alert-watch-resolved:$kind:$anum -->"
     # Captured first: `gh | grep -q` would make gh die on SIGPIPE and read as "no marker", posting the comment twice.
