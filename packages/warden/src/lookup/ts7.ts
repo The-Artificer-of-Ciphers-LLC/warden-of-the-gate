@@ -163,7 +163,9 @@ export class Ls {
   definitionsAt(file: string, pos: number): At[] {
     const sf = this.sourceFile(file); if (!sf) return [];
     const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
-    const symbol = this.symbolOf(node); if (!symbol) return [];
+    const symbol = this.symbolOf(node);
+    // TS 7 gives no symbol to the property a JavaScript `this.p = …` or `F.prototype.p = …` assignment declares; TS 6 answered with that name itself.
+    if (!symbol) { const pa = node.parent as N | undefined; return isId(node) && isPA(pa) && pa.name === node && isBin(pa.parent) && pa.parent.operatorToken?.kind === K.EqualsToken && pa.parent.left === pa && /\.(js|jsx|cjs|mjs)$/.test(sf.fileName) ? [this.at(node)] : []; }
     const called = this.calledDeclaration(node);
     if (called && !((node.parent?.kind === K.JsxOpeningElement || node.parent?.kind === K.JsxSelfClosingElement) && (isClassLike(called) || called.kind === K.Constructor))) {
       const sig = this.at(called); let filter = (d: N) => !same(d, called);
@@ -176,7 +178,7 @@ export class Ls {
     }
     if (node.parent?.kind === K.ShorthandPropertyAssignment) {
       const v = this.checker.getShorthandAssignmentValueSymbol(this.resolve(symbol.valueDeclaration) ?? node.parent);
-      return [...this.decls(v).map((d) => this.at(d)), ...this.fromObjectLiteralElement(node)];
+      return [...this.decls(v).map((d) => this.at(d)), ...(v ? this.expandoExportDecls(v).map((d) => { const l = (d as N).left as N; const f = l.getSourceFile(); return { fileName: f.fileName, start: l.getStart(f), end: l.getEnd() }; }) : []), ...this.fromObjectLiteralElement(node)];
     }
     const p = node.parent as N;
     if ((isId(node) || isStrLike(node) || node.kind === K.NumericLiteral || node.kind === K.PrivateIdentifier || node.kind === K.ComputedPropertyName)
@@ -188,6 +190,12 @@ export class Ls {
     }
     const obj = this.fromObjectLiteralElement(node);
     return obj.length ? obj : this.fromSymbol(symbol, node);
+  }
+
+  /** The `Name.member = …` assignments of a JavaScript function or class: TS 7 keeps them as its exports (TS 6 listed them among its declarations). */
+  private expandoExportDecls(symbol: TsSymbol): N[] {
+    if (!(symbol.flags & (SymbolFlags.Function | SymbolFlags.Class))) return [];
+    return [...symbol.getExports().values()].flatMap((ex) => this.decls(ex)).filter((d) => d.kind === K.BinaryExpression);
   }
 
   private calledDeclaration(node: N): N | undefined {
@@ -248,7 +256,9 @@ export class Ls {
       return { references: e.references.map((h) => this.resolve(h)).filter((r): r is N => !!r).map((r) => {
         // TS 6 spans a string-literal reference (`T['key']`, an import path) inside its quotes.
         const rsf = r.getSourceFile(); const q1 = isStrLike(r) ? 1 : 0;
-        return { fileName: rsf.fileName, start: r.getStart(rsf) + q1, end: r.getEnd() - q1, isDefinition: !!qd && isDeclarationOf(r, qd) };
+        // TS 6 spans the CommonJS target `module.exports = <class|function>` from `module`.
+        const me = isId(r) && r.text === 'exports' && isModuleExports(r.parent) && isBin(r.parent.parent) && r.parent.parent.left === r.parent && [K.ClassExpression, K.FunctionExpression, K.ArrowFunction].includes((r.parent.parent.right as N).kind) ? (r.parent as N) : undefined;
+        return { fileName: rsf.fileName, start: (me ?? r).getStart(rsf) + q1, end: r.getEnd() - q1, isDefinition: !!qd && isDeclarationOf(r, qd) };
       }) };
     });
   }
@@ -259,8 +269,13 @@ export class Ls {
   implementationsAt(file: string, pos: number): At[] {
     const sf = this.sourceFile(file); if (!sf) return [];
     const node = getTouchingPropertyName(sf, pos) as N; if (!node || node === (sf as Node)) return [];
-    const first = this.implementationEntryNodes(node);
     const parent = node.parent as N | undefined;
+    // CommonJS `module.exports = <class|function|object>`: TS 6 reports the assignment target for `module` and for `exports`.
+    const pa = parent?.kind === K.PropertyAccessExpression && (node.text === 'module' || node.text === 'exports') ? parent : undefined;
+    if (pa && (pa.expression as N).text === 'module' && (pa.name as N).text === 'exports' && pa.parent?.kind === K.BinaryExpression && (pa.parent as N).left === pa && [K.ClassExpression, K.FunctionExpression, K.ArrowFunction].includes(((pa.parent as N).right as N).kind)) {
+      const f = pa.getSourceFile(); return [{ fileName: f.fileName, start: pa.getStart(f), end: pa.getEnd() }];
+    }
+    const first = this.implementationEntryNodes(node);
     let entries: N[];
     if (parent?.kind === K.PropertyAccessExpression || parent?.kind === K.BindingElement || parent?.kind === K.ElementAccessExpression || node.kind === K.SuperKeyword) entries = first;
     else {
@@ -308,7 +323,12 @@ export class Ls {
     const add = (n: N) => { if (!out.some((o) => same(o, n))) out.push(n); };
     // The queried node is a reference to its own symbol; TS 7 find-references omits it for a property of a mapped type.
     const candidates: N[] = [q]; for (const g of this.checker.getReferencedSymbolsForNode(from, from.getStart(sfq))) for (const h of g.references) { const r = this.resolve(h); if (r && !candidates.some((c) => same(c, r))) candidates.push(r); }
-    for (const r of candidates) if (this.relatedTo(r, search, parents)) this.addImplementationReferences(r, add, seenTyped);
+    // A CommonJS `module.exports = { Circle }` property reached through a `require` binding stands for the class it shorthands: that class is searched too.
+    const searches = [search]; const sd = this.decls(search).find((d) => d.kind === K.ShorthandPropertyAssignment);
+    const sv = sd && this.checker.getShorthandAssignmentValueSymbol(sd); if (sv) searches.push(sv);
+    for (const r of candidates) if (searches.some((s) => this.relatedTo(r, s, parents))) this.addImplementationReferences(r, add, seenTyped);
+    // A JavaScript function or class carries its `Name.member = <function|class|object>` assignments as exports; TS 6 reports each as an implementation of it.
+    for (const d of this.expandoExportDecls(symbol)) if (isImplementationExpression((d as N).right as N)) add((d as N).left as N);
     return out;
   }
 
@@ -380,6 +400,8 @@ export class Ls {
       return;
     }
     if (!isId(r)) return;
+    // A JSDoc `import('…').Name` type reference is itself reported (TS 6 treats the qualifier as a type having node).
+    if (p.kind === K.ImportType && p.qualifier === r) { add(r); return; }
     if (p.kind === K.ShorthandPropertyAssignment) for (const d of this.shorthandValueDeclarations(r)) add(d);
     let c: N | undefined = r; while (c && (isId(c) || isPA(c))) c = c.parent as N | undefined;
     if (c?.kind === K.ExpressionWithTypeArguments) { const cls = c.parent?.parent as N | undefined; if (cls && (isClassLike(cls) || cls.kind === K.InterfaceDeclaration)) { add(cls); return; } }

@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig.base.json", "include": ["src/**/*.ts", "orphan/**/*.ts", "shared/**/*.ts"] }
