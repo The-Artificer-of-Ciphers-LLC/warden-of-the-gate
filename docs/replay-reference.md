@@ -29,6 +29,16 @@ ids the session must cite: a Triage cites one as an evidence item of kind `prior
 A case that expects a citation it does not get is a miss (a Triage mismatch, or a missed critical Review). A cited id the session was not shown rejects the whole
 result. Live runs retrieve every decision recorded on the item itself and nothing else: only this repository's log, no store, no index, nothing written.
 
+A review case may also carry `scanMustTrip`, a nonempty list of test-diff scan
+check ids (`assertions`, `tolerances-timeouts`, `retries`, `snapshots`,
+`skip-focus-todo`, `runner-config`, `moved-out`, `own-output`; ADR 0015). The case
+passes that expectation when Review's own output (`marker.testScan`) shows each
+listed check as a finding. It measures Warden's deterministic scan, not the model:
+scan findings are never counted as model findings, the result is reported per case
+(`scan`) and as `metrics.scanCaught` beside the gate, and a miss adds a
+qualification reason because it means the scan regressed. `fixtures/replay/test-weakening.json`
+holds the synthetic cases (a weakened test, a weakened harness and an intact change).
+
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
 `list` tool: `read` lists directories. For search, set `path` to `./repo` and use
