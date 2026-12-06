@@ -333,6 +333,26 @@ test('ADR 0015 design card: work the issue says will cross a boundary class wait
   const go = await ask('proceed'); const og = await go.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/002_add.sql'), 'create table t (id int);\n'); } })); assert.equal(og.kind, 'opened', JSON.stringify(og)); assert.match(go.published[0].body, /one-way door/);
 });
 
+const effectsOn = async (r: Rig, item: number, title: string) => (await r.world.view('x').listComments(item)).filter((c) => c.body.startsWith('<!-- warden-effect') && c.body.includes(title));
+test('W-30: a design the maintainer must answer is sent to the maintainer on the issue, once: a second run does not post it again, and no session starts', async (t) => {
+  const s = await setup(); t.after(s.cleanup); s.r.world.issues.get(s.n)!.title = 'Add a table for @acme/db'; s.r.world.issues.get(s.n)!.body = 'Add a table. Put the migration in migrations/002_add.sql. sumTo(4) should be 6.'; const m = new Model(goodEdit);
+  assert.equal((await s.run(m)).reason, 'needs-design-decision'); const first = await effectsOn(s.r, s.n, '# Proposed design: issue #'); assert.equal(first.length, 1); assert.match(first[0].body, /\/warden design database-schema proceed/); assert.match(first[0].body, /Add a table for `@acme\/db`/, 'a name with an @ is shown as code, so the writer accepts the comment');
+  assert.equal((await s.run(m)).reason, 'needs-design-decision'); assert.equal((await effectsOn(s.r, s.n, '# Proposed design: issue #')).length, 1, 'posted once per distinct card'); assert.equal(m.calls, 0);
+  assert.equal((await effectsOn(s.r, s.n, '# Decision card')).length, 0);
+});
+test('W-30: a factory PR that touches a boundary class comes with its decision card on the PR, patches linked; a two-way PR gets no card', async (t) => {
+  const s = await setup(); t.after(s.cleanup);
+  const pub = (files: Array<{ path: string; status: string; patch: string }>): PrPublisher => ({ async update() { /* unused */ }, async open(p) { pushBranch(p.workspace, s.bare, p.branch); const num = s.r.world.addIssue({ isPr: true, title: p.title, body: p.body, author: 'warden-factory' }); s.r.world.issues.get(num)!.pull = { head: p.sha, headRef: p.branch, base: p.baseSha, ci: 'passing', files }; s.published.push({ branch: p.branch, sha: p.sha, body: p.body, number: num }); return { number: num, url: `https://example.test/pull/${num}` }; } });
+  const migrate = new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/001.sql'), 'select 1;\n'); } });
+  const o = await s.run(migrate, { publisher: pub([{ path: 'test/sum.test.js', status: 'added', patch: '@@ -0,0 +1 @@\n+test("sumTo(4) is 6")' }, { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+select 1;' }, { path: 'package.json', status: 'modified', patch: '@@ -1 +1,2 @@\n+    "@types/node": "^26.0.0",' }]) }); assert.equal(o.kind, 'opened', JSON.stringify(o));
+  const cards = await effectsOn(s.r, s.published[0].number, '# Decision card: PR #'); assert.equal(cards.length, 1, 'the card reached the PR through the writer');
+  const body = cards[0].body; const n = s.published[0].number;
+  assert.match(body, /One-way door\.[^\n]*dependency[^\n]*|One-way door\.[^\n]*database-schema/); assert.match(body, /database-schema/); assert.match(body, /Issue #\d+: sumTo includes n/); assert.match(body, /unit exit 1/, 'the fail-on-base result of the frozen tests is on the card');
+  assert.match(body, new RegExp(`\\*\\*migrations/001\\.sql\\*\\* \\(database-schema: touches database-schema\\)\\nDiff: https://github\\.com/${REPO}/pull/${n}/files`)); assert.match(body, /new dependency `@types\/node` \^26/);
+  assert.doesNotMatch(body, /select 1;|"@types\/node"/, 'patch text is linked, not repeated');
+  const t2 = await setup(); t.after(t2.cleanup); const o2 = await t2.run(new Model(goodEdit)); assert.equal(o2.kind, 'opened'); assert.equal((await effectsOn(t2.r, t2.published[0].number, '# Decision card')).length, 0, 'a two-way change gets no card');
+});
+
 test('takeover: abandoned contributor work is read as DATA on top of the trusted base, ported work is credited, the factory branch is separate and the contributor branch is never touched', async (t) => {
   let abandoned = 0;
   const s = await setup({ ledger: () => undefined }); t.after(s.cleanup);

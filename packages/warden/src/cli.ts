@@ -31,8 +31,8 @@ const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION
   config validate [--show-effective]
   run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N]
   status [--json]                           (pilot gate, must-be-zero counters, measured budgets)
-  decision-card --item N [--json]           (the card a maintainer reads before deciding on implementation work; read-only, posts nothing)
-  design-card --item N [--json]             (the proposed design to answer before work that crosses a boundary class is built; read-only)
+  decision-card --item N [--json] [--post [--drain]]  (the card a maintainer reads before deciding on implementation work; read-only unless --post, which sends it to the maintainer as a comment on the PR through the writer)
+  design-card --item N [--json] [--post [--drain]]    (the proposed design to answer before work that crosses a boundary class is built; read-only unless --post, which sends it to the maintainer as a comment on the issue through the writer)
   metrics [--json]                          (the on-demand metrics report: everything else PRD section 11 tracks)
   stop [--global] [--reason text]          resume --confirm [--global]
   writer drain                              (the one serialized effect path; Actions entry point)

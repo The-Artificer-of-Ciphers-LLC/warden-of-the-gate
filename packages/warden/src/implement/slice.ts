@@ -12,7 +12,10 @@ import type { PolicySnapshot } from '../config/snapshot.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { IntentCore } from '../writer/protocol.ts';
+import { newLedger } from '../state/model.ts';
 import type { Ledger } from '../state/model.ts';
+import { cardIntent } from '../factory/post-card.ts';
+import { renderDecisionCard } from '../factory/decision-card.ts';
 import { branchFrom, changes, cloneBase, commitAll, copyPaths, git } from '../git/workspace.ts';
 import type { Change } from '../git/workspace.ts';
 import { compare, detectWeakening, evidenceFor, runChecks } from '../verify/executor.ts';
@@ -23,12 +26,12 @@ import { vetChanges } from '../factory/vet.ts';
 import { assertFactoryBranch, creditTrailers } from '../factory/takeover.ts';
 import type { PullCommit } from '../github/store.ts';
 import type { Weakening } from '../verify/executor.ts';
-import { iso } from '../util.ts';
+import { iso, sha256 } from '../util.ts';
 import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, propertyTests } from '../verify/frozen.ts';
 import type { FrozenSet } from '../verify/frozen.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import type { BoundaryHit } from '../verify/boundary.ts';
-import { likelyClasses } from '../factory/design-card.ts';
+import { likelyClasses, renderDesignCard } from '../factory/design-card.ts';
 import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
 import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
 import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
@@ -120,10 +123,10 @@ export function buildImplementPrompt(it: IssueState, comments: Comment[], l: Led
 
 const checkFeedback = (results: CheckResult[]): string => results.map((r) => `--- check ${r.id}: ${r.command} ${r.args.join(' ')} (exit ${r.code}${r.timedOut ? ', timed out' : ''}) revision ${r.revision} ---\n${r.outputTail}`).join('\n');
 
-type Elig = { ok: false; notice: string; reason: string; exhaustedRelease?: () => Promise<unknown> } | { ok: true; it: IssueState; comments: Comment[]; l: Ledger; wk: string; kind: 'bug' | 'feature'; ownClaim: boolean; me: string; narrow: string[] };
+type Elig = { ok: false; notice: string; reason: string; exhaustedRelease?: () => Promise<unknown>; /** The proposed design to send the maintainer on the issue (ADR 0015): set only when the refusal is an unanswered design. */ designCard?: string } | { ok: true; it: IssueState; comments: Comment[]; l: Ledger; wk: string; kind: 'bug' | 'feature'; ownClaim: boolean; me: string; narrow: string[] };
 /** Everything that must be true BEFORE any session: shared by the real run and the dry-run plan so they cannot drift. */
 export async function eligibility(o: Pick<ImplementOpts, 'item' | 'policy' | 'cfg' | 'stopped' | 'clock' | 'intents'>, store: Store, rec: ImplRecord): Promise<Elig> {
-  const c = o.cfg; const now = o.clock ?? Date.now; const no = (notice: string, reason: string): Elig => ({ ok: false, notice, reason });
+  const c = o.cfg; const now = o.clock ?? Date.now; const no = (notice: string, reason: string, extra: { designCard?: string } = {}): Elig => ({ ok: false, notice, reason, ...extra });
   if (await o.stopped()) return no('Stopped. No new model or verification work starts until a maintainer resumes.', 'stopped');
   let it: IssueState; try { it = await store.getIssue(o.item); } catch { return no(`#${o.item} could not be read.`, 'unreadable'); }
   if (it.isPr || it.state !== 'open') return no(`#${o.item} is not an open issue.`, 'not-open-issue');
@@ -144,7 +147,7 @@ export async function eligibility(o: Pick<ImplementOpts, 'item' | 'policy' | 'cf
   }
   // ADR 0015: planned work that will cross a boundary class comes to the maintainer as a proposed design first (`warden design-card`); Warden builds on the answers. Read from the issue text by fixed rules.
   const need = likelyClasses(it, c.boundaries); const open = need.filter((x) => !l.designDecisions?.[x.class]);
-  if (open.length) return no(`A maintainer must answer the proposed design first (${open.map((x) => x.class).join(', ')}): run \`warden design-card --item ${o.item}\`, then answer on GitHub with /warden design <class> proceed|narrow|decline.`, 'needs-design-decision');
+  if (open.length) return no(`A maintainer must answer the proposed design first (${open.map((x) => x.class).join(', ')}): run \`warden design-card --item ${o.item}\`, then answer on GitHub with /warden design <class> proceed|narrow|decline.`, 'needs-design-decision', { designCard: renderDesignCard({ repo: c.repository, issue: it, ledger: l, classes: c.boundaries, posted: true }) });
   const declined = need.find((x) => l.designDecisions?.[x.class]?.pick === 'decline'); if (declined) return no(`A maintainer declined the proposed design for ${declined.class}: this issue is not built.`, 'design-declined');
   const narrow = need.filter((x) => l.designDecisions?.[x.class]?.pick === 'narrow').map((x) => x.class);
   const pol = evaluate(o.policy.orders, { task: 'implement', kind: wk, origin: 'factory', risk: l.facets.risk ?? 'uncertain' });
@@ -167,12 +170,20 @@ export async function planImplement(o: Pick<ImplementOpts, 'store' | 'item' | 'p
 }
 const fresh = (item: number): ImplRecord => ({ v: 1, item, attempts: { completed: 0, launchRetries: 0 }, log: [] });
 
+/** ADR 0015: a boundary card goes to the maintainer as a comment (through the writer), once per distinct card: the record remembers what it already sent, so a re-run does not post it again. A failure to send is logged and never blocks or fails the work. */
+async function postCard(o: Pick<ImplementOpts, 'cfg' | 'intents' | 'clock'>, rec: ImplRecord, card: 'decision' | 'design', item: number, itemKind: 'issue' | 'pr', head: string | undefined, text: string, note: (event: string, detail?: string) => void): Promise<void> {
+  const key = `${item}:${sha256(text).slice(0, 16)}`; if (rec.log.some((e) => e.event === `${card}-card-posted` && e.detail === key)) return;
+  try { await o.intents.submit(cardIntent({ repo: o.cfg.repository, item, itemKind, card, head, text, actor: o.cfg.factoryLogins[0], observedAt: iso((o.clock ?? Date.now)()), sourceKind: 'implement' })); note(`${card}-card-posted`, key); }
+  catch (e) { note(`${card}-card-failed`, String((e as Error).message)); }
+}
+
 export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
   const store = readOnly(o.store); const now = o.clock ?? Date.now; const c = o.cfg; const rec = o.kv.read(o.item) ?? fresh(o.item);
   const out = (kind: ImplKind, notice: string, extra: Partial<ImplOutcome> = {}): ImplOutcome => ({ kind, notice, attempts: { completed: rec.attempts.completed, max: c.maxAttempts, launchRetries: rec.attempts.launchRetries }, ...extra });
   const note = (event: string, detail?: string) => { rec.log.push({ at: iso(now()), event, detail }); o.kv.write(o.item, rec); };
   const blocked = (notice: string, reason: string) => { note('blocked', reason); return out('blocked', notice, { reason }); };
-  const el = await eligibility(o, store, rec); if (!el.ok) return el.exhaustedRelease ? (await el.exhaustedRelease(), blocked(el.notice, el.reason)) : blocked(el.notice, el.reason);
+  const el = await eligibility(o, store, rec); if (!el.ok && el.designCard) await postCard(o, rec, 'design', o.item, 'issue', undefined, el.designCard, note);
+  if (!el.ok) return el.exhaustedRelease ? (await el.exhaustedRelease(), blocked(el.notice, el.reason)) : blocked(el.notice, el.reason);
   const { it, comments, l, wk, kind, ownClaim, me, narrow } = el;
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] })); const refusal = classifyPreflight(pf, c.localModels);
   if (refusal) { rec.attempts.launchRetries++; return blocked(refusal, 'preflight'); }   // a failed LAUNCH uses its own persistent budget
@@ -315,6 +326,11 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     rec.pr = pr.number;
     for (const i of [{ kind: 'intake', item: pr.number, itemKind: 'pr', payload: { expect: 'needs-review' } }, { kind: 'link-pr', item: o.item, itemKind: 'issue', payload: { pr: pr.number } }, { kind: 'link-pr', item: pr.number, itemKind: 'pr', payload: { issue: o.item, factory: true, ...(provenanceOf(pf as PreflightReport, c.harness).model !== 'unknown' ? { model: provenanceOf(pf as PreflightReport, c.harness).model } : {}), frozen, failOnBase: pre.map((r) => ({ check: r.id, exit: r.code })), ...(hold && hold.length ? { holdout: hold } : {}) } }] as const)
       await o.intents.submit({ v: 1, kind: i.kind, repo: c.repository, item: i.item, itemKind: i.itemKind, origin: 'deterministic', source: { kind: 'implement', id: `${i.kind}:${o.item}:${pr.number}:${i.item}`, observedAt: iso(now()) }, actor: c.factoryLogins[0], payload: i.payload });
+    if (door.floor) {   // ADR 0015: every one-way door comes to the maintainer as a decision card; built from what this run just observed, posted in the form that links patches
+      try { const pull = await store.getPull(pr.number); const cl = newLedger(c.repository, pr.number, 'pr'); cl.facets = { risk: l.facets.risk, workKind: wk as never }; cl.linked = [o.item]; cl.frozen = { baseCommit: frozen!.baseCommit, files: frozen!.files.map((f) => ({ path: f.path, sha256: f.sha256 })) }; cl.frozenResult = pre.map((r) => ({ check: r.id, exit: r.code }));
+        await postCard(o, rec, 'decision', pr.number, 'pr', pull.head, renderDecisionCard({ repo: c.repository, pr: pull, ledger: cl, issue: it, boundaries: c.boundaries, testGlobs: globs, posted: true }), note);
+      } catch (e) { note('decision-card-failed', String((e as Error).message)); }
+    }
     note('opened', `#${pr.number}`); return out('opened', `Opened PR #${pr.number} on ${branch} (${door.door} door). It still needs Review and the merge gates: Implement claims neither.`, { pr, evidence: ev, ...(events.length ? { loop: { events } } : {}) });
   } finally { rmSync(work, { recursive: true, force: true }); }
 }

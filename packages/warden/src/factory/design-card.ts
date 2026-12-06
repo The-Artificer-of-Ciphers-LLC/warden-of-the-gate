@@ -1,5 +1,6 @@
 import type { IssueState } from '../github/store.ts';
 import type { Ledger } from '../state/model.ts';
+import { codeAts } from './post-card.ts';
 import { boundaryHits, DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
 
 /** ADR 0015 owner ruling 2026-11-25: when planned work will cross a boundary class, Warden brings a PROPOSED DESIGN to the maintainer before building, and builds on the answers. MVP fidelity (ruled 2026-11-28):
@@ -31,19 +32,19 @@ export function likelyClasses(issue: Pick<IssueState, 'title' | 'body'>, classes
  *  an external effect is never recommended to proceed unseen. */
 export function recommend(l: Likely): DesignPick { return l.class === 'external-effect' ? 'narrow' : l.strong.length ? 'proceed' : 'narrow'; }
 
-export function renderDesignCard(o: { repo: string; issue: IssueState; ledger?: Ledger; classes?: Readonly<Record<string, readonly string[]>> }): string {
+export function renderDesignCard(o: { repo: string; issue: IssueState; ledger?: Ledger; classes?: Readonly<Record<string, readonly string[]>>; /** The form Warden posts to the maintainer on GitHub (see `CardInput.posted`). */ posted?: boolean }): string {
   const likely = likelyClasses(o.issue, o.classes); const done = o.ledger?.designDecisions ?? {}; const url = `https://github.com/${o.repo}/issues/${o.issue.number}`; const out: string[] = [];
-  out.push(`# Proposed design: issue #${o.issue.number} ${o.issue.title}`, '');
+  const m = (t: string): string => (o.posted ? codeAts(t) : t); out.push(`# Proposed design: issue #${o.issue.number} ${m(o.issue.title)}`, '');
   if (!likely.length) return out.concat(['Nothing in the issue points at a boundary class, so no design decision is asked. If the work turns out to cross one, the merge gate still stops at your decision.']).join('\n');
   out.push(`The issue's text points at ${likely.length} boundary class(es). Decide each with one pick on GitHub (${url}); Warden builds on your answers and does not start this work until each is answered.`, '', '> Read from the issue text only, by fixed rules: a wrong guess costs you one pick.', '');
   likely.forEach((l, n) => {
     const rec = recommend(l); const d = done[l.class];
-    out.push(`## Question ${n + 1}: ${l.class}`, l.strong.length ? `Named in the issue: ${l.strong.join(', ')}.` : `Mentioned in the issue: "${l.weak.join('", "')}" (no file named).`, '',
+    out.push(`## Question ${n + 1}: ${l.class}`, l.strong.length ? `Named in the issue: ${m(l.strong.join(', '))}.` : `Mentioned in the issue: "${m(l.weak.join('", "'))}" (no file named).`, '',
       '| Pick | What happens | Trade-off |', '|---|---|---|',
       `| proceed${rec === 'proceed' ? ' (recommended)' : ''} | Warden builds the change as designed. It is a one-way door: it still needs your approval before merge. | Fastest; the change may touch ${l.class} for real. |`,
       `| narrow${rec === 'narrow' ? ' (recommended)' : ''} | Warden builds but is told to stay out of ${l.class}; a change that touches it anyway is rejected. | Safer; the issue may not be fully solvable inside that limit. |`,
       '| decline | Warden does not build this issue. | Nothing risked; the issue waits for a person. |', '',
       d ? `Answered: **${d.pick}** by ${d.by}.` : `Answer with: \`/warden design ${l.class} proceed\`, \`/warden design ${l.class} narrow\` or \`/warden design ${l.class} decline\``, '');
   });
-  out.push('This card is a local draft and grants nothing.'); return out.join('\n');
+  out.push(`This card is ${o.posted ? 'a notification' : 'a local draft'} and grants nothing.`); return out.join('\n');
 }
