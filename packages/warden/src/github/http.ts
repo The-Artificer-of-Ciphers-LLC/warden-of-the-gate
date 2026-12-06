@@ -1,4 +1,4 @@
-import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store } from './store.ts';
+import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
 import { NetworkError, sleep } from '../util.ts';
 import type { CredentialProvider, CredentialRequest } from '../credentials/types.ts';
 
@@ -41,7 +41,7 @@ export class HttpStore implements Store {
   async deleteComment(id: number) { await this.req('DELETE', `/issues/comments/${id}`); }
   async getPull(n: number): Promise<PullInfo> {
     const p = (await this.req('GET', `/pulls/${n}`)).json;
-    const files = (await this.paged(`/pulls/${n}/files`)).map((f: any) => ({ path: f.filename, status: f.status, patch: f.patch }));
+    const files = (await this.paged(`/pulls/${n}/files`)).map((f: any) => ({ path: f.filename, status: f.status, patch: f.patch, ...(f.previous_filename ? { previousPath: String(f.previous_filename) } : {}) }));
     const runs = (await this.req('GET', `/commits/${p.head.sha}/check-runs`, undefined, { query: 'per_page=100' })).json?.check_runs ?? [];
     const ci: PullInfo['ci'] = !runs.length ? 'none' : runs.some((r: any) => r.status !== 'completed') ? 'pending' : runs.every((r: any) => ['success', 'neutral', 'skipped'].includes(r.conclusion)) ? 'passing' : 'failing';
     const latest = new Map<string, string>(); for (const r of await this.paged(`/pulls/${n}/reviews`)) if (r.state !== 'COMMENTED' && r.user?.login) latest.set(r.user.login, r.state);
@@ -107,6 +107,14 @@ export class HttpStore implements Store {
     const j = r.json; if (r.status !== 200 || !j || Array.isArray(j) || j.encoding !== 'base64' || typeof j.content !== 'string') return null;
     const buf = Buffer.from(j.content, 'base64'); return buf.includes(0) ? null : buf.toString('utf8');
   }
+  private run = (r: any): WaitingRun => ({ id: r.id as number, headSha: String(r.head_sha), event: String(r.event), name: String(r.name ?? ''), status: String(r.status), pullNumbers: ((r.pull_requests ?? []) as any[]).map((x) => Number(x.number)) });
+  async listWaitingRuns(headSha: string): Promise<WaitingRun[]> {
+    const out: WaitingRun[] = [];
+    for (let page = 1; ; page++) { const r = await this.req('GET', '/actions/runs', undefined, { query: `status=action_required&head_sha=${encodeURIComponent(headSha)}&per_page=100&page=${page}` }); const rs = (r.json?.workflow_runs ?? []) as any[]; out.push(...rs.map(this.run)); if (rs.length < 100) break; }
+    return out;
+  }
+  async getRun(runId: number): Promise<WaitingRun | null> { const r = await this.req('GET', `/actions/runs/${runId}`, undefined, { okStatuses: [404] }); return r.status === 404 ? null : this.run(r.json); }
+  async approveRun(runId: number) { await this.req('POST', `/actions/runs/${runId}/approve`); }
   async getBranchHead(branch: string) { return String((await this.req('GET', `/branches/${encodeURIComponent(branch)}`)).json.commit.sha); }
   async mergePull(n: number, expectedHead: string) { await this.req('PUT', `/pulls/${n}/merge`, { sha: expectedHead, merge_method: 'merge' }); }
   async closeIssue(n: number) { await this.req('PATCH', `/issues/${n}`, { state: 'closed' }); }
