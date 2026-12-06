@@ -13,10 +13,11 @@ import { evaluateClock } from '../sweep/clocks.ts';
 import type { IssueState, PullInfo } from '../github/store.ts';
 import { bindingFor, branchRulesFromRulesets, evaluateMerge } from '../merge/gates.ts';
 import type { BranchRules } from '../merge/gates.ts';
+import type { PauseFile, PauseKV } from '../merge/model-pause.ts';
 import { decideIntake } from '../tasks/intake.ts';
 import { clockItemFrom, isFresh, type SweepObs } from '../sweep/derive.ts';
 
-export interface ReduceCtx { policy: PolicySnapshot; now: number; sourceVerified: boolean; assignable: (login: string) => boolean; /** Writer-observed GitHub facts for sweep-action, read at decision time (never taken from the intent). */ observed?: SweepObs; /** Current GitHub item read by the writer at decision time (title/body/assignees/...): intake and claim re-check against it. */ item?: IssueState; /** For `submission`: the linked PR as GitHub shows it now. */ linkedPr?: IssueState; /** For `merge-request`: the pull request as GitHub shows it now. */ pull?: PullInfo; /** For `carry-accounting`: the replaced PR's ledger, read by the writer (never taken from the intent). */ replaced?: Ledger }
+export interface ReduceCtx { policy: PolicySnapshot; now: number; sourceVerified: boolean; assignable: (login: string) => boolean; /** Writer-observed GitHub facts for sweep-action, read at decision time (never taken from the intent). */ observed?: SweepObs; /** Current GitHub item read by the writer at decision time (title/body/assignees/...): intake and claim re-check against it. */ item?: IssueState; /** For `submission`: the linked PR as GitHub shows it now. */ linkedPr?: IssueState; /** For `merge-request`: the pull request as GitHub shows it now. */ pull?: PullInfo; /** For `carry-accounting`: the replaced PR's ledger, read by the writer (never taken from the intent). */ replaced?: Ledger; /** For `merge-request`: where the per-model pauses are kept (W-40). Absent when this writer has no pause store. */ pause?: PauseKV }
 const note = (text: string): Effect => ({ t: 'comment', text });
 const rej = (reason: string, text: string): Decision => ({ accept: false, reason, plan: [note(text)] });
 
@@ -421,6 +422,9 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pull = c.pull; if (!pull) return silent('merge-unobserved');
   const want = (i.payload as { expectedHead?: string }).expectedHead;
   if (want !== pull.head) return silent(`stale-request:expected-${String(want).slice(0, 8)}-found-${pull.head.slice(0, 8)}`);
+  // W-40: read the pause file once. A record that cannot be read stops the merge; it never reads as "no pause".
+  let pause: PauseKV | undefined;
+  if (c.pause) { try { const file: PauseFile | null = c.pause.read(); pause = { read: () => file, write: () => {} }; } catch (e) { return silent(`merge-pause-unreadable:${(e as Error).message}`); } }
   // W-47: the base branch's own rules, as the store read them, are applied on top of warden.yml (the stricter approval count wins). Rules that were observed but cannot be read never read as "no rules".
   const who = { approvals: pull.approvals.map((login) => ({ login })), factoryLogins: m.factoryLogins };
   let rules: BranchRules = { requiredApprovals: m.requiredApprovals, ...who };
@@ -429,7 +433,7 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
     try { const r = branchRulesFromRulesets(pull.branchRules.rules, who); rules = { ...r, requiredApprovals: Math.max(r.requiredApprovals, m.requiredApprovals) }; }
     catch (e) { return silent(`merge-branch-rules-unreadable:${(e as Error).message}`); }
   }
-  const input = { ledger: l, pull, review: l.review ? { head: l.review.head, policyDigest: l.review.policyDigest, severities: l.review.severities } : null, gates: m.gates, policy: c.policy,
+  const input = { ledger: l, pull, review: l.review ? { head: l.review.head, policyDigest: l.review.policyDigest, severities: l.review.severities, model: l.review.provenance?.model } : null, pause, gates: m.gates, policy: c.policy,
     rules, checks: pull.checks, behindBase: pull.behindBase, automationLogins: m.automationLogins, hold: false, stopped: false, now: c.now, policyDigest: c.policy.digest };
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
@@ -511,8 +515,9 @@ function linkPr(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   }
   if (!Number.isInteger(pl.issue)) return silent('link-needs-issue');
   if (l.linked.includes(pl.issue as number)) return silent('already-linked');
+  const wm = (i.payload as { model?: unknown }).model; const writerModel = typeof wm === 'string' && wm.trim() && !/[\r\n`<>]/.test(wm) ? wm.trim() : null;
   const factory = (i.payload as { factory?: boolean }).factory === true; const frozen = factory && !l.frozen ? cleanFrozen((i.payload as { frozen?: unknown }).frozen) : null;
   const hrRaw = (i.payload as { holdout?: unknown }).holdout; const hr = Array.isArray(hrRaw) && hrRaw.length > 0 && hrRaw.length <= 20 && hrRaw.every((e) => e && typeof e.id === 'string' && /^[0-9a-f]{10}$/.test(e.id) && typeof e.pass === 'boolean') ? (hrRaw as Array<{ id: string; pass: boolean }>).map((e) => ({ id: e.id, pass: e.pass })) : null;
   const frRaw = (i.payload as { failOnBase?: unknown }).failOnBase; const fr = Array.isArray(frRaw) && frRaw.length <= 8 && frRaw.every((e) => e && typeof e.check === 'string' && e.check.length <= 40 && (e.exit === null || Number.isInteger(e.exit))) ? (frRaw as Array<{ check: string; exit: number | null }>).map((e) => ({ check: e.check, exit: e.exit })) : null;
-  return { accept: true, plan: [], apply: (led) => { led.linked = [...led.linked, pl.issue as number]; if (factory && !led.owner) led.owner = { kind: 'factory', id: i.actor, opid: i.opid }; if (frozen) led.frozen = frozen; if (frozen && fr) led.frozenResult = fr; if (factory && !led.holdout && hr) led.holdout = { results: hr }; } };
+  return { accept: true, plan: [], apply: (led) => { led.linked = [...led.linked, pl.issue as number]; if (factory && !led.owner) led.owner = { kind: 'factory', id: i.actor, opid: i.opid }; if (factory && writerModel && !led.writerModel) led.writerModel = writerModel; if (frozen) led.frozen = frozen; if (frozen && fr) led.frozenResult = fr; if (factory && !led.holdout && hr) led.holdout = { results: hr }; } };
 }

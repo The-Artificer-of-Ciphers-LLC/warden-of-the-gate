@@ -9,7 +9,7 @@ import { citationFindings } from '../implement/citations.ts';
 
 /** ADR 0018 (decided 2026-11-26, W-40): a breach pauses auto-merge for THAT model. Its other work continues, but its verdicts cannot make a pull request eligible for auto-merge until the pause is lifted. Only a maintainer lifts it,
  *  and only after the model passes its replay tests again; the live rate drifting back never lifts it. A model is identified by the exact model id that verdict provenance (`Provenance.model`) and the replay report (`model`) record.
- *  Not built here: the `family` grouping (the endpoint registry has no such field), the writer's model on a pull request (W-29 does not record it yet), the gate that reads `pauseBlocks`, the Retro flag, and the command that calls `liftPause`. */
+ *  Wired (W-40): the citation trigger in `implement/slice.ts`, the writer's model on the pull request ledger (`writerModel`, recorded at `link-pr`), `pauseBlocks` in `evaluateMerge`, and `warden model-pause lift` (`commands/model-pause.ts`). Not built: the `family` grouping (the endpoint registry has no such field), the Retro flag, and scorecard triggers (W-41, W-42). */
 export interface ModelPause { model: string; trigger: string; reason: string; at: string; evidence: string[] }
 export interface PauseFile { v: 1; paused: Record<string, ModelPause> }
 export interface PauseKV { read(): PauseFile | null; write(f: PauseFile): void }
@@ -22,7 +22,7 @@ const load = (kv: PauseKV): PauseFile => { const f = kv.read(); return f && f.v 
 export function pauseModel(kv: PauseKV, o: { model: string; trigger: string; reason: string; evidence?: string[]; now: number }): { kind: 'paused' | 'already-paused' | 'unattributed' } {
   if (!named(o.model)) return { kind: 'unattributed' };
   const f = load(kv); if (f.paused[o.model]) return { kind: 'already-paused' };
-  f.paused[o.model] = { model: o.model, trigger: o.trigger, reason: o.reason.slice(0, 400), at: iso(o.now), evidence: (o.evidence ?? []).slice(0, 20).map((e) => e.slice(0, 200)) };
+  f.paused[o.model] = { model: o.model, trigger: o.trigger, reason: o.reason, at: iso(o.now), evidence: [...(o.evidence ?? [])] };
   kv.write(f); return { kind: 'paused' };
 }
 export const pausedModels = (kv: PauseKV): ModelPause[] => Object.values(load(kv).paused);
@@ -72,5 +72,5 @@ export function liftPause(kv: PauseKV, o: { model: string; actor: string; mainta
 /** The first trigger (W-39, ADR 0018 "a cited rule must be real"): an Implement session that cites a rule that does not resolve is a breach by the model that wrote it. Null when every citation resolved. */
 export function citationBreach(check: CitationCheck, ctx: { model: string; item: number }): { model: string; trigger: 'unresolved-citation'; reason: string; evidence: string[] } | null {
   if (check.ok) return null;
-  return { model: ctx.model, trigger: 'unresolved-citation', reason: citationFindings(check).join(' ').slice(0, 400), evidence: [`item ${ctx.item}`] };
+  return { model: ctx.model, trigger: 'unresolved-citation', reason: citationFindings(check).join(' '), evidence: [`item ${ctx.item}`] };
 }
