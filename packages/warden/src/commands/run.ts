@@ -251,7 +251,7 @@ export async function run(c: Ctx): Promise<Result> {
         const cm = (await store.listComments(item).catch(() => [])).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null; const rec0 = kv.read(item);
         if (rec0 && mustReviewAgain(led, rec0.marker)) kv.write(item, { ...rec0, marker: null });
       }
-      // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only LM Studio model. Default stays the honest not-ready refusal.
+      // Live local AI is explicit opt-in (`--runner opencode`): the OpenCode 2.x adapter on a loopback-only model server. Default stays the honest not-ready refusal.
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runReview({ store, item, runner, kv, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, policyDigest: pol.digest, ...headRepo,
         cfg: { maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), ...lookupCfg } });
