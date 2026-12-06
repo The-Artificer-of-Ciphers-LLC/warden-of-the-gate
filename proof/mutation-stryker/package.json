@@ -1,0 +1,12 @@
+{
+  "name": "warden-proof-mutation-stryker",
+  "private": true,
+  "type": "module",
+  "description": "W-32 proof: Warden's mutation check (packages/warden/src/verify/mutation.ts) against a real Stryker install, inside the Seatbelt boundary. Evidence, not a product module.",
+  "scripts": { "proof": "node run.ts" },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/tap-runner": "10.1.1"
+  },
+  "engines": { "node": ">=26" }
+}
