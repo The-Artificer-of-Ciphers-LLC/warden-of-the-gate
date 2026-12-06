@@ -5,8 +5,8 @@ import { boundaryClassesOf, boundaryHits, DEFAULT_BOUNDARY_CLASSES } from '../ve
 import { attentionFor } from '../verify/attention.ts';
 import type { Source } from '../verify/attention.ts';
 import type { AttentionClassCfg } from '../config/load.ts';
-import { detectWeakening } from '../verify/executor.ts';
-import { DEFAULT_TEST_PATHS, isTestPath } from '../verify/frozen.ts';
+import { renderScanChecklist, scanReport } from '../review/test-scan.ts';
+import { DEFAULT_TEST_PATHS } from '../verify/frozen.ts';
 import { provenanceText } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
 
@@ -46,8 +46,7 @@ export function renderDecisionCard(i: CardInput): string {
   } else out.push('No freeze is recorded for this pull request (opened before the freeze existed, or not a factory pull request): the contract cannot be shown here.');
   out.push('', '## 4. Fail-on-base result');
   out.push(...(l.frozenResult?.length ? [`The frozen tests on the unchanged base: ${l.frozenResult.map((r) => `${r.check} exit ${r.exit}`).join('; ')} (a bug's tests must fail there).`] : ['Not recorded for this pull request.']));
-  const testFiles = files.filter((f) => isTestPath(f.path, globs)); const scan = detectWeakening(testFiles.map((f) => ({ path: f.path, patch: f.patch ?? '' })), files.filter((f) => f.status === 'removed' || f.status === 'D').map((f) => f.path), globs);
-  out.push('', '## 5. Test-diff scan', ...(scan.length ? scan.map((w) => `- ${w.kind} in ${w.path}: ${w.detail}`) : [`No hits in ${testFiles.length} test file(s) against the list (deleted or weakened assertions, skips and focus, widened tolerances and timeouts, snapshots, runner configuration, tests moved out of the test paths).`]));
+  out.push('', '## 5. Test-diff scan', renderScanChecklist(scanReport(files, globs).checks));
   const r = l.review; const fs = (i.findings ?? []);
   out.push('', '## 6. Risk, findings and evidence', `Risk: ${l.facets.risk ?? 'uncertain'}. Work kind: ${String(l.facets.workKind ?? 'unknown')}. Workflow state: ${l.state}.`);
   out.push(r ? `Accepted review of head ${r.head.slice(0, 8)}${r.head === i.pr.head ? '' : ' (OLDER than the current head)'}: ${r.verdict}; open severities: ${r.severities.length ? r.severities.join(', ') : 'none'}.${r.provenance ? ` Reviewer: ${provenanceText(r.provenance as Provenance)}.` : ''}` : 'No accepted review is recorded.');
