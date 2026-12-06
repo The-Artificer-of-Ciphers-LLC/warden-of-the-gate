@@ -39,7 +39,8 @@ function rig(over: Partial<slice.ReviewConfig> = {}) {
   const cfg: slice.ReviewConfig = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot, ...over };
   const store = world.view('operator');
   const scan = (runner: AgentRunner, o: Partial<slice.ReviewOpts> = {}) => runReview({ store, item: n, runner, kv, cfg, stopped: () => stopped, ...o });
-  const push = (head: string) => { pull.pull!.head = head; pull.pull!.ci = 'pending'; };
+  // a push that changes the code: the first file gains a line, so the head moves AND the changed lines differ (an unchanged diff is not reviewed again, W-21 interdiff)
+  const push = (head: string) => { pull.pull!.head = head; pull.pull!.ci = 'pending'; const f = pull.pull!.files[0]; pull.pull!.files[0] = { ...f, patch: `${f.patch}\n+changed in ${head}` }; };
   return { world, n, kv, scan, push, setStopped: (v: boolean) => { stopped = v; }, pull, cleanup: () => rmSync(packetRoot, { recursive: true, force: true }), snapshot: () => JSON.stringify(world.snapshot()) };
 }
 

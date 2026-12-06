@@ -10,6 +10,7 @@ import type { Intent } from './protocol.ts';
 import { decideApproval, requestApproval, revisionUpdate } from '../approvals/approvals.ts';
 import type { Decision } from '../approvals/approvals.ts';
 import { iso } from '../util.ts';
+import { isInlineable } from '../review/findings.ts';
 import { evaluateClock } from '../sweep/clocks.ts';
 import type { IssueState, PullInfo } from '../github/store.ts';
 import { bindingFor, evaluateMerge, readBranchRules } from '../merge/gates.ts';
@@ -412,8 +413,10 @@ function reviewPost(l: Ledger, i: Intent, c: ReduceCtx): Decision {
     // The maintainer's go/no-go (W-23): acting on the finding is the go; `/warden dismiss` is the no-go the dismiss command already provides, so the comment names it.
     return `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it${fp ? `; to decide no-go, comment \`/warden dismiss ${fp}\`` : ''}. `; };
   const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${unconfirmed(f)}${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
-  const inline = fs.filter((f) => f.inline === true).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
-  const rest = fs.filter((f) => f.inline !== true).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
+  // W-21: an inline position is checked against the diff of the commit this review is bound to as the writer observed it now (not the flag the review carried): a line the diff does not show is never posted inline, it goes into the body.
+  const placeable = (f: Record<string, unknown>) => f.inline === true && isInlineable({ path: String(f.path), line: Number(f.line) }, c.pull!.files);
+  const inline = fs.filter(placeable).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
+  const rest = fs.filter((f) => !placeable(f)).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
   const omitted = Number.isInteger(pl.omitted) && Number(pl.omitted) > 0 ? Number(pl.omitted) : 0;
   const body = [`AI-assisted review (Warden) of \`${pl.head.slice(0, 8)}\`: ${fs.length ? `${fs.length} finding(s)` : 'no findings'}${omitted ? `, ${omitted} lower-ranked finding(s) are kept in the record and not shown here` : ''}. This is a comment, not an approval or a request for changes; a maintainer decides.`, ...(rest.length ? ['', 'Findings outside the lines this diff shows:', ...rest] : [])].join('\n');
   const summary = fs.length ? `${fs.length} finding(s): ${['blocker', 'major', 'minor', 'nit'].map((s) => [s, sevs.filter((x) => x === s).length] as const).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(', ')}.` : 'No findings.';
