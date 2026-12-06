@@ -8,9 +8,9 @@ label and close it like any other work.
 
 | Alert type | Covered | Why |
 | --- | --- | --- |
-| Code scanning (CodeQL security and quality rules) | Yes | `security-events: read` lets the `GITHUB_TOKEN` list code scanning alerts. |
-| Dependabot alerts | Yes | The `vulnerability-alerts: read` permission lets the `GITHUB_TOKEN` read Dependabot alerts. |
-| Secret scanning alerts | **No** | The `GITHUB_TOKEN` cannot read them. See below. |
+| Code scanning (CodeQL security and quality rules) | Yes | The built-in token's `security-events: read` lists code scanning alerts. |
+| Dependabot alerts | Yes | The App token's `vulnerability-alerts: read` reads Dependabot alerts. |
+| Secret scanning alerts | Yes | The App token's `secret-scanning-alerts: read` reads them; the `GITHUB_TOKEN` cannot. See below. |
 
 Sources (GitHub docs, read 2026-12-05):
 
@@ -24,13 +24,13 @@ Sources (GitHub docs, read 2026-12-05):
 - Events: "Events that trigger workflows" lists no event for `code_scanning_alert`, `dependabot_alert` or `secret_scanning_alert`, so the workflow
   cannot be triggered by an alert being created.
 
-### Secret scanning: what would be needed
+### Token and secret scanning
 
-The App used by `dependabot-keep-current` has Contents write, Pull requests write and Metadata read, so it cannot read secret scanning alerts either.
-Covering them needs a GitHub App with **Secret scanning alerts: Read-only** (and Issues: Read and write), installed on this repository, used through
-the same `actions/create-github-app-token` step. The issue for such an alert must carry only the alert URL and secret type, never the `secret` field
-the API returns. That is not built: it needs an owner decision about a second App or widening the existing one. There are 0 open secret
-scanning alerts today.
+The workflow mints an installation token from the organization-owned App `taoc-dependabot-updater` (the same App and the same `APP_ID` organization
+variable, which holds the Client ID, and `APP_PRIVATE_KEY` secret as `dependabot-keep-current`) with `actions/create-github-app-token`, asking for exactly
+`vulnerability-alerts: read` and `secret-scanning-alerts: read`, which the install already has. Issues and code scanning use the built-in `GITHUB_TOKEN`
+(`issues: write`, `security-events: read`). If the install lacked a requested permission the token step would fail and the run would be red. An issue for a secret scanning alert carries only the alert URL, the
+secret type, its validity and the leak flag, never the `secret` field the API returns. Alerts that already existed when this was added get an issue on the first run.
 
 ## When it runs
 

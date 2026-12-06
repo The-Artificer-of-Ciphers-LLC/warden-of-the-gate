@@ -71,7 +71,7 @@ export type Effect =
   | { t: 'comment'; text: string }
   | { t: 'unassign'; login: string }
   | { t: 'merge'; expectedHead: string }
-  | { t: 'mark-merged' }
+  | { t: 'mark-merged'; /** The head the merge was bound to: linked issues resolve only if this is the head GitHub shows merged. */ expectedHead?: string }
   | { t: 'close' }
   | { t: 'review'; commitId: string; body: string; comments: Array<{ path: string; line: number; body: string }> }
   | { t: 'check-run'; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string };

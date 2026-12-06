@@ -145,7 +145,7 @@ export function deliverable(b: MergeBinding, now: MergeInput): { ok: true } | { 
 
 /** W-47: which linked issues may be resolved after a merge. Only when GitHub shows the pull request merged AND at the head the merge was bound to; anything else (not merged, a different
  *  head was merged) leaves the issue open with the reason. Pure: it closes nothing. */
-export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: MergeBinding): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
+export function linkedIssueResolution(linked: readonly number[], pull: Pick<PullInfo, 'merged' | 'head'>, b: Pick<MergeBinding, 'expectedHead'>): { resolve: number[]; keepOpen: Array<{ issue: number; reason: string }> } {
   const why = !pull.merged ? 'the pull request is not merged' : pull.head !== b.expectedHead ? `the merged head ${pull.head.slice(0, 8)} is not the head ${b.expectedHead.slice(0, 8)} that was approved` : null;
   return why ? { resolve: [], keepOpen: linked.map((issue) => ({ issue, reason: why })) } : { resolve: [...linked], keepOpen: [] };
 }
