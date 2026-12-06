@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 const j = (p: string) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : null);
-const esc = (s: unknown) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+export const esc = (s: unknown) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const short = (o: unknown, n = 160) => { const s = typeof o === 'string' ? o : JSON.stringify(o); return s === undefined ? '' : s.length > n ? s.slice(0, n) + '...' : s; };
 
 /** Renders results/*.json into RESULTS.md so the narrative can never drift from the raw evidence. */
