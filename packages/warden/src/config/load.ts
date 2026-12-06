@@ -13,7 +13,9 @@ export interface Program {
   scope?: { kinds?: string[]; paths?: string[]; origins?: string[]; maxRisk?: 'low' | 'medium' };
   exclusions?: { paths?: string[]; kinds?: string[] };
 }
-export interface Orders { schemaVersion: 1; programs: Program[] }
+/** ADR 0020 (W-59): a path set the maintainer chooses to keep reading, with one mode. Absent or empty means none are named, and nothing changes. */
+export interface AttentionClassCfg { name: string; description?: string; mode: 'read-before' | 'read-after' | 'evidence-only'; paths: string[] }
+export interface Orders { schemaVersion: 1; programs: Program[]; attention?: AttentionClassCfg[] }
 
 export interface Loaded<T> { ok: boolean; value?: T; raw?: unknown; errors: string[]; file: string; present: boolean }
 export const WARDEN_FILE = '.github/warden.yml';
