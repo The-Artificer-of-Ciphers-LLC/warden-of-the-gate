@@ -5,8 +5,7 @@ import type { Rig } from './helpers.ts';
 import { newLedger } from '../src/state/model.ts';
 import { encodeLedger, parseLedger, LEDGER_MARK } from '../src/writer/protocol.ts';
 import { Faults } from '../src/util.ts';
-import { pauseModel } from '../src/merge/model-pause.ts';
-import type { PauseFile, PauseKV } from '../src/merge/model-pause.ts';
+import { planSweep } from '../src/tasks/registry.ts';
 
 /** P4 merge delivery through the one serialized writer: enqueue is not merge; the merge is bound to the head the requester saw; GitHub must confirm
  *  before the ledger says merged; stale, duplicate and lost-acknowledgement deliveries produce no second accepted merge. Shadow mode never merges. */
@@ -75,15 +74,18 @@ test('duplicate delivery and a lost acknowledgement produce exactly one accepted
   const second = await lost.r.writer().drain(); assert.deepEqual(second.processed, [], 'nothing left to do; no second merge effect');
 });
 
-// W-40 (#100): a model paused for a breach cannot make a pull request eligible, whether it wrote the change or reviewed it; only the maintainer's lift (src/commands/model-pause.ts) ends that.
-const kvOf = (): PauseKV => { let f: PauseFile | null = null; return { read: () => f, write: (x) => { f = JSON.parse(JSON.stringify(x)); } }; };
+// W-40 / #100: a model paused for a breach cannot make a pull request eligible, whether it wrote the change or reviewed it. The pause is recorded on the control issue's ledger (the item ledger every writer reads),
+// so a writer on another runner with no shared filesystem sees it: the pause is recorded by one Writer ('mac') and the merge is decided by another ('actions'); the only thing they share is GitHub.
 const PROV = (model: string) => ({ tier: 'local-unverified', endpoint: '127.0.0.1:1', model, harness: 'opencode 2.2.7' });
+const pauseIt = (r: Rig, model: string, o: Record<string, unknown> = {}) => r.send({ kind: 'model-pause', item: r.control, itemKind: 'issue', origin: 'deterministic', actor: 'warden-implement', payload: { model, trigger: 'unresolved-citation', reason: 'cited a rule that does not exist', evidence: [], ...o } });
+const liftIt = (r: Rig, model: string, actor: string) => r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: 'deterministic', actor, payload: { model, replay: 'report-x.json' } });
+const controlLedger = async (r: Rig) => { const c = (await r.world.view('x').listComments(r.control)).find((x) => x.body.startsWith(LEDGER_MARK)); return c ? parseLedger(c.body)! : null; };
 const pausedSetup = async (o: { writer?: string; reviewer?: string | null; pausedModel?: string | null }) => {
   const { r, n } = await setup();
   await r.send({ kind: 'review-record', item: n, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: 'headaaaa0000', base: 'basebbbb0000', verdict: 'no findings', severities: [], policyDigest: r.policy.digest, ...(o.reviewer ? { provenance: PROV(o.reviewer) } : {}) } });
   if (o.writer) { const l = await ledgerOf(r, n); l.writerModel = o.writer; const c = (await r.world.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK))!; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l)); }
-  const kv = kvOf(); if (o.pausedModel) pauseModel(kv, { model: o.pausedModel, trigger: 'unresolved-citation', reason: 'cited a rule that does not exist', now: 1 });
-  await request(r, n); const rep = await r.writer({ pause: kv }).drain(); return { r, n, rep, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') };
+  if (o.pausedModel) { await pauseIt(r, o.pausedModel); const rep = await r.writer({ env: 'mac' }).drain(); assert.ok(rep.processed.every((p) => p.result === 'applied'), JSON.stringify(rep.processed)); }
+  await request(r, n); const rep = await r.writer({ env: 'actions' }).drain(); return { r, n, rep, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') };
 };
 test('W-40: while a model is paused, nothing it wrote auto-merges', async () => {
   const x = await pausedSetup({ writer: 'm-bad', reviewer: 'm-good', pausedModel: 'm-bad' }); assert.equal(merged(x.r, x.n), false); assert.match(x.reasons, /merge-block:.*auto-merge is paused for m-bad, which wrote this pull request/);
@@ -96,10 +98,40 @@ test('W-40: a pause for one model leaves other models merging, and with no pause
   const a = await pausedSetup({ writer: 'm-good', reviewer: 'm-good2', pausedModel: 'm-bad' }); assert.equal(merged(a.r, a.n), true);
   const b = await pausedSetup({ writer: 'm-good', reviewer: null, pausedModel: null }); assert.equal(merged(b.r, b.n), true);
 });
-test('W-40: a pause record that cannot be read stops the merge rather than reading as "no pause"', async () => {
-  const { r, n } = await setup(); await record(r, n); await request(r, n);
-  const rep = await r.writer({ pause: { read: () => { throw new Error('STORAGE FAILURE: invalid JSON'); }, write: () => {} } }).drain();
-  assert.equal(merged(r, n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /merge-pause-unreadable/);
+test('#100: a pause recorded by one writer is seen by another with no shared filesystem, and the record is on the control issue ledger', async () => {
+  const { r, n } = await setup(); await record(r, n); await pauseIt(r, 'm-bad', { evidence: ['item 5'] });
+  await r.writer({ env: 'mac', holder: 'mac-1' }).drain();
+  const led = await controlLedger(r); assert.deepEqual(Object.keys(led!.modelPauses!), ['m-bad']); assert.equal(led!.modelPauses!['m-bad'].trigger, 'unresolved-citation'); assert.deepEqual(led!.modelPauses!['m-bad'].evidence, ['item 5']);
+  const l = await ledgerOf(r, n); l.writerModel = 'm-bad'; const c = (await r.world.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK))!; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l));
+  await request(r, n); const rep = await r.writer({ env: 'actions', holder: 'run-77' }).drain();
+  assert.equal(merged(r, n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /paused for m-bad/);
+});
+test('#100: recording is idempotent and keeps the first record; a pause that is unattributed, not deterministic, or aimed at another item records nothing', async () => {
+  const { r, n } = await setup(); await pauseIt(r, 'm-bad', { reason: 'first' }); await pauseIt(r, 'm-bad', { reason: 'second' });
+  await r.writer().drain(); assert.equal((await controlLedger(r))!.modelPauses!['m-bad'].reason, 'first');
+  const reasons: string[] = [];
+  for (const c of [{ model: 'unknown' }, { model: '  ' }, { model: 5 }]) { await pauseIt(r, 'x', c); }
+  await r.send({ kind: 'model-pause', item: r.control, itemKind: 'issue', origin: 'ai', actor: 'a', payload: { model: 'm-ai', trigger: 't', reason: 'r' } });
+  await r.send({ kind: 'model-pause', item: n, itemKind: 'pr', origin: 'deterministic', actor: 'a', payload: { model: 'm-pr', trigger: 't', reason: 'r' } });
+  const rep = await r.writer().drain(); for (const p of rep.processed) reasons.push(p.reason ?? '');
+  assert.deepEqual(Object.keys((await controlLedger(r))!.modelPauses!), ['m-bad']); assert.match(reasons.join(' | '), /model-pause-unattributed/); assert.match(reasons.join(' | '), /model-pause-origin/); assert.match(reasons.join(' | '), /model-pause-not-control-issue/);
+});
+test('#100: only a configured maintainer lifts a pause, only a paused model, and the model merges again once the lift is applied', async () => {
+  const { r, n } = await setup(); await record(r, n); await pauseIt(r, 'm-bad'); await r.writer().drain();
+  await liftIt(r, 'm-bad', 'random-contributor'); await liftIt(r, 'm-other', 'maint1');
+  const rep = await r.writer().drain(); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /model-pause-lift-not-maintainer/); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /model-pause-lift-not-paused/);
+  assert.deepEqual(Object.keys((await controlLedger(r))!.modelPauses!), ['m-bad']);
+  await liftIt(r, 'm-bad', 'Maint1'); await r.writer({ env: 'mac' }).drain(); assert.equal((await controlLedger(r))!.modelPauses, undefined);
+});
+test('W-40: a pause record that cannot be read stops the merge rather than reading as "no pause": a retired local file with pauses, a competing control ledger, a ledger no writer authored', async () => {
+  const stop = async (prep: (r: Rig) => Promise<void> | void, cfg: Record<string, unknown> = {}) => {
+    const { r, n } = await setup(); await record(r, n); await prep(r); await request(r, n);
+    const rep = await r.writer(cfg).drain(); assert.equal(merged(r, n), false); return rep.processed.map((p) => p.reason ?? '').join(' | ') + (rep.haltReason ?? '');
+  };
+  assert.match(await stop(() => {}, { pauseGuard: () => 'model-pauses.json holds 1 pause(s) that were never migrated' }), /merge-pause-unreadable:model-pauses\.json holds 1/);
+  const led = (r: Rig) => encodeLedger({ ...newLedger(REPO, r.control, 'issue'), modelPauses: {} });
+  assert.match(await stop(async (r) => { await r.world.view(WRITER).createComment(r.control, led(r)); await r.world.view(WRITER).createComment(r.control, led(r)); }), /competing ledger|merge-pause-unreadable/);
+  assert.match(await stop(async (r) => { await r.world.view('x').createComment(r.control, led(r)); }), /non-writer identity|merge-pause-unreadable/);
 });
 
 // W-47 (#107): the writer reads the base branch's rules from the PR snapshot before it calls a PR eligible, and resolves linked issues only for what was confirmed merged.
@@ -144,4 +176,9 @@ test('W-47: a different head than the approved one was merged: the linked issue 
   const faults = new Faults(); for (const k of [2, 3, 4]) faults.onStall(`before-effect:${k}`, async () => { r.world.issues.get(n)!.pull!.head = 'othermerged0'; });
   await r.writer({}, faults).drain();
   assert.equal(r.world.issues.get(issue)!.state, 'open', 'a partly merged change leaves its issue open');
+});
+
+test('#100: the control issue now carries a ledger, and the sweep plans nothing for it (a pause record is never mistaken for work that is due)', async () => {
+  const { r } = await setup(); await pauseIt(r, 'm-bad'); await r.writer().drain(); assert.ok(await controlLedger(r));
+  const found = await planSweep(r.world.view('x'), r.cfg, { now: r.world.now() + 400 * 24 * 3600_000 }); assert.deepEqual(found.filter((f) => f.item === r.control), []);
 });

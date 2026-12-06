@@ -31,9 +31,9 @@ export async function writerDrain(c: Ctx): Promise<Result> {
   const pol = buildPolicy(cfg, cfgs.orders);
   const global = cfg.inbox.globalControl ? { store: be.open('writer', cfg.inbox.globalControl.repository) ?? store, issue: cfg.inbox.globalControl.issue } : null;
   const keyFile = str(c.flags, 'ledger-key-file'); const ledgerKey = keyFile ? readFileSync(keyFile, 'utf8').trim() : c.env.WARDEN_LEDGER_KEY;
-  const pst = optStorage(c, cfg.repository);   // W-40: the per-model pauses live in this instance's storage; a writer with no instance storage has none to read
+  const pst = optStorage(c, cfg.repository);   // #100: pauses live in the control issue's ledger, read by every writer; instance storage matters only for a retired local pause file that was never migrated
   const w = new Writer(store, defaultWriterConfig({
-    ...(pst ? { pause: fileModelPauseKV(pst) } : {}),
+    ...(pst ? { pauseGuard: () => { const n = Object.keys(fileModelPauseKV(pst).read()?.paused ?? {}).length; return n ? `model-pauses.json holds ${n} pause(s) that were never migrated into the control ledger: run \`warden model-pause migrate\`` : null; } } : {}),
     repository: cfg.repository, inboxIssue: cfg.inbox.inboxIssue, controlIssue: cfg.inbox.controlIssue, global, policy: pol,
     submitters: (str(c.flags, 'submitters') ?? be.submitLogin ?? SUBMIT_LOGIN).split(','), writerIdentities: (str(c.flags, 'writer-identities') ?? store.actor()).split(','),
     env: str(c.flags, 'env') ?? 'actions', holder: c.env.GITHUB_RUN_ID ? `run-${c.env.GITHUB_RUN_ID}` : 'writer-' + process.pid, ledgerKey, assignable: () => true,
