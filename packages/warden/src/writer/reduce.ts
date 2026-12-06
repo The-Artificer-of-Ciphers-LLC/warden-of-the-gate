@@ -1,4 +1,5 @@
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
+import { attentionFor, groupByClass } from '../verify/attention.ts';
 import { cleanFrozen } from '../verify/frozen.ts';
 import { cleanProvenance, provenanceText } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
@@ -403,7 +404,9 @@ function reviewPost(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const gates = c.policy.merge?.gates; const sevs = fs.map((f) => String(f.severity));
   const gated = (s: string) => s === 'blocker' || (gates ? gates[s as 'major' | 'minor' | 'nit'] : true);   // same gates the merge decision uses
   const conclusion = !fs.length ? 'success' as const : sevs.some(gated) ? 'action_required' as const : 'neutral' as const;
-  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; return u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number' ? `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it. ` : ''; };
+  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; if (!(u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number')) return ''; const fp = typeof f.fingerprint === 'string' && /^[0-9a-f]{8,16}$/.test(f.fingerprint) ? f.fingerprint : null;
+    // The maintainer's go/no-go (W-23): acting on the finding is the go; `/warden dismiss` is the no-go the dismiss command already provides, so the comment names it.
+    return `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it${fp ? `; to decide no-go, comment \`/warden dismiss ${fp}\`` : ''}. `; };
   const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${unconfirmed(f)}${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
   const inline = fs.filter((f) => f.inline === true).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
   const rest = fs.filter((f) => f.inline !== true).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
@@ -438,7 +441,7 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);
-  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead }] };
+  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead, record: { origin: v.origin, attention: groupByClass(attentionFor(pull.files, c.policy.orders.attention, c.policy.boundaries, { origin: v.origin, author: pull.author, maintainers: c.policy.maintainers }).after) } }] };
 }
 
 /** #100: record a per-model auto-merge pause on the control issue's ledger, so every writer reads it. Deterministic origin only; recording is idempotent (the first record is kept). The breaching model's family comes from the trusted config's profile for it, never from the intent: a model with a family pauses that family, one without pauses its exact id. Silent: the control issue gets no comment. */

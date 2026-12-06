@@ -76,3 +76,13 @@ test('W-23 maintainer-decides: a finding the reviewer is unsure of is posted mar
   assert.match(body, /Unconfirmed \(confidence 0\.2, below 0\.5\): a maintainer decides whether to act on it[^\n]*Because unsure/);
   assert.doesNotMatch(body, /Unconfirmed[^\n]*Because sure/);
 });
+
+test('W-23 go/no-go: an unconfirmed finding names the command that records the no-go; a confident one does not', async () => {
+  const { r, item } = mk(1); const f = (id: string, line: number, confidence: number, fingerprint: string) => ({ ...FIND(id, 'major', line, false), confidence, fingerprint }); const marker = MARKER({ findings: [f('sure', 2, 0.9, 'bbbb1111cccc2222'), f('unsure', 99, 0.2, 'aaaa1111bbbb2222')] });
+  const rec = reviewRecordIntent({ repo: 'acme/widgets', item, marker }); await r.send({ ...rec });
+  await r.send({ ...reviewPostIntent({ repo: 'acme/widgets', item, marker, causalAfter: makeIntent(rec).opid, uncertain: { option: 'maintainer-decides', minConfidence: 0.5 } }) });
+  await r.writer().drain(); await r.writer().drain();
+  const body = r.world.reviews[0].body;
+  assert.match(body, /Unconfirmed \(confidence 0\.2, below 0\.5\): a maintainer decides whether to act on it; to decide no-go, comment `\/warden dismiss aaaa1111bbbb2222`\. Because unsure/);
+  assert.doesNotMatch(body, /bbbb1111cccc2222/);
+});

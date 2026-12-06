@@ -77,9 +77,9 @@ export function renderRetroReport(p: RetroPacket, r: RetroResult, now: number): 
   return lines.join('\n');
 }
 /** Prepare the report as a branch (a PR when a publisher can open one). Documentation only: applying any proposal is a separate, reviewed change. */
-export async function prepareRetroBranch(o: { source: string; baseSha: string; report: string; now: number; author: { name: string; email: string }; publisher: PrPublisher; workRoot?: string }) {
+export async function prepareRetroBranch(o: { source: string; baseSha: string; report: string; now: number; author: { name: string; email: string }; publisher: PrPublisher; workRoot?: string; /** W-59: the digest of `read-after` changes goes the same way the retro report does, as its own report on its own branch. */ kind?: 'retro' | 'digest' }) {
   const root = o.workRoot ?? tmpdir(); mkdirSync(root, { recursive: true }); const work = mkdtempSync(join(root, 'warden-retro-')); const ws = join(work, 'ws');
-  try { cloneBase(o.source, ws, o.baseSha); const branch = `warden/retro-${iso(o.now).slice(0, 10)}`; branchFrom(ws, branch); mkdirSync(join(ws, 'docs/retro'), { recursive: true }); writeFileSync(join(ws, 'docs/retro', `RETRO-${iso(o.now).slice(0, 10)}.md`), o.report);
-    const sha = commitAll(ws, `Retro report ${iso(o.now).slice(0, 10)} (proposals only)`, o.author); return { branch, sha, pr: await o.publisher.open({ branch, sha, title: `Warden retro ${iso(o.now).slice(0, 10)}: proposals only`, body: o.report, workspace: ws, baseSha: o.baseSha }) };
+  try { cloneBase(o.source, ws, o.baseSha); const kind = o.kind ?? 'retro'; const stamp = kind === 'digest' ? iso(o.now).replace(/[:.]/g, '-') : iso(o.now).slice(0, 10); const branch = `warden/${kind}-${stamp}`; branchFrom(ws, branch); mkdirSync(join(ws, 'docs/retro'), { recursive: true }); writeFileSync(join(ws, 'docs/retro', `${kind === 'digest' ? 'DIGEST' : 'RETRO'}-${stamp}.md`), o.report);
+    const sha = commitAll(ws, kind === 'digest' ? `Digest of read-after changes ${stamp} (report only)` : `Retro report ${stamp} (proposals only)`, o.author); return { branch, sha, pr: await o.publisher.open({ branch, sha, title: kind === 'digest' ? `Warden digest ${stamp}: read-after changes (report only)` : `Warden retro ${stamp}: proposals only`, body: o.report, workspace: ws, baseSha: o.baseSha }) };
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
