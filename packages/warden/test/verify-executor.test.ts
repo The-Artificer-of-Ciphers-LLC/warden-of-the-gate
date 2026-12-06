@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compare, detectWeakening, evidenceFor, runChecks } from '../src/verify/executor.ts';
 import type { Check } from '../src/verify/executor.ts';
+import { freezeTests, snapshotFrozen } from '../src/verify/frozen.ts';
 
 /** The executor runs REAL commands inside the REAL Seatbelt boundary (macOS). Fixtures are tiny node:test projects. */
 const proj = (testBody: string) => { const d = mkdtempSync(join(tmpdir(), 'warden-ex-')); mkdirSync(join(d, 'test')); writeFileSync(join(d, 'sum.js'), 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i < n; i++) t += i; return t; };\n'); writeFileSync(join(d, 'test/sum.test.js'), testBody); return d; };
@@ -55,4 +56,28 @@ test('gate-weakening detection flags skipped tests, removed assertions, suppress
   const kinds = new Set(w.map((x) => x.kind));
   for (const k of ['skipped-test', 'removed-assertions', 'suppression-added', 'lint-rule-disabled', 'strictness-lowered', 'check-script-changed', 'threshold-lowered', 'ci-changed', 'test-removed']) assert.ok(kinds.has(k as never), k);
   assert.deepEqual(detectWeakening([f('src/feature.ts', '+export const a = 1;\n-export const a = 0;'), f('test/feature.test.js', "+  assert.strictEqual(a, 1);\n+  assert.strictEqual(b, 2);")]), []);
+});
+
+const PASSING_TEST = "const { test } = require('node:test'); test('always passes', () => {});\n";
+test('ADR 0014 layer 2: the executor runs its own frozen copy, so its result does not change if the workspace copy of the frozen test is altered, deleted or turned into a symlink', async (t) => {
+  const d = proj(BUG_TEST); t.after(() => rmSync(d, { recursive: true, force: true })); const other = mkdtempSync(join(tmpdir(), 'warden-ex-other-')); t.after(() => rmSync(other, { recursive: true, force: true }));
+  const frozen = freezeTests(d, ['test/sum.test.js'], 'base000'); const copy = snapshotFrozen(d, frozen, join(other, 'frozen'));
+  const run = async () => { const [r] = await runChecks({ workspace: d, revision: 'cand', checks, frozen: copy }); return { code: r.code, tail: r.outputTail.replace(/\d+(\.\d+)?ms/g, 'Nms').replace(/\/(private\/)?var\/[^\s:)]+/g, 'PATH') }; };
+  const clean = await run(); assert.equal(clean.code, 1, 'the frozen test fails against this code');
+  writeFileSync(join(d, 'test/sum.test.js'), PASSING_TEST);   // the workspace copy is altered so that it passes
+  assert.equal((await runChecks({ workspace: d, revision: 'cand', checks }))[0].code, 0, 'without the executor copy the altered test would give a pass');
+  assert.equal((await run()).code, clean.code, 'with it the result is the unaltered result'); assert.match((await run()).tail, /sumTo\(4\) is 1\+2\+3/, 'the frozen test is what ran');
+  rmSync(join(d, 'test/sum.test.js')); assert.equal((await run()).code, clean.code, 'deleted');
+  rmSync(join(d, 'test'), { recursive: true }); symlinkSync(other, join(d, 'test')); assert.equal((await run()).code, clean.code, 'the directory replaced by a symlink');
+  assert.ok(!existsSync(join(other, 'sum.test.js')), 'nothing was written through the symlink'); assert.ok(existsSync(join(other, 'frozen/test/sum.test.js')), 'the executor copy is intact');
+});
+
+test('the executor stage is removed after the run, and the workspace itself is never written by it', async (t) => {
+  const d = proj(BUG_TEST); t.after(() => rmSync(d, { recursive: true, force: true })); const other = mkdtempSync(join(tmpdir(), 'warden-ex-other-')); t.after(() => rmSync(other, { recursive: true, force: true }));
+  const copy = snapshotFrozen(d, freezeTests(d, ['test/sum.test.js'], 'base000'), join(other, 'frozen')); writeFileSync(join(d, 'test/sum.test.js'), PASSING_TEST);
+  const { readdirSync } = await import('node:fs'); const priv = mkdtempSync(join(tmpdir(), 'warden-ex-tmp-')); t.after(() => rmSync(priv, { recursive: true, force: true }));
+  const saved = process.env.TMPDIR; process.env.TMPDIR = priv; t.after(() => { if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved; });   // a private temp directory, so concurrent runs cannot be mistaken for a leak
+  await runChecks({ workspace: d, revision: 'cand', checks: [{ id: 'mk', kind: 'build', command: process.execPath, args: ['-e', "require('fs').writeFileSync('built.txt','x')"] }], frozen: copy });
+  assert.deepEqual(readdirSync(priv), [], 'no scratch left behind'); assert.ok(!existsSync(join(other, 'stage')), 'no stage left behind'); assert.ok(!existsSync(join(d, 'built.txt')), 'what the checks wrote went to the stage, not to the workspace');
+  assert.equal((await import('node:fs')).readFileSync(join(d, 'test/sum.test.js'), 'utf8'), PASSING_TEST, 'the workspace copy is left as it was (the digest check, not the executor, judges it)');
 });

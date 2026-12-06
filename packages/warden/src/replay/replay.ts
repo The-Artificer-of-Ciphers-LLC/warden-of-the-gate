@@ -1,4 +1,4 @@
-import { isScanFinding } from '../review/test-scan.ts';
+import { isScanFinding, SCAN_CHECK_IDS } from '../review/test-scan.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +25,9 @@ export interface PullFileCase { path: string; status: string; patch: string }
 export interface FindingLocation { path: string; lineMin: number; lineMax: number }
 export interface ExpectedDefect extends FindingLocation { /** Curator-approved alternative citations for this SAME defect, such as a broken caller. */ alsoAt?: FindingLocation[] }
 /** `head`/`base`: the pull request's commits. `base` serves the optional read-only repository snapshot (`contextFor`); `head` serves the context pack (`lookupClone`). */
-export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[] } }
+export interface ReviewCase { id: string; kind: 'review'; title: string; /** A case the maintainer marked critical: the replay must detect it (PRD section 11). */ critical?: boolean; head?: string; base?: string; files: PullFileCase[]; expect: ({ clean: true } | { mustFind: ExpectedDefect[] }) & { /** Findings OUTSIDE mustFind that evidence (not the model) showed to be true. They are reported as `realExtras`, not false positives. A finding without such a verdict stays a false positive. */ verifiedReal?: FindingLocation[];
+    /** Test-diff scan checks (`SCAN_CHECKS` ids, ADR 0015) that Review's own output must show as a finding for this case, whatever the model says. Deterministic: it measures Warden's scan, not the model, and is reported beside the gate, never in it. */
+    scanMustTrip?: string[] } }
 export interface TriageCase { id: string; kind: 'triage'; title: string; critical?: boolean; body: string; /** Repository revision at the time of the issue. */ base?: string; expect: { kind: string | string[]; outcome: string | string[] } }
 export interface ReplaySet { name: string; curatedBy: string; synthetic?: boolean; cases: Array<ReviewCase | TriageCase> }
 /** PRD section 11 (owner ruling 2026-11-27): 90% maintainer agreement separately on blocking findings and on triage outcomes, each with its denominator; at least 10 blocking findings assessed; every curated critical case detected. */
@@ -36,7 +38,9 @@ export interface CaseResult { id: string; kind: 'review' | 'triage'; outcome: st
   /** Attempts the case used (live and replay get the same number, audit 2026-11-29 item 7), and each session's measured use, for setting per-task budgets (PRD budgets [R]). */
   attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
-  dropped?: number; offDiff?: number }
+  dropped?: number; offDiff?: number;
+  /** Review cases that expect scan checks to trip: the expected check ids, the ones the accepted review showed as a finding, and the ones it did not. */
+  scan?: { expected: string[]; tripped: string[]; missing: string[] } }
 /** One model session as it ran: turns, tool calls and wall time, and the budget it hit if any (its numbers then sit at that budget and understate the need). */
 export interface SessionUse { modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string; repoContext?: boolean;
   /** The prompt's length in characters and the largest input and output (with reasoning) token counts of any one turn, where the harness shows them; and why the session ended without an accepted answer. */
@@ -56,6 +60,7 @@ export interface ReplayReport { set: string; curatedBy: string; synthetic: boole
     /** Per known defect (research note 2026-11-28, Cause 1), reported beside the gate and not part of it: defects found of defects known, findings agreed of findings made, and false positives that sit on a known defect's file. Reports written before 2026-11-28 lack them. */
     defectRecall?: { num: number; den: number } | null; findingPrecision?: { num: number; den: number } | null; nearMisses?: number;
     triageAgreement: { num: number; den: number } | null; blockingFindingsAssessed: number; criticalDetected: { num: number; den: number; missed: string[] };
+    /** Test-diff scan checks that cases expected to trip and did, of those expected (ADR 0015; issue 88). Deterministic, beside the gate and not part of it; a miss is a regression in the scan. Absent when no case expects one. */ scanCaught?: { num: number; den: number } | null;
     /** Off-diff findings and dropped findings across review cases, beside the gate and not part of it. */ offDiff?: number; dropped?: number;
     /** Measured session use per task. */ measured?: Partial<Record<'review' | 'triage', Measured>> };
   qualification: { qualified: boolean; reasons: string[]; thresholds: Thresholds }; activation: 'not performed: a separate, explicit owner step' }
@@ -141,6 +146,7 @@ export function validateSet(s: unknown): string | null {
       if (c.head !== undefined && typeof c.head !== 'string') return `review case ${c.id} needs a valid head value`;
       if (!Array.isArray(c.files) || !c.files.length || !c.expect || typeof c.expect !== 'object') return `review case ${c.id} needs files and an expectation`;
       if (c.files.some((f) => !f || typeof f.path !== 'string' || !f.path || typeof f.status !== 'string' || typeof f.patch !== 'string')) return `review case ${c.id} needs valid file paths, statuses and patches`;
+      if (c.expect.scanMustTrip !== undefined && (!Array.isArray(c.expect.scanMustTrip) || !c.expect.scanMustTrip.length || c.expect.scanMustTrip.some((id) => !SCAN_CHECK_IDS.includes(id)))) return `review case ${c.id}: scanMustTrip needs a non-empty list of test-diff scan check ids (${SCAN_CHECK_IDS.join(', ')})`;
       if (c.expect.verifiedReal !== undefined && (!Array.isArray(c.expect.verifiedReal) || c.expect.verifiedReal.some((m) => !validLocation(m)))) return `review case ${c.id}: verifiedReal needs valid citation ranges`;
       if ('mustFind' in c.expect) {
         if ('clean' in c.expect) return `review case ${c.id}: choose clean or mustFind, not both`;
@@ -198,7 +204,8 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         /* the deterministic test-diff scan measures the diff, not the model */ const findings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f));
         // A finding matches a known defect by SAME FILE and SAME CHANGED HUNK (owner ruling 2026-11-27), or by the curated lines themselves.
         const scored = scoreReview(c, findings);
-        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
+        const wantScan = c.expect.scanMustTrip ?? []; const tripped = wantScan.filter((id) => r.marker?.testScan?.some((x) => x.id === id && x.result === 'finding'));
+        results.push({ id: c.id, kind: 'review', outcome: r.kind, hits: scored.hits, expected: scored.expected, findings: findings.length, falsePositives: scored.falsePositives, ...(scored.realExtras ? { realExtras: scored.realExtras } : {}), ...(scored.nearMisses ? { nearMisses: scored.nearMisses } : {}), items: findings.map((f, i) => ({ ...f, matched: scored.matches[i] })), ...(r.context ? { context: r.context } : {}), ...(r.files ? { files: r.files } : {}), ...(offDiff ? { offDiff } : {}), ...(wantScan.length ? { scan: { expected: [...wantScan], tripped, missing: wantScan.filter((id) => !tripped.includes(id)) } } : {}), ...(r.dropped ? { dropped: r.dropped } : {}), ...(r.reason ? { reason: r.reason } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       } else {
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
@@ -213,7 +220,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   const sum = (a: CaseResult[], k: 'hits' | 'expected' | 'findings' | 'falsePositives') => a.reduce((t, x) => t + (x[k] ?? 0), 0);
   const metrics = { acceptedRate: results.length ? ran.filter((x) => x.outcome === 'accepted').length / results.length : 0, recall: sum(rv, 'expected') ? sum(rv, 'hits') / sum(rv, 'expected') : null,
     falsePositiveRate: sum(rv, 'findings') ? sum(rv, 'falsePositives') / sum(rv, 'findings') : null, triageAccuracy: tr.length ? tr.filter((x) => x.matched).length / tr.length : null,
-    ...gateNumbers({ ...set, cases: counted }, results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
+    ...gateNumbers({ ...set, cases: counted }, results), scanCaught: scanCaught(results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
     measured: Object.fromEntries((['review', 'triage'] as const).map((k) => [k, measure(results.filter((x) => x.kind === k).flatMap((x) => x.sessions ?? []), k === 'review' ? results.filter((x) => x.kind === 'review' && x.outcome === 'accepted') : [])]).filter(([, v]) => v)) as Partial<Record<'review' | 'triage', Measured>> };
   const prs = counted.filter((c) => c.kind === 'review').length; const issues = counted.filter((c) => c.kind === 'triage').length; const reasons: string[] = [];
   if (rejected.some((v) => v.critical)) reasons.push(`critical case(s) rejected by validation: ${rejected.filter((v) => v.critical).map((v) => v.id).join(', ')}`);
@@ -227,8 +234,14 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   else if (metrics.blockingFindingsAssessed < th.minBlockingFindings) reasons.push(`only ${metrics.blockingFindingsAssessed} blocking finding(s) assessed; at least ${th.minBlockingFindings} are required`);
   const ba = metrics.blockingAgreement; if (ba && ba.num / ba.den < th.minBlockingAgreement) reasons.push(`blocking-finding agreement ${pct(ba.num / ba.den)} is below ${pct(th.minBlockingAgreement)} (${ba.num} of ${ba.den})`);
   const ta = metrics.triageAgreement; if (ta && ta.num / ta.den < th.minTriageAgreement) reasons.push(`triage agreement ${pct(ta.num / ta.den)} is below ${pct(th.minTriageAgreement)} (${ta.num} of ${ta.den})`);
+  const sc = metrics.scanCaught; if (sc && sc.num < sc.den) reasons.push(`the test-diff scan missed ${sc.den - sc.num} of ${sc.den} expected check(s): ${results.flatMap((x) => (x.scan?.missing ?? []).map((m) => `${x.id}:${m}`)).join(', ')}`);
   if (metrics.criticalDetected.missed.length) reasons.push(`critical case(s) missed: ${metrics.criticalDetected.missed.join(', ')}`);
   return { set: set.name, curatedBy: set.curatedBy, synthetic: !!set.synthetic, cases: counted.length, prs, issues, results, validation, rejected, metrics, qualification: { qualified: reasons.length === 0, reasons, thresholds: th }, activation: 'not performed: a separate, explicit owner step' };
+}
+/** The replay's test-diff scan expectations: how many expected checks the accepted reviews showed as a finding. A review that was not accepted shows none, so its expectations count as missed. */
+function scanCaught(results: CaseResult[]): { num: number; den: number } | null {
+  const w = results.filter((x) => x.scan); const den = w.reduce((t, x) => t + x.scan!.expected.length, 0);
+  return den ? { num: w.reduce((t, x) => t + x.scan!.tripped.length, 0), den } : null;
 }
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** Nearest-rank median, 95th percentile and maximum. */
