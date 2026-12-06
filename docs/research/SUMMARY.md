@@ -1,5 +1,10 @@
 # Project Research Summary
 
+## TypeScript 7 migration of the lookup code (2026-12-05)
+
+[Moving the lookup code to TypeScript 7](TYPESCRIPT-7-MIGRATION-2026-12-05.md)
+compares what the `typescript@7.0.2` IPC API (`typescript/unstable/sync`) can do with what the lookup tier, the review context pack and the P0 lookup proof use. The API can open tsconfig projects behind a sandbox and find references. It has no go-to-definition, no go-to-implementation and no way to build a program from options, and it removes `moduleResolution: node10`. The migration therefore waits on owner decisions; `@typescript/typescript6` re-exports `typescript@^6` for compatibility. Primary sources and measured runs only.
+
 ## Dependabot auto-merge stalls under a strict policy (2026-12-05)
 
 [Dependabot auto-merge stall and its documented fixes](DEPENDABOT-AUTOMERGE-STALL-FIX.md)
