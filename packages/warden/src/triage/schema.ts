@@ -9,7 +9,7 @@ export type Kind = (typeof KINDS)[number]; export type Outcome = (typeof OUTCOME
 export interface Proposal { scope: string; acceptance: string[]; approach: string; affectedAreas: string[]; interfaces: string; migration: string; blastRadius: string; alternatives: string[]; unresolved: string[] }
 export interface TriageOutput {
   kind: Kind; outcome: Outcome; summary: string; severity?: 'blocker' | 'major' | 'minor' | 'nit'; risk?: 'low' | 'medium' | 'high' | 'uncertain'; quickWin?: boolean;
-  evidence?: Array<{ kind: 'reporter-claim' | 'citation' | 'observation'; detail: string }>; questions?: string[]; proposal?: Proposal; escalation?: string;
+  evidence?: Array<{ kind: 'reporter-claim' | 'citation' | 'observation' | 'prior-decision'; detail: string }>; questions?: string[]; proposal?: Proposal; escalation?: string;
 }
 // No length or count limits (owner ruling 2026-11-29: no limit that is not measured).
 const str = { type: 'string', minLength: 1 } as const;
@@ -18,7 +18,7 @@ export const triageResultSchema = {
   properties: {
     kind: { enum: [...KINDS] }, outcome: { enum: [...OUTCOMES] }, summary: str,
     severity: { enum: ['blocker', 'major', 'minor', 'nit'] }, risk: { enum: ['low', 'medium', 'high', 'uncertain'] }, quickWin: { type: 'boolean' },
-    evidence: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'detail'], properties: { kind: { enum: ['reporter-claim', 'citation', 'observation'] }, detail: str } } },
+    evidence: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'detail'], properties: { kind: { enum: ['reporter-claim', 'citation', 'observation', 'prior-decision'] }, detail: str } } },
     questions: { type: 'array', items: str },
     proposal: { type: 'object', additionalProperties: false, required: ['scope', 'acceptance', 'approach', 'affectedAreas', 'interfaces', 'migration', 'blastRadius', 'alternatives', 'unresolved'],
       properties: { scope: str, acceptance: { type: 'array', items: str }, approach: str, affectedAreas: { type: 'array', items: str }, interfaces: str, migration: str, blastRadius: str, alternatives: { type: 'array', items: str }, unresolved: { type: 'array', items: str } } },
