@@ -105,7 +105,7 @@ def clean: if . == null then "" else tostring | gsub("@"; "@​") end;
 + "- Alert: \(.html_url)\n"
 + "- Secret type: `\(.secret_type // "unknown")` (\(.secret_type_display_name | clean))\n"
 + "- Validity: `\(.validity // "unknown")`\n"
-+ "- Publicly leaked: \(.publicly_leaked // "unknown")\n"
++ "- Publicly leaked: \(if .publicly_leaked == null then "unknown" else .publicly_leaked | tostring end)\n"
 + "- Alert created: \(.created_at)\n"
 JQ
 
