@@ -24,12 +24,14 @@ const HARDEN_ENV: Record<string, string> = {
 };
 const DENY_ALL = { action: '*', resource: '*', effect: 'deny' as const };
 /** The id Warden registers its one configured model server under. It must not be an id OpenCode already knows: OpenCode merges a config provider into a
- *  built-in one of the same id, so the old id `lmstudio` pulled OpenCode's LM Studio catalogue models in beside the configured one. mlx-serve is the MVP
+ *  built-in one of the same id, so Warden's former provider id (the one OpenCode itself ships for a local model server) pulled OpenCode's catalogue models for that server in beside the configured one. mlx-serve is the MVP
  *  server (owner, 2026-11-28: "we are only using mlx-serve"), but the provider is the plain OpenAI-compatible endpoint at `baseURL`, whatever serves it. */
 export const LOCAL_PROVIDER_ID = 'mlx-serve';
 export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
-/** OpenCode's built-in local providers, which discover models on their own default ports. Denied by policy so the configured model is the only one registered. */
-export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
+/** OpenCode's built-in local provider that Warden denies by policy. The allowlist is the real containment: `judgeRouting` refuses any enabled provider other than the configured one, so
+ *  no further built-in id is named here. Live check (OpenCode 2.4.1, mlx-serve on :11234, a stand-in server on OpenCode's default LM Studio port): with no deny entry for that provider
+ *  OpenCode registered only the configured provider, so the entry was dropped. */
+export const BUILTIN_LOCAL_PROVIDERS = ['ollama'] as const;
 
 /** `reply-rejected`: a final reply that failed to parse or to fit the schema, kept for diagnosis. Emitted only to an opt-in trace sink (never to reports): `text` is the reply
  *  whole, `error` the parse or schema problem handed to the repair prompt. */
@@ -142,6 +144,7 @@ export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: strin
   const reasons: string[] = []; const providers = (Array.isArray(prov.body?.data) ? prov.body.data : []) as any[];
   for (const p of providers.filter((x) => x.activation === 'enabled')) {
     const c = classifyBaseURL(String(p.settings?.baseURL ?? '')); if (!c.local) reasons.push(`enabled provider "${p.id}" is non-local (${c.reason})`);
+    if (p.id !== expectedProvider) reasons.push(`enabled provider "${p.id}" is not Warden's "${expectedProvider}" (only the configured provider may be enabled)`);
   }
   if (def.status !== 200 || !def.body?.data) {
     const loading = prov.status === 200 && def.status === 200 && reasons.length === 0;   // providers or models may still be loading
