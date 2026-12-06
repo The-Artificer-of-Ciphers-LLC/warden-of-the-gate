@@ -10,6 +10,7 @@ import type { Intent, Receipt } from './protocol.ts';
 import { newLedger } from '../state/model.ts';
 import type { Effect, Ledger, OpRec } from '../state/model.ts';
 import { reduce } from './reduce.ts';
+import { linkedIssueResolution } from '../merge/gates.ts';
 import type { PolicySnapshot } from '../config/snapshot.ts';
 import { DEFAULT_MAX_OUTGOING_CHARS, OutgoingBlocked, checkOutgoingLabels, checkOutgoingText } from './outgoing.ts';
 import { expireApprovals, parseMaintainerCommand } from '../approvals/approvals.ts';
@@ -327,8 +328,14 @@ export class Writer {
       }
       if (!(await this.store.getPull(i.item)).merged) throw new Error('merge not confirmed by GitHub');   // never record merged before GitHub says so
     } else if (e.t === 'mark-merged') {
-      if (!(await this.store.getPull(i.item)).merged) throw new Error('cannot record merged: GitHub does not show it merged');
+      const got = await this.store.getPull(i.item);
+      if (!got.merged) throw new Error('cannot record merged: GitHub does not show it merged');
       l.state = 'merged';
+      // W-47 (PRD section 5 P4): linked issues are resolved only after GitHub confirms what merged, and only if it is the head the merge was bound to. A linked pull request (a replaced one) is not an issue and is left alone.
+      if (e.expectedHead !== undefined) for (const n of linkedIssueResolution(l.linked, got, { expectedHead: e.expectedHead }).resolve) {
+        const it = await this.store.getIssue(n); if (it.isPr || it.state === 'closed') continue;
+        await this.store.closeIssue(n); if ((await this.store.getIssue(n)).state !== 'closed') throw new Error(`close of linked issue #${n} not confirmed by GitHub`);
+      }
     } else if (e.t === 'close') {
       if (iss.state !== 'closed') await this.store.closeIssue(i.item);
       if ((await this.store.getIssue(i.item)).state !== 'closed') throw new Error('close not confirmed by GitHub');
