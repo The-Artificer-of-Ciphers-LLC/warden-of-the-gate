@@ -644,6 +644,98 @@
     ]
    },
    "basis": "maintainer label needs-info"
+  },
+  {
+   "number": 2052,
+   "title": "WSL2: `/gsd-new-progress` execution may leave project directory unresponsive and terminate shell sessions",
+   "labels": [
+    "bug",
+    "needs-info",
+    "Stale"
+   ],
+   "author": "potzotz",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-info"
+  },
+  {
+   "number": 3553,
+   "title": "Support worktree submodules in gsd-worktree-path-guard",
+   "labels": [
+    "enhancement",
+    "needs-reproduction"
+   ],
+   "author": "pierluca",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-reproduction, treated as needs-info by owner decision 2026-12-06 (not the needs-info label itself)"
+  },
+  {
+   "number": 3580,
+   "title": "requirements mark-complete over-marks sibling requirement IDs (marking NODE-08 also flipped NODE-07/NODE-09)",
+   "labels": [
+    "needs-reproduction"
+   ],
+   "author": "chendrizzy",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-reproduction, treated as needs-info by owner decision 2026-12-06 (not the needs-info label itself)"
+  },
+  {
+   "number": 47,
+   "title": "phase add returns phase_number 1 in milestones that list phases as bullet items (sequential-mode scan misses both ROADMAP and on-disk evidence)",
+   "labels": [
+    "bug",
+    "area: workflow",
+    "awaiting-retest",
+    "needs-info",
+    "needs-reproduction",
+    "Stale"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-info"
   }
  ]
 }
