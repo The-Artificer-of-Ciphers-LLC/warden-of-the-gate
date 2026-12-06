@@ -65,6 +65,9 @@ test('fingerprint: stable across a line shift, whitespace changes and a trailing
   assert.equal(fingerprint(F({ line: 32 }), shifted), base, 'same anchor text at a new line number');
   assert.equal(fingerprint(F({ id: 'F1-2' }), FILES), base, 'rule ignores case and a trailing counter');
   assert.equal(ruleOf('race-condition-3'), 'race-condition');
+  assert.equal(ruleOf('Race-2-3'), 'race'); assert.equal(ruleOf('a_1_2'), 'a'); assert.equal(ruleOf('a--1'), 'a-'); assert.equal(ruleOf('12'), '12'); assert.equal(ruleOf('x7y'), 'x7y');
+  // a long run of digits that does not end the id was exponential under the old nested-quantifier regex; the linear scan returns at once
+  assert.equal(ruleOf('0'.repeat(64) + '!'), '0'.repeat(64) + '!');
   assert.notEqual(fingerprint(F({ line: 11 }), FILES), base); assert.notEqual(fingerprint(F({ path: 'src/b.ts' }), FILES), base); assert.notEqual(fingerprint(F({ id: 'other' }), FILES), base);
 });
 
