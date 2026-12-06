@@ -8,7 +8,7 @@ label and close it like any other work.
 
 | Alert type | Covered | Why |
 | --- | --- | --- |
-| Code scanning (CodeQL security and quality rules) | Yes | The App token's `security-events: read` lists code scanning alerts. |
+| Code scanning (CodeQL security and quality rules) | Yes | The built-in token's `security-events: read` lists code scanning alerts. |
 | Dependabot alerts | Yes | The App token's `vulnerability-alerts: read` reads Dependabot alerts. |
 | Secret scanning alerts | Yes | The App token's `secret-scanning-alerts: read` reads them; the `GITHUB_TOKEN` cannot. See below. |
 
@@ -28,8 +28,8 @@ Sources (GitHub docs, read 2026-12-05):
 
 The workflow mints an installation token from the organization-owned App `taoc-dependabot-updater` (the same App and the same `APP_ID` organization
 variable, which holds the Client ID, and `APP_PRIVATE_KEY` secret as `dependabot-keep-current`) with `actions/create-github-app-token`, asking for exactly
-`issues: write`, `security-events: read`, `vulnerability-alerts: read` and `secret-scanning-alerts: read`. The App must be granted those permissions and
-the org install must accept them, or the token step fails and the run is red. An issue for a secret scanning alert carries only the alert URL, the
+`vulnerability-alerts: read` and `secret-scanning-alerts: read`, which the install already has. Issues and code scanning use the built-in `GITHUB_TOKEN`
+(`issues: write`, `security-events: read`). If the install lacked a requested permission the token step would fail and the run would be red. An issue for a secret scanning alert carries only the alert URL, the
 secret type, its validity and the leak flag, never the `secret` field the API returns. Alerts that already existed when this was added get an issue on the first run.
 
 ## When it runs
