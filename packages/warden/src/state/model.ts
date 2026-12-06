@@ -71,13 +71,17 @@ export type Effect =
   | { t: 'comment'; text: string }
   | { t: 'unassign'; login: string }
   | { t: 'merge'; expectedHead: string }
-  | { t: 'mark-merged'; /** The head the merge was bound to: linked issues resolve only if this is the head GitHub shows merged. */ expectedHead?: string }
+  | { t: 'mark-merged'; /** The head the merge was bound to: linked issues resolve only if this is the head GitHub shows merged. */ expectedHead?: string; /** W-59 (ADR 0020): what the post-merge digest needs, decided from the approved policy when the merge was requested. Absent on a plan recorded before it existed. */ record?: MergeRecordInput }
   | { t: 'close' }
   | { t: 'review'; commitId: string; body: string; comments: Array<{ path: string; line: number; body: string }> }
   | { t: 'check-run'; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string };
 
 /** A per-model auto-merge pause (ADR 0018, W-40). Kept on the instance control issue's ledger (`Ledger.modelPauses`), so every writer reads the same record. */
 export interface ModelPause { model: string; /** Set when the breaching model has a family: the pause then covers every model of that family (the record is kept under `Ledger.familyPauses`). */ family?: string; trigger: string; reason: string; at: string; evidence: string[] }
+
+/** W-59: the `read-after` paths a merged pull request changed, by attention class, and who it came from. Paths only; the digest reads the diff from GitHub when it is built. */
+export interface MergeRecordInput { origin: 'contributor' | 'factory' | 'automation'; attention: Array<{ class: string; paths: string[] }> }
+export interface MergeRecord extends MergeRecordInput { at: string; head: string }
 
 export interface Ledger {
   v: 1; repository: string; item: number; kind: ItemKind; epoch: number; seq: number;
@@ -90,13 +94,15 @@ export interface Ledger {
   /** Set by deliberate adoption: an existing draft was kept; policy closure does not apply to it. */
   draftDecision?: 'keep';
   /** Latest accepted AI review summary, recorded through a live-mode `review-record` intent (never in shadow). Severities only: no finding text is copied. */
-  review?: { head: string; base: string; verdict: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'>; /** parallel to `severities`: which finding each severity belongs to, so a dismissal can remove it */ fingerprints?: string[]; policyDigest?: string; /** tier, endpoint and exact model of the session that produced it (owner ruling 2026-11-27); absent on reviews recorded before it existed, never guessed */ provenance?: { tier: string; endpoint: string; model: string; harness: string }; acceptedAt: string };
+  review?: { head: string; base: string; verdict: string; severities: Array<'blocker' | 'major' | 'minor' | 'nit'>; /** parallel to `severities`: which finding each severity belongs to, so a dismissal can remove it */ fingerprints?: string[]; policyDigest?: string; /** tier, endpoint and exact model of the session that produced it (owner ruling 2026-11-27); absent on reviews recorded before it existed, never guessed */ provenance?: { tier: string; endpoint: string; model: string; /** the reviewer's family, from the trusted config's profile for that model when the review was recorded (W-29) */ family?: string; harness: string }; /** W-29: the model that wrote this pull request (`Ledger.writerModel`, with its family from the trusted config at the time of this verdict). Absent when no Warden session wrote the pull request, and on reviews recorded before it existed. */ writer?: { model: string; family?: string }; acceptedAt: string };
   /** W-40: the exact model id of the session that wrote this factory PR, recorded from the runner's preflight when Implement links the PR (never from the model's own claim). Absent on a PR not written by the factory, and on any recorded before it existed. */
   writerModel?: string;
   /** #100: the per-model auto-merge pauses in force, by exact model id. Only the ledger of the instance control issue carries it: a pause is an instance fact, not an item fact, and the ledger is the one record every writer (the Mac, an Actions runner) reads. */
   modelPauses?: Record<string, ModelPause>;
   /** Pauses by model family (`ModelPause.family`), keyed by the family name: every model whose profile names that family is paused. */
   familyPauses?: Record<string, ModelPause>;
+  /** W-59: written when GitHub confirms Warden's own merge. The weekly digest of `read-after` changes is built from this record. Nothing reads it to decide anything. */
+  merged?: MergeRecord;
   /** Set when the writer creates the ledger of the instance control issue. That ledger holds instance records (model pauses), not workflow state of an item: every consumer that enumerates ledgers ignores it (`isControlLedger`). */
   control?: true;
   /** A maintainer asked for a full review of this PR (`/warden review`); cleared when a review accepted after that moment is recorded. */

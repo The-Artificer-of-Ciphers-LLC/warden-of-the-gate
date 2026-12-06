@@ -1,11 +1,12 @@
 import type { Rule } from '../rules/table.ts';
 import type { TriageOutput } from './schema.ts';
 import { citationProblem } from './snapshot.ts';
+import { citedPriorProblem, priorIdOf } from '../retro/prior.ts';
 
 /** ADR 0028: the triage output rules, once. The prompt (slice.ts) states them from here, and
  *  `incomplete` runs the checks from here. */
 /** `snapshot`: repository path to line count, present only when Triage was given a repository snapshot. */
-export interface TriageCtx { snapshot?: ReadonlyMap<string, number> }
+export interface TriageCtx { snapshot?: ReadonlyMap<string, number>; /** The ids of the prior maintainer decisions the session was shown (W-48). */ prior?: ReadonlySet<string> }
 type T = Rule<TriageOutput, TriageCtx | undefined, string>;
 const when = (outcome: TriageOutput['outcome'], f: (o: TriageOutput) => string | null) => (o: TriageOutput) => (o.outcome === outcome ? f(o) : null);
 
@@ -33,4 +34,7 @@ export const TRIAGE_RULES: T[] = [
   { id: 'no-default-outcome', text: 'Do not default to likely-bug or feature-proposal: if the report fails the test for that outcome, pick a lower number above. kind, severity, risk and quickWin are independent: do not infer one from another. Do not claim you reproduced anything: you cannot run code.', check: 'judgment' },
   { id: 'citation-in-snapshot', text: null,   // stated by the snapshot paragraph of the prompt (CITATION_RULE_TEXT), which exists only when a snapshot does
     check: (o, ctx) => { if (!ctx?.snapshot) return null; for (const e of o.evidence ?? []) { if (e.kind !== 'citation') continue; const why = citationProblem(e.detail, ctx.snapshot); if (why) return why; } return null; } },
+  // W-48: stated by the prior-decisions paragraph of the prompt (priorPrompt), which exists only when the item has recorded decisions. The detail of a "prior-decision" item starts with the decision id.
+  { id: 'prior-decision-cited', text: null,
+    check: (o, ctx) => { const ids = (o.evidence ?? []).filter((e) => e.kind === 'prior-decision').map((e) => priorIdOf(e.detail)); return citedPriorProblem(ids, ctx?.prior); } },
 ];

@@ -1,9 +1,10 @@
 import type { Rule } from '../rules/table.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
+import { citedPriorProblem } from '../retro/prior.ts';
 
 /** ADR 0028: the review output rules, once. The prompt (prompt.ts) states them from here, and `reviewChecks` runs the checks from here. There is no numeric limit in the table: owner ruling 2026-11-29 and 2026-12-05, no limit unless the model's window defines it. */
 /** `inScope`: the pull request's changed files. `known`: every file the reviewer could read (the changed files, the head checkout under ./repo, the context pack); absent, only `inScope`. */
-export interface ReviewCtx { inScope: ReadonlySet<string>; known?: (path: string) => boolean; prior: readonly Finding[] }
+export interface ReviewCtx { inScope: ReadonlySet<string>; known?: (path: string) => boolean; prior: readonly Finding[]; /** The ids of the prior maintainer decisions the session was shown (W-48). */ priorIds?: ReadonlySet<string> }
 export interface Failure { reason: string; notice: string }
 type R = Rule<ReviewOutput, ReviewCtx, Failure>;
 
@@ -35,6 +36,9 @@ export const REVIEW_RULES: R[] = [
       const want = c.prior.map((f) => f.id).sort().join(','); const got = (o.revalidated ?? []).map((r) => r.id).sort().join(',');
       return want !== got ? { reason: 'revalidation-incomplete', notice: `A delta review must re-check every earlier finding (${want}); it addressed (${got || 'none'}). Rejected whole.` } : null;
     } },
+  // W-48: stated by the prior-decisions paragraph of the prompt (priorPrompt), which exists only when the pull request has recorded decisions.
+  { id: 'prior-decision-cited', text: null,
+    check: (o, c) => { const why = citedPriorProblem((o.priorDecisions ?? []).map((d) => d.id), c.priorIds); return why ? { reason: 'prior-decision-unknown', notice: `The review ${why}. Rejected whole.` } : null; } },
 ];
 
 /** A cited path that is not a plain repository-relative path: absolute, empty, or with a ".." part. */

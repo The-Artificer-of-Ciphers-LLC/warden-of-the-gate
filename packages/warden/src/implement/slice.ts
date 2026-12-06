@@ -12,7 +12,10 @@ import type { PolicySnapshot } from '../config/snapshot.ts';
 import { checkAuthorized } from '../approvals/approvals.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { IntentCore } from '../writer/protocol.ts';
+import { newLedger } from '../state/model.ts';
 import type { Ledger } from '../state/model.ts';
+import { cardIntent } from '../factory/post-card.ts';
+import { renderDecisionCard } from '../factory/decision-card.ts';
 import { branchFrom, changes, cloneBase, commitAll, copyPaths, git } from '../git/workspace.ts';
 import type { Change } from '../git/workspace.ts';
 import { compare, detectWeakening, evidenceFor, runChecks } from '../verify/executor.ts';
@@ -23,15 +26,15 @@ import { vetChanges } from '../factory/vet.ts';
 import { assertFactoryBranch, creditTrailers } from '../factory/takeover.ts';
 import type { PullCommit } from '../github/store.ts';
 import type { Weakening } from '../verify/executor.ts';
-import { iso } from '../util.ts';
-import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, propertyTests } from '../verify/frozen.ts';
-import type { FrozenSet } from '../verify/frozen.ts';
+import { iso, sha256 } from '../util.ts';
+import { DEFAULT_TEST_PATHS, freezeTests, isGuardedPath, isTestPath, nonTestChanges, frozenViolations, propertyTests, snapshotFrozen } from '../verify/frozen.ts';
+import type { FrozenCopy, FrozenSet } from '../verify/frozen.ts';
 import { boundaryClassesOf, boundaryHits } from '../verify/boundary.ts';
 import type { BoundaryHit } from '../verify/boundary.ts';
-import { likelyClasses } from '../factory/design-card.ts';
+import { likelyClasses, renderDesignCard } from '../factory/design-card.ts';
 import { DEFAULT_MUTATION, runMutation } from '../verify/mutation.ts';
-import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts } from '../verify/holdout.ts';
-import type { HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
+import { appendTally, DEFAULT_HOLDOUTS, loadHoldouts, runHoldouts, saveHoldouts, storeReach } from '../verify/holdout.ts';
+import type { AuthorUsage, HoldoutCfg, HoldoutResult } from '../verify/holdout.ts';
 import { readFileSync } from 'node:fs';
 import { citationFindings, citationsSchema, pinSpec, pinnedSpecSources, resolveCitations } from './citations.ts';
 import type { PinnedSpec } from './citations.ts';
@@ -122,10 +125,10 @@ export function buildImplementPrompt(it: IssueState, comments: Comment[], l: Led
 
 const checkFeedback = (results: CheckResult[]): string => results.map((r) => `--- check ${r.id}: ${r.command} ${r.args.join(' ')} (exit ${r.code}${r.timedOut ? ', timed out' : ''}) revision ${r.revision} ---\n${r.outputTail}`).join('\n');
 
-type Elig = { ok: false; notice: string; reason: string; exhaustedRelease?: () => Promise<unknown> } | { ok: true; it: IssueState; comments: Comment[]; l: Ledger; wk: string; kind: 'bug' | 'feature'; ownClaim: boolean; me: string; narrow: string[] };
+type Elig = { ok: false; notice: string; reason: string; exhaustedRelease?: () => Promise<unknown>; /** The proposed design to send the maintainer on the issue (ADR 0015): set only when the refusal is an unanswered design. */ designCard?: string } | { ok: true; it: IssueState; comments: Comment[]; l: Ledger; wk: string; kind: 'bug' | 'feature'; ownClaim: boolean; me: string; narrow: string[] };
 /** Everything that must be true BEFORE any session: shared by the real run and the dry-run plan so they cannot drift. */
 export async function eligibility(o: Pick<ImplementOpts, 'item' | 'policy' | 'cfg' | 'stopped' | 'clock' | 'intents'>, store: Store, rec: ImplRecord): Promise<Elig> {
-  const c = o.cfg; const now = o.clock ?? Date.now; const no = (notice: string, reason: string): Elig => ({ ok: false, notice, reason });
+  const c = o.cfg; const now = o.clock ?? Date.now; const no = (notice: string, reason: string, extra: { designCard?: string } = {}): Elig => ({ ok: false, notice, reason, ...extra });
   if (await o.stopped()) return no('Stopped. No new model or verification work starts until a maintainer resumes.', 'stopped');
   let it: IssueState; try { it = await store.getIssue(o.item); } catch { return no(`#${o.item} could not be read.`, 'unreadable'); }
   if (it.isPr || it.state !== 'open') return no(`#${o.item} is not an open issue.`, 'not-open-issue');
@@ -146,7 +149,7 @@ export async function eligibility(o: Pick<ImplementOpts, 'item' | 'policy' | 'cf
   }
   // ADR 0015: planned work that will cross a boundary class comes to the maintainer as a proposed design first (`warden design-card`); Warden builds on the answers. Read from the issue text by fixed rules.
   const need = likelyClasses(it, c.boundaries); const open = need.filter((x) => !l.designDecisions?.[x.class]);
-  if (open.length) return no(`A maintainer must answer the proposed design first (${open.map((x) => x.class).join(', ')}): run \`warden design-card --item ${o.item}\`, then answer on GitHub with /warden design <class> proceed|narrow|decline.`, 'needs-design-decision');
+  if (open.length) return no(`A maintainer must answer the proposed design first (${open.map((x) => x.class).join(', ')}): run \`warden design-card --item ${o.item}\`, then answer on GitHub with /warden design <class> proceed|narrow|decline.`, 'needs-design-decision', { designCard: renderDesignCard({ repo: c.repository, issue: it, ledger: l, classes: c.boundaries, posted: true }) });
   const declined = need.find((x) => l.designDecisions?.[x.class]?.pick === 'decline'); if (declined) return no(`A maintainer declined the proposed design for ${declined.class}: this issue is not built.`, 'design-declined');
   const narrow = need.filter((x) => l.designDecisions?.[x.class]?.pick === 'narrow').map((x) => x.class);
   const pol = evaluate(o.policy.orders, { task: 'implement', kind: wk, origin: 'factory', risk: l.facets.risk ?? 'uncertain' });
@@ -169,13 +172,21 @@ export async function planImplement(o: Pick<ImplementOpts, 'store' | 'item' | 'p
 }
 const fresh = (item: number): ImplRecord => ({ v: 1, item, attempts: { completed: 0, launchRetries: 0 }, log: [] });
 
+/** ADR 0015: a boundary card goes to the maintainer as a comment (through the writer), once per distinct card: the record remembers what it already sent, so a re-run does not post it again. A failure to send is logged and never blocks or fails the work. */
+async function postCard(o: Pick<ImplementOpts, 'cfg' | 'intents' | 'clock'>, rec: ImplRecord, card: 'decision' | 'design', item: number, itemKind: 'issue' | 'pr', head: string | undefined, text: string, note: (event: string, detail?: string) => void): Promise<void> {
+  const key = `${item}:${sha256(text).slice(0, 16)}`; if (rec.log.some((e) => e.event === `${card}-card-posted` && e.detail === key)) return;
+  try { await o.intents.submit(cardIntent({ repo: o.cfg.repository, item, itemKind, card, head, text, actor: o.cfg.factoryLogins[0], observedAt: iso((o.clock ?? Date.now)()), sourceKind: 'implement' })); note(`${card}-card-posted`, key); }
+  catch (e) { note(`${card}-card-failed`, String((e as Error).message)); }
+}
+
 export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
   const store = readOnly(o.store); const now = o.clock ?? Date.now; const c = o.cfg; const rec = o.kv.read(o.item) ?? fresh(o.item);
   const out = (kind: ImplKind, notice: string, extra: Partial<ImplOutcome> = {}): ImplOutcome => { const lt = rec.turns?.[rec.turns.length - 1]; if (lt && lt.attempt === rec.attempts.completed && lt.outcome === undefined) { lt.outcome = kind; o.kv.write(o.item, rec); } return outcome(kind, notice, extra); };
   const outcome = (kind: ImplKind, notice: string, extra: Partial<ImplOutcome> = {}): ImplOutcome => ({ kind, notice, attempts: { completed: rec.attempts.completed, max: c.maxAttempts, launchRetries: rec.attempts.launchRetries }, ...extra });
   const note = (event: string, detail?: string) => { rec.log.push({ at: iso(now()), event, detail }); o.kv.write(o.item, rec); };
   const blocked = (notice: string, reason: string) => { note('blocked', reason); return out('blocked', notice, { reason }); };
-  const el = await eligibility(o, store, rec); if (!el.ok) return el.exhaustedRelease ? (await el.exhaustedRelease(), blocked(el.notice, el.reason)) : blocked(el.notice, el.reason);
+  const el = await eligibility(o, store, rec); if (!el.ok && el.designCard) await postCard(o, rec, 'design', o.item, 'issue', undefined, el.designCard, note);
+  if (!el.ok) return el.exhaustedRelease ? (await el.exhaustedRelease(), blocked(el.notice, el.reason)) : blocked(el.notice, el.reason);
   const { it, comments, l, wk, kind, ownClaim, me, narrow } = el;
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] })); const refusal = classifyPreflight(pf, c.localModels);
   if (refusal) { rec.attempts.launchRetries++; return blocked(refusal, 'preflight'); }   // a failed LAUNCH uses its own persistent budget
@@ -207,28 +218,28 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     const vetFail = (vet: Extract<ReturnType<typeof vetChanges>, { ok: false }>) => fail('rejected', vet.notice, vet.reason, vet.weakening ? { evidence: { sufficient: false, reasons: vet.weakening.map((w) => `${w.kind}: ${w.path}`) } } : {});
     const revertCode = () => { for (const x of changes(ws, c.baseSha)) { if (isTestPath(x.path, globs)) continue; if (x.status === 'A') rmSync(join(ws, x.path), { force: true }); else git(ws, ['checkout', c.baseSha, '--', x.path]); } };
     const testIds = c.checks.filter((k) => k.kind === 'test').map((k) => k.id);
-    let frozen: FrozenSet | undefined; let model: FixOutput | undefined; let dispute: string | undefined; let denied: string[] = []; let pre: CheckResult[] = [];
+    let frozen: FrozenSet | undefined; let fcopy: FrozenCopy | undefined; let model: FixOutput | undefined; let dispute: string | undefined; let denied: string[] = []; let pre: CheckResult[] = [];
     for (let round = 1; round <= 2 && !model; round++) {
       const tr = await session('test', { dispute }); if (!tr.accepted) return dead(tr);
       const tch = changes(ws, c.baseSha); const tv = vetted(tch); if (!tv.ok) return vetFail(tv);
       const notTests = nonTestChanges(tch, globs); if (notTests.length) return fail('rejected', `The test session changed files that are not tests (${notTests.join(', ')}): only test files may change before the freeze.`, 'test-session-touched-code');
       pre = await runChecks({ workspace: ws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
       if (kind === 'bug' && pre.filter((r) => testIds.includes(r.id)).every((r) => r.code === 0)) return fail('rejected', 'The new tests pass on the unchanged base, so they do not reproduce the bug.', 'tests-pass-on-base');
-      frozen = freezeTests(ws, tch.filter((x) => x.status !== 'D').map((x) => x.path), c.baseSha); rec.frozen = frozen; note('tests-frozen', `${frozen.files.length} file(s) at ${c.baseSha.slice(0, 12)}`);
+      frozen = freezeTests(ws, tch.filter((x) => x.status !== 'D').map((x) => x.path), c.baseSha); rec.frozen = frozen; fcopy = snapshotFrozen(ws, frozen, join(work, 'frozen')); note('tests-frozen', `${frozen.files.length} file(s) at ${c.baseSha.slice(0, 12)}`);   // the executor's own copy, kept outside the workspace the fix session writes (ADR 0014 layer 2)
       const tracked = git(ws, ['ls-files']).split('\n').filter(Boolean); const deny = [...new Set([...frozen.files.map((f) => f.path), ...tracked.filter((p) => isGuardedPath(p, globs))])]; denied = deny;
       const fr = await session('fix', { deny, frozen: frozen.files.map((f) => f.path), feedback: checkFeedback(pre.filter((r) => r.code !== 0 || r.timedOut)) }); if (!fr.accepted) return dead(fr);
       const fo = fr.output as FixOutput;
       if (fo.testDispute) {
-        if (round === 2) return fail('rejected', `The fix session disputes a frozen test a second time (${fo.testDispute.path}: ${fo.testDispute.reason}): a maintainer decides which is right.`, 'test-dispute');
-        dispute = `${fo.testDispute.path}: ${fo.testDispute.reason}`; note('test-dispute', dispute); revertCode(); continue;   // one re-test round, then the test session decides
+        if (round === 2) { note('test-dispute', `${fo.testDispute.path}: ${fo.testDispute.reason} (second dispute: a maintainer decides)`); return fail('rejected', `The fix session disputes a frozen test a second time (${fo.testDispute.path}: ${fo.testDispute.reason}): a maintainer decides which is right.`, 'test-dispute'); }
+        dispute = `${fo.testDispute.path}: ${fo.testDispute.reason}`; note('test-dispute', `${dispute} (first dispute: one more test round)`); revertCode(); continue;   // one re-test round, then the test session decides
       }
       model = fo;
     }
-    if (!model || !frozen) return fail('rejected', 'No frozen tests and fix were produced.', 'no-change');
+    if (!model || !frozen || !fcopy) return fail('rejected', 'No frozen tests and fix were produced.', 'no-change');
     // ADR 0016 verify-and-continue: the executor, never the session, decides it is finished. Failing checks go back to a fresh fix session (same frozen inputs) as the executor's own
     // output, up to `loopTurns` sessions in all; the frozen digests are re-checked every turn and one change to them ends the attempt. Turns are part of this attempt, not rework or retries.
     const maxTurns = Math.max(1, c.loopTurns ?? Infinity); const fp = new Set(frozen.files.map((f) => f.path)); const weak: Weakening[] = [];
-    cloneBase(c.source, bws, c.baseSha); copyPaths(ws, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, never the fix session's own additions
+    cloneBase(c.source, bws, c.baseSha); copyPaths(fcopy.dir, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, from the executor's own copy, never the fix session's own additions or edits
     const base = await runChecks({ workspace: bws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
     // Loop monitor (src/implement/loop-monitor.ts): repeated state only, never a count, a clock or a token total. Escalation: a higher effort word for the next fix session, then the owner; the model is never changed here.
     const prof = (pf as PreflightReport).profile; const events: LoopEvent[] = []; let effortNow: string | undefined;
@@ -249,7 +260,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       if (!ch.some((x) => !isTestPath(x.path, globs))) return fail('rejected', 'The fix session changed no code.', 'no-change');
       const vet = vetted(ch); if (!vet.ok) return vetFail(vet);
       // Evidence comes ONLY from the trusted executor: candidate checks, and the frozen tests run against the unchanged base (fail-before).
-      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
+      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now, frozen: fcopy });   // the frozen tests run from the executor's copy, whatever the workspace holds at those paths
       cmp = compare(base, cand); const failing = cmp.filter((x) => x.candidate === 'fail' && (x.kind === 'test' || x.relation !== 'baseline-failure-persists'));   // the frozen tests fail on the base by design, so a failing test check always counts; other checks that already failed on the base do not
       rec.turns = [...(rec.turns ?? []), { attempt: rec.attempts.completed, turn, at: iso(now()), failing: failing.map((x) => x.id), limit: Number.isFinite(maxTurns) ? maxTurns : null, limitReached: turn >= maxTurns }]; o.kv.write(o.item, rec);
       if (!failing.length) break;
@@ -264,7 +275,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       turn++; note('loop-turn', `${turn}${Number.isFinite(maxTurns) ? `/${maxTurns}` : ''}: ${failing.map((x) => x.id).join(', ')}`);
       const feedback = checkFeedback(cand.filter((r) => failing.some((f) => f.id === r.id)));
       const fr = await session('fix', { deny: denied, frozen: [...fp], feedback, ...(effortNow ? { effort: effortNow } : {}) }); if (!fr.accepted) return dead(fr);
-      const fo = fr.output as FixOutput; if (fo.testDispute) return fail('rejected', `The fix session disputes a frozen test (${fo.testDispute.path}: ${fo.testDispute.reason}) after the checks failed: a maintainer decides which is right.`, 'test-dispute');
+      const fo = fr.output as FixOutput; if (fo.testDispute) { note('test-dispute', `${fo.testDispute.path}: ${fo.testDispute.reason} (after the checks failed: a maintainer decides)`); return fail('rejected', `The fix session disputes a frozen test (${fo.testDispute.path}: ${fo.testDispute.reason}) after the checks failed: a maintainer decides which is right.`, 'test-dispute'); }
       model = { ...model, ...fo };
     }
     const fin = model as ImplOutput; note('verified', `${turn} fix session(s)`);
@@ -288,18 +299,21 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     if (mut.status === 'ok' && mut.survivors.length) { const list = mut.survivors.map((s) => `${s.id} ${s.path}:${s.line} ${s.mutator}${s.replacement ? ` -> ${s.replacement}` : ''} (${s.status})`); return fail('insufficient-evidence', `Not opened: ${mut.survivors.length} surviving mutant(s) on changed lines, so the tests do not catch them: ${list.join('; ')}. A maintainer clears an equivalent one with /warden clear-mutant <id> <reason>.`, 'surviving-mutants', { evidence: { sufficient: false, reasons: list } }); }
     // ADR 0016 hidden acceptance checks, a PILOT for approved features: a separate holdout session (issue and base code only) writes checks into the operator store; the executor runs them on the candidate; only
     // pass or fail per id is shown. A failure gates nothing: it goes to the maintainer for a verdict.
-    let hold: HoldoutResult[] | null = null; let holdNote = '';
+    let hold: HoldoutResult[] | null = null; let holdNote = ''; let authored: AuthorUsage | undefined;
     if (c.holdouts?.enabled && c.holdoutDir && kind === 'feature') {
+      const reach = storeReach(c.holdoutDir, c.readonlyPaths ?? []);
       if (!c.holdouts.command) holdNote = 'no command is configured to run them';
+      else if (reach) holdNote = `a path granted to sessions (${reach}) reaches the operator store, so the checks are not run`;
       else try {
         const hdir = join(c.holdoutDir, String(o.item)); let checks = loadHoldouts(hdir);
         if (!checks.length) {
           const hws = join(work, 'holdout'); cloneBase(c.source, hws, c.baseSha); const hp = join(packet, 'holdout'); mkdirSync(hp); writeFileSync(join(hp, 'prompt.txt'), buildImplementPrompt(it, comments, l, kind, undefined, { phase: 'holdout' }));
           const hr = await runValidated(o.runner, { task: 'implement', item: o.item, packetDir: hp, workspace: { dir: hws, writable: true }, tools: { allow: IMPL_TOOLS }, resultSchema: implTestSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
+          if (hr.result) { const u = hr.result.usage; authored = { toolCalls: u.toolCalls, modelTurns: u.modelTurns, wallMs: u.wallMs, ...(u.maxInputTokens !== undefined ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens !== undefined ? { maxOutputTokens: u.maxOutputTokens } : {}) }; }
           if (!hr.accepted) holdNote = `the holdout session did not complete (${hr.reason})`;
           else { const hch = changes(hws, c.baseSha).filter((x) => x.status !== 'D'); if (!hch.length || nonTestChanges(hch, globs).length || hch.length > 6) holdNote = 'the holdout session wrote no usable checks (tests only, at most 6 files)'; else { saveHoldouts(hdir, hch.map((x) => ({ path: x.path, content: readFileSync(join(hws, x.path), 'utf8') }))); checks = loadHoldouts(hdir); } }
         }
-        if (checks.length) { const t0 = now(); hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length, ms: Math.max(0, now() - t0) }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
+        if (checks.length) { const t0 = now(); hold = await runHoldouts({ candidate: ws, checks, cfg: c.holdouts, readonlyPaths: c.readonlyPaths, now }); appendTally(join(c.holdoutDir, 'pilot.json'), { item: o.item, at: iso(now()), total: hold.length, failed: hold.filter((r) => !r.pass).length, ms: Math.max(0, now() - t0), ...(authored ? { author: authored } : {}) }); note('holdout', `${hold.filter((r) => r.pass).length}/${hold.length} passed`); }
       } catch (e) { holdNote = `the pilot could not run (${String((e as Error).message)})`; }
     }
     const door = doorFor(ch, fin.danger.door, c.boundaries);
@@ -319,6 +333,11 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     rec.pr = pr.number;
     for (const i of [{ kind: 'intake', item: pr.number, itemKind: 'pr', payload: { expect: 'needs-review' } }, { kind: 'link-pr', item: o.item, itemKind: 'issue', payload: { pr: pr.number } }, { kind: 'link-pr', item: pr.number, itemKind: 'pr', payload: { issue: o.item, factory: true, ...(provenanceOf(pf as PreflightReport, c.harness).model !== 'unknown' ? { model: provenanceOf(pf as PreflightReport, c.harness).model } : {}), frozen, failOnBase: pre.map((r) => ({ check: r.id, exit: r.code })), ...(hold && hold.length ? { holdout: hold } : {}) } }] as const)
       await o.intents.submit({ v: 1, kind: i.kind, repo: c.repository, item: i.item, itemKind: i.itemKind, origin: 'deterministic', source: { kind: 'implement', id: `${i.kind}:${o.item}:${pr.number}:${i.item}`, observedAt: iso(now()) }, actor: c.factoryLogins[0], payload: i.payload });
+    if (door.floor) {   // ADR 0015: every one-way door comes to the maintainer as a decision card; built from what this run just observed, posted in the form that links patches
+      try { const pull = await store.getPull(pr.number); const cl = newLedger(c.repository, pr.number, 'pr'); cl.facets = { risk: l.facets.risk, workKind: wk as never }; cl.linked = [o.item]; cl.frozen = { baseCommit: frozen!.baseCommit, files: frozen!.files.map((f) => ({ path: f.path, sha256: f.sha256 })) }; cl.frozenResult = pre.map((r) => ({ check: r.id, exit: r.code }));
+        await postCard(o, rec, 'decision', pr.number, 'pr', pull.head, renderDecisionCard({ repo: c.repository, pr: pull, ledger: cl, issue: it, boundaries: c.boundaries, testGlobs: globs, posted: true }), note);
+      } catch (e) { note('decision-card-failed', String((e as Error).message)); }
+    }
     note('opened', `#${pr.number}`); return out('opened', `Opened PR #${pr.number} on ${branch} (${door.door} door). It still needs Review and the merge gates: Implement claims neither.`, { pr, evidence: ev, ...(events.length ? { loop: { events } } : {}) });
   } finally { rmSync(work, { recursive: true, force: true }); }
 }

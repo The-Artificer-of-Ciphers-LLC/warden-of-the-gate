@@ -6,7 +6,9 @@ export interface IssueEvent { id: number; event: string; actor: string; label?: 
 
 /** Read-only pull request snapshot input. `head` is the commit the review is bound to; `ci` is a coarse summary of checks on that head. */
 /** `headRef`: the head branch name (read-only), needed to update a factory branch. */
-export interface PullFile { path: string; status: string; patch?: string }
+export interface PullFile { path: string; status: string; patch?: string; /** the path a renamed file had before (GitHub's `previous_filename`): a rename out of a human-gate path still touches it */ previousPath?: string }
+/** A workflow run the repository holds for approval (GitHub's `action_required`, first-time contributor on a fork). `pullNumbers` is what GitHub lists on the run, which is often empty for forks. */
+export interface WaitingRun { id: number; headSha: string; event: string; name: string; status: string; pullNumbers: number[] }
 export interface PullInfo { number: number; headRef?: string; head: string; base: string; title: string; author: string; draft: boolean; state: 'open' | 'closed'; merged: boolean; /** logins whose latest review is an approval */ approvals: string[]; ci: 'passing' | 'failing' | 'pending' | 'none'; files: PullFile[];
   /** W-47: what the base branch's rulesets require, as the store observed it: the raw `rules` array GitHub returns for the branch, or the reason it could not be read. Absent means not introspected (a store that cannot). */
   branchRules?: { rules: unknown } | { error: string };
@@ -57,6 +59,12 @@ export interface Store {
   closeIssue(n: number): Promise<void>;
   /** Merge bound to the head the caller decided on: GitHub refuses (409) when the head moved. Never a fallback to a different head. */
   mergePull(n: number, expectedHead: string): Promise<void>;
+  /** Workflow runs held for approval at `headSha` (read-only; GitHub `GET /actions/runs?status=action_required&head_sha=`). Optional: a store that cannot list leaves approval unavailable. */
+  listWaitingRuns?(headSha: string): Promise<WaitingRun[]>;
+  /** One workflow run by id (read-only), or null when GitHub has no such run. */
+  getRun?(runId: number): Promise<WaitingRun | null>;
+  /** Approve a held run (`POST /actions/runs/{id}/approve`). A write: refused by a read-only store. */
+  approveRun?(runId: number): Promise<void>;
   /** Tip commit of a branch (read-only). The factory starts from the TRUSTED default-branch tip, never from a contributor branch. */
   getBranchHead(branch: string): Promise<string>;
   /** A file's text at a commit (read-only), or null when it is not there, is binary or too large for the API. Optional: the reviewer then gets that file's patch, labeled why. */
@@ -66,7 +74,7 @@ export interface Store {
 }
 
 /** Write methods of Store; used by ReadOnlyStore and tests. */
-export const WRITE_METHODS = ['createComment', 'updateComment', 'deleteComment', 'addAssignee', 'removeAssignee', 'addLabel', 'removeLabel', 'createLabel', 'updateLabel', 'deleteLabel', 'createIssue', 'closeIssue', 'mergePull'] as const;
+export const WRITE_METHODS = ['createComment', 'updateComment', 'deleteComment', 'addAssignee', 'removeAssignee', 'addLabel', 'removeLabel', 'createLabel', 'updateLabel', 'deleteLabel', 'createIssue', 'closeIssue', 'mergePull', 'approveRun'] as const;
 
 export class ReadOnlyViolation extends Error { constructor(m: string) { super('READ-ONLY STORE: refused ' + m); } }
 /** Dry-run guard: every mutation throws. Wraps any Store, so "no repository mutation" is enforced, not promised. */

@@ -12,7 +12,7 @@ import type { PolicySnapshot } from '../config/snapshot.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { Ledger } from '../state/model.ts';
 import { changes, cloneBase, commitAll, git } from '../git/workspace.ts';
-import { DEFAULT_TEST_PATHS, frozenViolations, isGuardedPath, verifyFrozen } from '../verify/frozen.ts';
+import { DEFAULT_TEST_PATHS, frozenViolations, isGuardedPath, snapshotFrozen, verifyFrozen } from '../verify/frozen.ts';
 import { runChecks } from '../verify/executor.ts';
 import { vetChanges } from '../factory/vet.ts';
 import { assertFactoryBranch } from '../factory/takeover.ts';
@@ -72,6 +72,7 @@ export async function runRework(o: ReworkOpts): Promise<ReworkOutcome> {
     // ADR 0014: Rework keeps the freeze recorded on the PR's ledger when the factory opened it. A head whose frozen tests no longer match was changed outside Warden: no session starts and no cycle is spent.
     const globs = c.testPaths?.length ? c.testPaths : DEFAULT_TEST_PATHS; const fz = l.frozen ?? { baseCommit: pull.head, files: [] };
     const drift = verifyFrozen(ws, fz); if (drift.length) { rec.started--; return blocked(`The frozen acceptance tests on this branch no longer match the freeze recorded when it was opened (${drift.map((d) => `${d.path} ${d.kind}`).join(', ')}): the branch was changed outside Warden, so a maintainer decides. No session was started.`, 'frozen-drift'); }
+    const fcopy = snapshotFrozen(ws, fz, join(work, 'frozen'));   // the executor's own copy of the frozen tests, taken before the session can write anything
     const deny = [...new Set([...fz.files.map((f) => f.path), ...git(ws, ['ls-files']).split('\n').filter((p) => p && isGuardedPath(p, globs))])];
     writeFileSync(join(packet, 'prompt.txt'), buildReworkPrompt(pull, findings, fz.files.map((f) => f.path)));
     const res = await runValidated(o.runner, { task: 'rework', item: o.item, packetDir: packet, workspace: { dir: ws, writable: true, denyWrite: deny }, tools: { allow: IMPL_TOOLS }, resultSchema: reworkResultSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
@@ -83,7 +84,7 @@ export async function runRework(o: ReworkOpts): Promise<ReworkOutcome> {
     if (bad.length) { note('frozen-test-modified', bad.join(', ')); await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'rejected', notice: `The rework session changed tests or test configuration that were frozen (${bad.join(', ')}). Nothing was pushed and this consumes a rework cycle.`, reason: 'frozen-test-modified', open: findings.length }; }
     const vet = vetChanges({ changes: ch, policy: o.policy, task: 'rework', kind: String(l.facets.workKind ?? 'bug'), risk: l.facets.risk, maxFiles: c.maxFiles, maxPatchChars: c.maxPatchChars });
     if (!vet.ok) { note(vet.reason, vet.notice); await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: vet.reason === 'no-change' ? 'no-progress' : 'rejected', notice: `${vet.notice} This consumes a rework cycle: nothing was pushed.`, reason: vet.reason, open: findings.length }; }
-    const cand = await runChecks({ workspace: ws, revision: 'rework-candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
+    const cand = await runChecks({ workspace: ws, revision: 'rework-candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now, frozen: fcopy });
     if (cand.some((r) => r.code !== 0 || r.timedOut)) { note('checks-failed', cand.filter((r) => r.code !== 0).map((r) => r.id).join()); await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'no-progress', notice: `The reworked branch fails its checks (${cand.filter((r) => r.code !== 0 || r.timedOut).map((r) => r.id).join(', ')}); it is not pushed and this consumes a rework cycle.`, reason: 'checks-failed', open: findings.length }; }
     const open = findings.filter((f) => !out.addressed.includes(f.id)).length;
     const sha = commitAll(ws, `Rework #${o.item}: ${out.summary}`, c.factoryAuthor);

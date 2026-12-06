@@ -36,3 +36,11 @@ test('design-card is read-only and refuses a pull request or a missing item', as
   const n = Number((await e.sim('sim', 'issue', '--title', 'Add a table', '--body', 'migration in migrations/002.sql')).out.match(/created #(\d+)/)![1]); const r = await e.run('design-card', '--item', String(n)); assert.equal(r.code, 0, r.out + r.err); assert.match(r.out, /Question 1: database-schema/);
   const pr = Number((await e.sim('sim', 'issue', '--title', 'a pr', '--pr')).out.match(/created #(\d+)/)![1]); assert.equal((await e.run('design-card', '--item', String(pr))).code, 4);
 });
+test('W-30: design-card --post sends the card to the maintainer as a comment on the issue through the writer; without --post nothing is posted, and a card with nothing to ask posts nothing', async () => {
+  const e = await cliEnv(); const n = Number((await e.sim('sim', 'issue', '--title', 'Add a table', '--body', 'migration in migrations/002.sql')).out.match(/created #(\d+)/)![1]);
+  const cards = (item: number) => (e.worldJson().comments as Array<{ issue: number; c: { body: string; author: string } }>).filter((x) => x.issue === item && x.c.body.startsWith('<!-- warden-effect') && x.c.body.includes('# Proposed design: issue #'));
+  const dry = await e.run('design-card', '--item', String(n)); assert.equal(dry.code, 0); assert.match(dry.out, /local draft/); assert.equal(cards(n).length, 0, 'without --post nothing is posted');
+  const r = await e.json('design-card', '--item', String(n), '--post', '--drain'); assert.equal(r.code, 0, r.out); assert.equal(r.data.posted, true); assert.match(r.data.card, /a notification and grants nothing/);
+  assert.equal(cards(n).length, 1); assert.match(cards(n)[0].c.body, /\/warden design database-schema proceed/);
+  const none = Number((await e.sim('sim', 'issue', '--title', 'Fix', '--body', 'plain')).out.match(/created #(\d+)/)![1]); const nr = await e.json('design-card', '--item', String(none), '--post', '--drain'); assert.equal(nr.code, 0); assert.equal(nr.data.posted, false); assert.equal(cards(none).length, 0);
+});
