@@ -145,3 +145,18 @@ test('W-47: a different head than the approved one was merged: the linked issue 
   await r.writer({}, faults).drain();
   assert.equal(r.world.issues.get(issue)!.state, 'open', 'a partly merged change leaves its issue open');
 });
+
+// #107: classic branch protection is read beside the rulesets. A repository with protection and no ruleset must not read as "no rules".
+const CLASSIC = { protection: { required_status_checks: { strict: true, contexts: ['build'], checks: [{ context: 'build', app_id: null }] }, required_pull_request_reviews: { required_approving_review_count: 0, require_code_owner_reviews: false } } };
+test('#107: classic-only protection (no ruleset) gates the merge on its required check and strict policy', async () => {
+  const none = await tryMerge((p) => { p!.branchRules = { rules: [] }; p!.branchProtection = CLASSIC; p!.checks = []; p!.behindBase = false; }); assert.equal(merged(none.r, none.n), false); assert.match(none.reasons, /required check "build" has no result/);
+  const behind = await tryMerge((p) => { p!.branchRules = { rules: [] }; p!.branchProtection = CLASSIC; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = true; }); assert.equal(merged(behind.r, behind.n), false); assert.match(behind.reasons, /behind its base/);
+  const ok = await tryMerge((p) => { p!.branchRules = { rules: [] }; p!.branchProtection = CLASSIC; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = false; }); assert.equal(merged(ok.r, ok.n), true);
+});
+test('#107: ruleset and classic protection together take the stricter reading; an unreadable classic read stops the merge', async () => {
+  const both = await tryMerge((p) => { p!.branchRules = RULES; p!.branchProtection = { protection: { required_status_checks: { strict: false, contexts: ['lint'] } } }; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = false; });
+  assert.equal(merged(both.r, both.n), false); assert.match(both.reasons, /required check "lint" has no result/);
+  const unprotected = await tryMerge((p) => { p!.branchRules = RULES; p!.branchProtection = { protection: null }; p!.checks = [{ name: 'build', state: 'passing' }]; p!.behindBase = false; }); assert.equal(merged(unprotected.r, unprotected.n), true);
+  const e = await tryMerge((p) => { p!.branchRules = RULES; p!.branchProtection = { error: 'GET protection -> 403' }; }); assert.equal(merged(e.r, e.n), false); assert.match(e.reasons, /merge-branch-rules-unreadable:GET protection -> 403/);
+  const a = await tryMerge((p) => { p!.branchProtection = { protection: { required_pull_request_reviews: { required_approving_review_count: 2 } } }; }); assert.equal(merged(a.r, a.n), false); assert.match(a.reasons, /required GitHub approvals 2/);
+});

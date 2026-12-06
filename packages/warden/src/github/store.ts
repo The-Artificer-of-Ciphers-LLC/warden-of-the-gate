@@ -10,6 +10,8 @@ export interface PullFile { path: string; status: string; patch?: string }
 export interface PullInfo { number: number; headRef?: string; head: string; base: string; title: string; author: string; draft: boolean; state: 'open' | 'closed'; merged: boolean; /** logins whose latest review is an approval */ approvals: string[]; ci: 'passing' | 'failing' | 'pending' | 'none'; files: PullFile[];
   /** W-47: what the base branch's rulesets require, as the store observed it: the raw `rules` array GitHub returns for the branch, or the reason it could not be read. Absent means not introspected (a store that cannot). */
   branchRules?: { rules: unknown } | { error: string };
+  /** #107: the base branch's classic branch protection (`GET /branches/{branch}/protection`), read alongside the rulesets. `protection: null` means GitHub answered that the branch is not protected (the one 404 that means so); `error` is any other failure, never read as "not protected". Absent means not introspected. */
+  branchProtection?: { protection: unknown } | { error: string };
   /** W-47: the result of each check run at `head`, by name (the rules' named checks are matched against these). Absent means not observed. */
   checks?: Array<{ name: string; state: 'passing' | 'failing' | 'pending' }>;
   /** W-47: whether `head` is behind the base branch. Absent means unknown. */
