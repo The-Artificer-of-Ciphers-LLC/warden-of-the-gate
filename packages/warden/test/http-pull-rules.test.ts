@@ -39,3 +39,23 @@ test('a branch with no rules reads as an empty rules list, and a current head is
   const s = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [`/repos/acme/widgets/compare/main...${'h'.repeat(40)}`]: { json: { behind_by: 0 } } }));
   try { const p = await s.store.getPull(7); assert.deepEqual(p.branchRules, { rules: [] }); assert.equal(p.behindBase, false); } finally { s.close(); }
 });
+
+// #107: classic branch protection is read beside the rulesets. 404 "Branch not protected" is the only 404 that means no protection.
+const PROT = '/repos/acme/widgets/branches/main/protection';
+test('getPull reads classic protection: a 200 body is carried, "Branch not protected" is null, anything else is an error', async () => {
+  const body = { required_status_checks: { strict: true, contexts: ['build'], checks: [{ context: 'build', app_id: null }] } };
+  const a = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: { json: body } }));
+  try { const p = await a.store.getPull(7); assert.deepEqual(p.branchProtection, { protection: body }); assert.deepEqual(p.branchRules, { rules: [] }); } finally { a.close(); }
+  const b = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: { status: 404, json: { message: 'Branch not protected' } } }));
+  try { assert.deepEqual((await b.store.getPull(7)).branchProtection, { protection: null }); } finally { b.close(); }
+  const c = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: { status: 404, json: { message: 'Branch not found' } } }));
+  try { const p = await c.store.getPull(7); assert.ok(p.branchProtection && 'error' in p.branchProtection && /404/.test(p.branchProtection.error)); } finally { c.close(); }
+  const d = await serve(base({ '/repos/acme/widgets/rules/branches/main': { json: [] }, [PROT]: { status: 403, json: { message: 'Resource not accessible by integration' } } }));
+  try { const p = await d.store.getPull(7); assert.ok(p.branchProtection && 'error' in p.branchProtection && /403/.test(p.branchProtection.error)); } finally { d.close(); }
+});
+test('a base branch name with a slash is URL-encoded for the protection read', async () => {
+  const routes = base({ '/repos/acme/widgets/rules/branches/release%2F1.x': { json: [] }, '/repos/acme/widgets/branches/release%2F1.x/protection': { status: 404, json: { message: 'Branch not protected' } } });
+  (routes['/repos/acme/widgets/pulls/7'] as { json: { base: { ref: string } } }).json.base.ref = 'release/1.x';
+  const s = await serve(routes);
+  try { const p = await s.store.getPull(7); assert.deepEqual(p.branchProtection, { protection: null }); assert.ok(s.seen.includes('/repos/acme/widgets/branches/release%2F1.x/protection')); } finally { s.close(); }
+});

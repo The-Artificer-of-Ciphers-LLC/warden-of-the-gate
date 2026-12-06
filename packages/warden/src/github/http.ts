@@ -48,9 +48,13 @@ export class HttpStore implements Store {
     // W-47: what the base branch's rulesets require, which check results exist at the head, and whether the head is behind the base. A read that fails is reported, never read as "no rules" / "not behind".
     const baseRef = String(p.base.ref);
     let branchRules: PullInfo['branchRules']; try { branchRules = { rules: await this.paged(`/rules/branches/${encodeURIComponent(baseRef)}`) }; } catch (e) { branchRules = { error: String((e as Error).message ?? e) }; }
+    // #107: classic branch protection, the other place a branch's requirements live. GitHub answers 404 "Branch not protected" when there is none; any other failure (including a different 404) is reported, never read as "not protected".
+    let branchProtection: PullInfo['branchProtection'];
+    try { branchProtection = { protection: (await this.req('GET', `/branches/${encodeURIComponent(baseRef)}/protection`)).json }; }
+    catch (e) { const err = e as Error & { status?: number; json?: { message?: unknown } }; branchProtection = err.status === 404 && /not protected/i.test(String(err.json?.message ?? '')) ? { protection: null } : { error: String(err.message ?? e) }; }
     const checks = runs.map((r: any): NonNullable<PullInfo['checks']>[number] => ({ name: String(r.name), state: r.status !== 'completed' ? 'pending' : ['success', 'neutral', 'skipped'].includes(r.conclusion) ? 'passing' : 'failing' }));
     let behindBase: boolean | undefined; try { const cmp = (await this.req('GET', `/compare/${encodeURIComponent(baseRef)}...${p.head.sha}`)).json; if (typeof cmp?.behind_by === 'number') behindBase = cmp.behind_by > 0; } catch { /* unknown stays unknown */ }
-    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files, branchRules, checks, ...(behindBase === undefined ? {} : { behindBase }) };
+    return { number: n, headRef: p.head.ref, head: p.head.sha, base: p.base.sha, title: p.title, author: p.user?.login ?? 'unknown', draft: !!p.draft, state: p.state, merged: !!p.merged, approvals: [...latest].filter(([, s]) => s === 'APPROVED').map(([l]) => l), ci, files, branchRules, branchProtection, checks, ...(behindBase === undefined ? {} : { behindBase }) };
   }
   async getIssue(n: number) { return this.is((await this.req('GET', `/issues/${n}`)).json); }
   async listIssues(o: { state?: 'open' | 'closed' | 'all' } = {}) { return (await this.paged('/issues', `state=${o.state ?? 'open'}`)).map(this.is); }
