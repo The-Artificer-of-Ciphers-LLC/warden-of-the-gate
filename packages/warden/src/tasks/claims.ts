@@ -6,6 +6,7 @@ import { parseMaintainerCommand } from '../approvals/approvals.ts';
 import { submit } from '../writer/journal.ts';
 import type { Journal } from '../writer/journal.ts';
 import type { Ledger } from '../state/model.ts';
+import { isControlLedger } from '../state/model.ts';
 import { iso } from '../util.ts';
 
 /** Claim task (deterministic backstop for the `/warden claim` doorbell): find open, ready, unowned issues with an unedited `/warden claim` comment, and submit
@@ -18,7 +19,7 @@ export async function planClaims(rawStore: Store, cfg: WardenConfig, o: { skip?:
   const issues = o.items?.length ? await Promise.all(o.items.map((n) => store.getIssue(n))) : await store.listIssues({ state: 'open' });
   for (const it of issues.filter((i) => !i.isPr && i.state === 'open' && !(o.skip ?? new Set()).has(i.number))) {
     const cs = await store.listComments(it.number); const l = cs.filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
-    if (!l || l.state !== 'ready' || l.owner || l.paused) continue;
+    if (!l || isControlLedger(l) || l.state !== 'ready' || l.owner || l.paused) continue;
     const c = cs.filter((x) => !machinery(x.body) && x.updatedAt === x.createdAt && parseMaintainerCommand(x.body)?.kind === 'claim').sort((a, b) => a.id - b.id)[0];
     if (!c) continue;
     if (it.assignees.some((a) => a !== c.author)) { skipped.push({ item: it.number, why: `already assigned on GitHub to ${it.assignees.join(', ')}` }); continue; }

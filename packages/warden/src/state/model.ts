@@ -95,6 +95,8 @@ export interface Ledger {
   writerModel?: string;
   /** #100: the per-model auto-merge pauses in force, by exact model id. Only the ledger of the instance control issue carries it: a pause is an instance fact, not an item fact, and the ledger is the one record every writer (the Mac, an Actions runner) reads. */
   modelPauses?: Record<string, ModelPause>;
+  /** Set when the writer creates the ledger of the instance control issue. That ledger holds instance records (model pauses), not workflow state of an item: every consumer that enumerates ledgers ignores it (`isControlLedger`). */
+  control?: true;
   /** A maintainer asked for a full review of this PR (`/warden review`); cleared when a review accepted after that moment is recorded. */
   forceReview?: { by: string; at: string };
   /** Findings a maintainer dismissed (`/warden dismiss <fingerprint>`); a dismissed finding stays dismissed while its code is unchanged (the fingerprint includes the anchor text). */
@@ -158,3 +160,6 @@ export function canOverride(kind: ItemKind, from: string, to: string): { ok: tru
   return { ok: true };
 }
 export function stateLabel(labelStates: Record<string, string>, state: string): string | undefined { return labelStates[state]; }
+
+/** The instance control issue's ledger carries pauses, not the workflow state of an item, so nothing that enumerates ledgers (triage, review, claims, sweep, reconcile, adoption, cards, retro, status, metrics) may treat it as work. */
+export const isControlLedger = (l: Ledger | null | undefined): boolean => !!l && (l.control === true || l.modelPauses !== undefined);

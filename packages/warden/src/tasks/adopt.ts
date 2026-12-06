@@ -1,3 +1,4 @@
+import { isControlLedger } from '../state/model.ts';
 import type { Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
 import type { WardenConfig } from '../config/load.ts';
@@ -23,6 +24,7 @@ export async function inventory(rawStore: Store, cfg: WardenConfig, o: { now: nu
   const store = readOnly(rawStore); const skip = o.skip ?? new Set<number>(); const items: InventoryItem[] = [];
   for (const it of (await store.listIssues({ state: 'open' })).filter((i) => !skip.has(i.number))) {
     const led = (await store.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean);
+    if (isControlLedger(led)) continue;   // the control issue is instance storage, never work
     if (led && !isFresh(led)) continue;   // already has Warden state (a ledger left by a rejected early intent does not count)
     const d = decideIntake(it, { draftsAllowed: cfg.drafts.allowed });
     items.push({ item: it.number, kind: it.isPr ? 'pr' : 'issue', title: it.title, author: it.author, assignees: it.assignees, labels: it.labels, draft: !!it.draft, createdAt: it.createdAt,

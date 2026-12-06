@@ -11,7 +11,7 @@ import { citationFindings } from '../implement/citations.ts';
 
 /** ADR 0018 (decided 2026-11-26, W-40): a breach pauses auto-merge for THAT model. Its other work continues, but its verdicts cannot make a pull request eligible for auto-merge until the pause is lifted. Only a maintainer lifts it,
  *  and only after the model passes its replay tests again; the live rate drifting back never lifts it. A model is identified by the exact model id that verdict provenance (`Provenance.model`) and the replay report (`model`) record.
- *  Wired (W-40, #100): the citation trigger in `implement/slice.ts` (a `model-pause` intent), the pauses on the control issue's ledger read by every writer, the writer's model on the pull request ledger (`writerModel`, recorded at `link-pr`), `pauseBlocks` in `evaluateMerge`, and `warden model-pause list|lift|migrate` (`commands/model-pause.ts`). Not built: the `family` grouping (the endpoint registry has no such field), the Retro flag, and scorecard triggers (W-41, W-42). */
+ *  Wired (W-40, #100): the citation trigger in `implement/slice.ts` (a `model-pause` intent), the pauses on the control issue's ledger read by every writer, the writer's model on the pull request ledger (`writerModel`, recorded at `link-pr`), `pauseBlocks` in `evaluateMerge`, and `warden model-pause list|lift|migrate` (`commands/model-pause.ts`). The Retro flag reads the pauses from the control ledger (`retro/gather.ts`). A pause is keyed by the exact model id, as ADR 0018 words it ("for that model"); the scorecard triggers (W-41, W-42) submit a `model-pause` intent with their own `trigger` through `PauseRequest`. */
 export type { ModelPause };
 export interface PauseFile { v: 1; paused: Record<string, ModelPause> }
 export interface PauseKV { read(): PauseFile | null; write(f: PauseFile): void }
@@ -37,11 +37,12 @@ export function pauseModel(kv: PauseKV, o: { model: string; trigger: string; rea
 }
 export const pausedModels = (kv: PauseKV): ModelPause[] => Object.values(load(kv).paused);
 
-/** The merge-gate reasons, or []: a paused model wrote or reviewed this pull request, or a verdict's model is unknown while any pause is in force (it cannot be shown not to be the paused one). `writer` absent is not checked. */
+/** The merge-gate reasons, or []: a paused model wrote or reviewed this pull request, or a verdict's model is unknown while any pause is in force (it cannot be shown not to be the paused one). `writer` null or absent means no Warden session wrote the pull request (a contributor's), which is not checked; a Warden-written pull request whose model was not named is `unknown`, which blocks like an unnamed verdict. */
 export function pauseBlocks(kv: PauseKV, involved: { writer?: string | null; reviewers: readonly string[] }): string[] {
   const paused = load(kv).paused; if (!Object.keys(paused).length) return [];
   const out: string[] = [];
-  if (involved.writer && paused[involved.writer]) out.push(`auto-merge is paused for ${involved.writer}, which wrote this pull request (${paused[involved.writer].reason})`);
+  if (involved.writer && !named(involved.writer)) out.push('the model that wrote this pull request cannot be named (unknown) while a model pause is in force');
+  else if (involved.writer && paused[involved.writer]) out.push(`auto-merge is paused for ${involved.writer}, which wrote this pull request (${paused[involved.writer].reason})`);
   for (const m of new Set(involved.reviewers)) {
     if (!named(m)) out.push('a verdict on this pull request cannot be attributed to a model (unknown) while a model pause is in force');
     else if (paused[m]) out.push(`auto-merge is paused for ${m}, which reviewed this pull request (${paused[m].reason})`);
@@ -91,10 +92,12 @@ export function pauseIntent(o: { repo: string; controlIssue: number; model: stri
     source: { kind: 'model-pause', id: o.source ?? `${o.model}:${o.trigger}:${o.evidence?.join(',') ?? ''}`, observedAt: iso(o.now) },
     payload: { model: o.model, trigger: o.trigger, reason: o.reason, evidence: [...(o.evidence ?? [])], ...(o.at ? { at: o.at } : {}) } };
 }
-/** The intent that ends a pause (`model-pause-lift`). The writer re-checks that the actor is a configured maintainer and that the model is paused; the replay requirement is checked by `liftPause` in the command, which has the replay reports. */
-export function liftIntent(o: { repo: string; controlIssue: number; model: string; actor: string; replay: string; now: number }): IntentCore {
-  return { v: 1, kind: 'model-pause-lift', repo: o.repo, item: o.controlIssue, itemKind: 'issue', origin: 'deterministic', actor: o.actor,
-    source: { kind: 'model-pause-lift', id: `${o.model}:${o.replay}`, observedAt: iso(o.now) }, payload: { model: o.model, replay: o.replay } };
+/** The `/warden lift-pause MODEL REPLAY` comment text that carries a lift. The writer reads the comment itself, so the maintainer is whoever GitHub says wrote it. */
+export const liftComment = (model: string, replay: string): string => `/warden lift-pause ${model} ${replay}`;
+/** The intent that ends a pause (`model-pause-lift`). Its source is the maintainer's own comment on the control issue (`comment`: id and creation time as GitHub reports them); the writer re-reads it and accepts the actor only when the comment's GitHub author is that actor, unedited, and the actor is a configured maintainer. The replay requirement is checked by `liftPause` in the command, which has the replay reports, before the comment is posted. */
+export function liftIntent(o: { repo: string; controlIssue: number; model: string; actor: string; replay: string; comment: { id: number; createdAt: string } }): IntentCore {
+  return { v: 1, kind: 'model-pause-lift', repo: o.repo, item: o.controlIssue, itemKind: 'issue', origin: 'maintainer', actor: o.actor,
+    source: { kind: 'gh-comment', id: String(o.comment.id), observedAt: o.comment.createdAt }, payload: { model: o.model, replay: o.replay } };
 }
 
 /** What the Implement slice calls on a breach: record the pause (through the writer, on the control ledger) and say what happened. `requested`: an intent was submitted; the pause is in force once a writer applies it. */

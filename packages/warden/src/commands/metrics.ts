@@ -5,6 +5,7 @@ import { latestReplayFile } from '../metrics/pilot.ts';
 import type { StoredReport } from '../metrics/pilot.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { Ledger } from '../state/model.ts';
+import { isControlLedger } from '../state/model.ts';
 import { redact } from '../util.ts';
 import { PROMOTION, readTally } from '../verify/holdout.ts';
 
@@ -31,7 +32,7 @@ export async function metrics(c: Ctx): Promise<Result> {
     const states: Record<string, { n: number; oldestDays: number }> = {}; const byModel: Record<string, number> = {}; let reviewed = 0; let unrecorded = 0;
     for (const it of await store.listIssues({ state: 'open' })) {
       if ([cfg.inbox.inboxIssue, cfg.inbox.controlIssue].includes(it.number)) continue;
-      const lc = (await store.listComments(it.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const l = lc ? (parseLedger(lc.body) as Ledger | null) : null; if (!l) continue;
+      const lc = (await store.listComments(it.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const l = lc ? (parseLedger(lc.body) as Ledger | null) : null; if (!l || isControlLedger(l)) continue;
       const key = `${l.kind}:${l.state}`; const age = days(now - Date.parse(it.createdAt ?? new Date(now).toISOString())); const s = states[key] ?? { n: 0, oldestDays: 0 }; s.n++; s.oldestDays = Math.max(s.oldestDays, age); states[key] = s;
       if (l.review) { reviewed++; const p = l.review.provenance; if (p) { const k = `${p.model} @ ${p.tier}`; byModel[k] = (byModel[k] ?? 0) + 1; } else unrecorded++; }
     }

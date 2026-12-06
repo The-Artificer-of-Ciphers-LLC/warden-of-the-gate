@@ -132,7 +132,7 @@ export async function run(c: Ctx): Promise<Result> {
       // P5 Retro (manual, local): narrow PROPOSALS from this instance's own evidence. Nothing is applied, merged, posted or trained on.
       const { gatherRetro } = await import('../retro/gather.ts'); const rs = await import('../retro/slice.ts');
       const wd = str(c.flags, 'window-days'); const days = wd === undefined ? undefined : Number(wd); if (days !== undefined && (!Number.isInteger(days) || days < 1)) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task retro: --window-days must be a positive integer (omit it to read the whole history)' };
-      const packet = await gatherRetro(st, store, { now: c.now(), ...(days !== undefined ? { windowDays: days } : {}) });
+      const packet = await gatherRetro(st, store, { now: c.now(), controlIssue: cfg.inbox.controlIssue, ...(days !== undefined ? { windowDays: days } : {}) });
       if (c.flags['dry-run']) return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', packet: { decisions: packet.decisions.length, denials: packet.denials.length, escapes: packet.escapes.length, outcomes: packet.outcomes }, mutations: 0 }, text: `task retro (dry-run): ${packet.decisions.length} decision(s), ${packet.denials.length} denial(s), ${packet.escapes.length} escape(s) in the last ${days} day(s); no model call, nothing written` };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const r = await rs.runRetro({ packet, runner, budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, packetRoot: st.path('retro', 'packets'), stopped: () => ctl.stopped || local.stopped, signal: abort.signal, clock: c.now });

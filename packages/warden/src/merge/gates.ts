@@ -128,7 +128,7 @@ export function evaluateMerge(i: MergeInput): MergeVerdict {
     if (open.includes('blocker')) block.push('an open blocker finding always gates merge');
     for (const sev of ['major', 'minor', 'nit'] as const) if (i.gates[sev] && open.includes(sev)) block.push(`an open ${sev} finding gates merge (configured gate on)`);
   }
-  if (i.pause) block.push(...pauseBlocks(i.pause, { writer: l.writerModel, reviewers: m ? [m.model ?? 'unknown'] : [] }));
+  if (i.pause) block.push(...pauseBlocks(i.pause, { writer: l.writerModel ?? (l.owner?.kind === 'factory' ? 'unknown' : null), reviewers: m ? [m.model ?? 'unknown'] : [] }));
   if (pull.ci !== 'passing') wait.push(`required checks are ${pull.ci}`);
   // W-47: the branch's own rules. A named required check must be seen passing at this head; a missing result is never read as a pass.
   if (i.rules.requiredChecks?.length) {

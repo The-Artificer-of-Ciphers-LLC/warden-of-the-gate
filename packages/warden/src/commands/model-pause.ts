@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { buildPolicy } from '../config/snapshot.ts';
-import { fileModelPauseKV, liftIntent, liftPause, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
+import { fileModelPauseKV, liftComment, liftIntent, liftPause, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
 import type { ModelPause } from '../merge/model-pause.ts';
 import { Journal, submit } from '../writer/journal.ts';
 import { LEDGER_MARK, makeIntent, parseLedger } from '../writer/protocol.ts';
@@ -50,7 +50,12 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
   const r = liftPause(kv, { model, actor, maintainers: pol.maintainers, replays: readReplayReports(st.path('replay')), now: c.now(), audit: () => {} });
   if (!r.ok) { st.securityAudit('model-pause-lift-refused', { model, actor, reason: r.reason }); return { code: 1, data: { ...r }, text: `model-pause: not lifted: ${r.note}` }; }
   const replay = readReplayReports(st.path('replay')).filter((x) => x.report.model === model && !x.report.synthetic).map((x) => x.file).at(-1) ?? 'unknown';
-  try { await submitOne(liftIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, model, actor, replay, now: c.now() })); }
+  try {
+    // The maintainer's own comment is the proof: it is posted with the maintainer's session (on GitHub, the one `--operator-auth gh` proved), and the writer accepts the lift only if GitHub names that actor as its author.
+    const posted = await reader.createComment(cfg.inbox.controlIssue, liftComment(model, replay));
+    if (posted.author.toLowerCase() !== actor.toLowerCase()) return { code: 4, data: {}, text: `model-pause lift: the session that posted the lift is ${posted.author}, not the selected maintainer ${actor}; the pause stays in force` };
+    await submitOne(liftIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, model, actor: posted.author, replay, comment: { id: posted.id, createdAt: posted.createdAt } }));
+  }
   catch (e) { return { code: 4, data: {}, text: `model-pause lift: ${(e as Error).message}; the pause stays in force` }; }
   st.securityAudit('model-pause-lift-requested', { model, actor, replay });
   if (c.flags.drain) await writerDrain(c);

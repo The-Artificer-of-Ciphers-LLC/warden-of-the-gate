@@ -452,11 +452,12 @@ function modelPauseRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const at = typeof pl.at === 'string' && Number.isFinite(Date.parse(pl.at)) ? Date.parse(pl.at) : c.now;
   return { accept: true, plan: [], apply: (led) => { pauseModel(ledgerPauseKV(led), { model, trigger: pl.trigger as string, reason: pl.reason as string, evidence: pl.evidence as string[] | undefined, now: at }); } };
 }
-/** #100: end a pause. Only a configured maintainer, and only a model that is paused. The passing replay that must precede a lift is checked by `warden model-pause lift` (it has the replay reports); the actor is the submitter's claim, as for every deterministic intent. */
+/** #100: end a pause. Only a configured maintainer, and only a model that is paused. The passing replay that must precede a lift is checked by `warden model-pause lift` (it has the replay reports); the actor is proven by GitHub: the intent's source is an unedited `/warden lift-pause MODEL REPLAY` comment on the control issue, and the writer checks that its author is the actor (`verifySource`). */
 function modelPauseLift(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const silent = (reason: string): Decision => ({ accept: false, reason, plan: [] });
-  if (i.origin !== 'deterministic') return silent('model-pause-origin');
+  if (i.origin !== 'maintainer') return silent('model-pause-origin');
   if (c.controlIssue === undefined || i.item !== c.controlIssue) return silent('model-pause-not-control-issue');
+  if (!c.sourceVerified) return silent('model-pause-lift-unverified-source');   // the writer re-reads the control issue comment: GitHub's author of an unedited `/warden lift-pause` comment is the actor
   if (!i.actor.trim() || !c.policy.maintainers.some((m) => m.toLowerCase() === i.actor.toLowerCase())) return silent('model-pause-lift-not-maintainer');
   const model = String((i.payload as { model?: unknown }).model ?? '');
   if (!l.modelPauses?.[model]) return silent('model-pause-lift-not-paused');
@@ -541,5 +542,5 @@ function linkPr(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const factory = (i.payload as { factory?: boolean }).factory === true; const frozen = factory && !l.frozen ? cleanFrozen((i.payload as { frozen?: unknown }).frozen) : null;
   const hrRaw = (i.payload as { holdout?: unknown }).holdout; const hr = Array.isArray(hrRaw) && hrRaw.length > 0 && hrRaw.length <= 20 && hrRaw.every((e) => e && typeof e.id === 'string' && /^[0-9a-f]{10}$/.test(e.id) && typeof e.pass === 'boolean') ? (hrRaw as Array<{ id: string; pass: boolean }>).map((e) => ({ id: e.id, pass: e.pass })) : null;
   const frRaw = (i.payload as { failOnBase?: unknown }).failOnBase; const fr = Array.isArray(frRaw) && frRaw.length <= 8 && frRaw.every((e) => e && typeof e.check === 'string' && e.check.length <= 40 && (e.exit === null || Number.isInteger(e.exit))) ? (frRaw as Array<{ check: string; exit: number | null }>).map((e) => ({ check: e.check, exit: e.exit })) : null;
-  return { accept: true, plan: [], apply: (led) => { led.linked = [...led.linked, pl.issue as number]; if (factory && !led.owner) led.owner = { kind: 'factory', id: i.actor, opid: i.opid }; if (factory && writerModel && !led.writerModel) led.writerModel = writerModel; if (frozen) led.frozen = frozen; if (frozen && fr) led.frozenResult = fr; if (factory && !led.holdout && hr) led.holdout = { results: hr }; } };
+  return { accept: true, plan: [], apply: (led) => { led.linked = [...led.linked, pl.issue as number]; if (factory && !led.owner) led.owner = { kind: 'factory', id: i.actor, opid: i.opid }; if (factory && !led.writerModel) led.writerModel = writerModel ?? 'unknown'; if (frozen) led.frozen = frozen; if (frozen && fr) led.frozenResult = fr; if (factory && !led.holdout && hr) led.holdout = { results: hr }; } };
 }

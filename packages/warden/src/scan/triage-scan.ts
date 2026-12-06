@@ -4,6 +4,7 @@ import { readOnly } from '../github/store.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { Ledger } from '../state/model.ts';
+import { isControlLedger } from '../state/model.ts';
 import { revisionOf, runTriage, triageInvalidation } from '../triage/slice.ts';
 import type { TriageKV, TriageOutcome } from '../triage/slice.ts';
 import type { ReviewConfig } from '../review/slice.ts';
@@ -22,6 +23,7 @@ export async function eligibleIssues(store: Store, o: Pick<TriageScanOpts, 'kvFo
   for (const it of (await ro.listIssues({ state: 'open' })).filter((i) => !i.isPr && !o.skip?.has(i.number) && (!o.only || o.only.includes(i.number)))) {
     const comments = await ro.listComments(it.number);
     const l = comments.filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
+    if (isControlLedger(l)) continue;                       // instance storage, never work
     if (!l) { skipped.push({ item: it.number, why: 'no Warden state: run intake or adopt first' }); continue; }
     if (l.state !== 'needs-triage') { skipped.push({ item: it.number, why: `state ${l.state} is not awaiting triage` }); continue; }
     const rec = o.kvFor(it.number).read(it.number);

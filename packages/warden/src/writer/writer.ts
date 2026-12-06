@@ -134,9 +134,11 @@ export class Writer {
         if (this.cfg.holdMs) await sleep(this.cfg.holdMs);
         let progressed = false;
         for (const c of pending.slice(0, this.cfg.maxIntentsPerRun)) {
+          if (this.receipted.has(c.id)) continue;                      // already decided early (a model pause applied ahead of a merge decision)
           const r = await this.processIntent(c);
           if (r) { rep.processed.push(r); if (r.result !== 'deferred' && r.result !== 'retry') progressed = true; }   // a retry is for the next drain: with no pass cap, counting it as progress would loop forever on an effect that always fails
         }
+        for (const r of this.early.splice(0)) { rep.processed.push(r); if (r.result !== 'deferred' && r.result !== 'retry') progressed = true; }
         if (!progressed) break;
       }
     } catch (e) {
@@ -172,6 +174,17 @@ export class Writer {
     this.receipted.add(c.id);
   }
 
+  /** #100 ordering: a model pause already in the inbox when a merge is decided is applied BEFORE that decision, wherever it sits in the inbox, so a pause submitted earlier than a merge decision can never be missed by it. Lifts are not applied early (a lift only loosens, and it waits its turn). */
+  private early: Processed[] = [];
+  private async applyPendingPauses(self: number): Promise<void> {
+    const { pending } = await this.scan();
+    for (const pc of pending) {
+      if (pc.id === self || this.receipted.has(pc.id)) continue;
+      const p = parseIntent(pc, this.cfg.policy.maxIntentBytes);
+      if (!p.ok || p.intent.kind !== 'model-pause') continue;
+      const r = await this.processIntent(pc); if (r) this.early.push(r);
+    }
+  }
   private async processIntent(c: Comment): Promise<Processed | null> {
     const pol = this.cfg.policy;
     const p = parseIntent(c, pol.maxIntentBytes);
@@ -187,7 +200,7 @@ export class Writer {
     if ((iss.isPr ? 'pr' : 'issue') !== intent.itemKind) return this.rejectNow(c, intent, `item-kind-mismatch:${iss.isPr ? 'pr' : 'issue'}`);
 
     let l = await this.loadLedger(intent.item);
-    if (!l) { l = newLedger(this.cfg.repository, intent.item, intent.itemKind); await this.commit(l, 'create'); }
+    if (!l) { l = newLedger(this.cfg.repository, intent.item, intent.itemKind); if (intent.item === this.cfg.controlIssue) l.control = true; await this.commit(l, 'create'); }
     const known = l.ops[intent.opid];
 
     if (known && (known.status === 'applied' || known.status === 'rejected' || known.status === 'failed')) {
@@ -209,6 +222,7 @@ export class Writer {
         }
         if (dep.status !== 'applied') return this.finalizeReject(c, intent, l, 'causal-predecessor-' + dep.status, null);
       }
+      if (intent.kind === 'merge-request') await this.applyPendingPauses(c.id);
       expireApprovals(l, this.store.now());
       if (l.paused && !['note', 'resume-scope', 'critical-escape'].includes(intent.kind)) return this.finalizeReject(c, intent, l, 'scope-paused', null);   // a paused scope accepts only notes and an explicit maintainer resume
       if (iss.state === 'closed' && intent.kind !== 'note' && intent.kind !== 'reconcile') return this.finalizeReject(c, intent, l, 'item-closed', null);
@@ -254,7 +268,7 @@ export class Writer {
       const cmd = sc0 ? parseMaintainerCommand(sc0.body) : null;
       return !!sc0 && sc0.author === i.actor && sc0.updatedAt === sc0.createdAt && cmd?.kind === i.kind && (i.kind === 'release' || claimant?.id === i.actor);
     }
-    if (i.kind !== 'approval-decision' && i.kind !== 'override' && i.kind !== 'hold' && i.kind !== 'hold-release' && i.kind !== 'resume-scope' && i.kind !== 'force-review' && i.kind !== 'dismiss-finding' && i.kind !== 'clear-mutant' && i.kind !== 'holdout-verdict' && i.kind !== 'design-decision') return true;
+    if (i.kind !== 'approval-decision' && i.kind !== 'override' && i.kind !== 'hold' && i.kind !== 'hold-release' && i.kind !== 'resume-scope' && i.kind !== 'force-review' && i.kind !== 'dismiss-finding' && i.kind !== 'clear-mutant' && i.kind !== 'holdout-verdict' && i.kind !== 'design-decision' && i.kind !== 'model-pause-lift') return true;
     if (i.source.kind !== 'gh-comment') return false;
     const sc = (await this.store.listComments(i.item)).find((c) => c.id === Number(i.source.id));
     if (!sc || sc.author !== i.actor || sc.updatedAt !== sc.createdAt) return false;

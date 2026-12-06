@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { rig, REPO, WRITER } from './helpers.ts';
+import type { Rig } from './helpers.ts';
+import { cliEnv } from './cli-env.ts';
+import { InstanceStorage } from '../src/storage/instance.ts';
+import { newLedger, isControlLedger } from '../src/state/model.ts';
+import { encodeLedger, parseLedger, LEDGER_MARK } from '../src/writer/protocol.ts';
+import { planSweep, planReconcile, intakeDryRun } from '../src/tasks/registry.ts';
+import { planClaims } from '../src/tasks/claims.ts';
+import { inventory } from '../src/tasks/adopt.ts';
+import { syncCards } from '../src/discord/sync.ts';
+import { eligibleIssues } from '../src/scan/triage-scan.ts';
+import { gatherRetro, hasEvidence, packetIds } from '../src/retro/gather.ts';
+import { renderRetroReport, validateRetro } from '../src/retro/slice.ts';
+import { pauseBlocks } from '../src/merge/model-pause.ts';
+import type { PauseKV } from '../src/merge/model-pause.ts';
+import { pauseIntent, pauseModel, fileModelPauseKV } from '../src/merge/model-pause.ts';
+
+/** #100 closure: the unknown writer, the ordering of a pause against a merge decision, the proof of who lifts, the Retro flag, and every consumer that enumerates ledgers ignoring the control issue's. */
+const NOW0 = Date.parse('2026-12-06T00:00:00Z');
+const setup = async () => {
+  const r = rig({ mode: 'live' }); const n = r.world.addIssue({ isPr: true, title: 'docs fix', author: 'contrib1' });
+  r.world.issues.get(n)!.pull = { head: 'headaaaa0000', base: 'basebbbb0000', ci: 'passing', files: [{ path: 'docs/guide.md', status: 'modified' }] };
+  await r.world.view('x').addLabel(n, 'warden:merge-ready');
+  const l = newLedger(REPO, n, 'pr'); l.state = 'merge-ready'; l.facets = { risk: 'low', workKind: 'documentation' };
+  await r.world.view(WRITER).createComment(n, encodeLedger(l));
+  return { r, n };
+};
+const record = (r: Rig, n: number) => r.send({ kind: 'review-record', item: n, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: 'headaaaa0000', base: 'basebbbb0000', verdict: 'no findings', severities: [], policyDigest: r.policy.digest, provenance: { tier: 'local-unverified', endpoint: '127.0.0.1:1', model: 'm-good', harness: 'opencode 2.2.7' } } });
+const request = (r: Rig, n: number, id = 'm1') => r.send({ kind: 'merge-request', item: n, itemKind: 'pr', origin: 'deterministic', actor: 'warden-actions', payload: { expectedHead: 'headaaaa0000' }, source: { kind: 'event', id, observedAt: new Date(r.world.now()).toISOString() } });
+const pauseIt = (r: Rig, model: string) => r.send({ kind: 'model-pause', item: r.control, itemKind: 'issue', origin: 'deterministic', actor: 'warden-implement', payload: { model, trigger: 'unresolved-citation', reason: 'cited a rule that does not exist', evidence: [] } });
+const merged = (r: Rig, n: number) => r.world.issues.get(n)!.pull!.merged === true;
+const ledgerOf = async (r: Rig, n: number) => { const c = (await r.world.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK))!; return { c, l: parseLedger(c.body)! }; };
+const factoryOwned = async (r: Rig, n: number, writerModel?: string) => { const { c, l } = await ledgerOf(r, n); l.owner = { kind: 'factory', id: 'warden-implement', opid: 'o1' }; if (writerModel) l.writerModel = writerModel; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l)); };
+
+// ---- (4) a writer whose model is unknown is recorded and checked against a pause
+test('#100: a Warden-written pull request whose model was not named is recorded as unknown and blocks while any pause is in force; a contributor pull request is not a Warden writer', async () => {
+  const a = await setup(); await record(a.r, a.n); await factoryOwned(a.r, a.n); await pauseIt(a.r, 'm-other'); await a.r.writer().drain();
+  await request(a.r, a.n); const rep = await a.r.writer().drain();
+  assert.equal(merged(a.r, a.n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /the model that wrote this pull request cannot be named \(unknown\) while a model pause is in force/);
+  const b = await setup(); await record(b.r, b.n); await pauseIt(b.r, 'm-other'); await b.r.writer().drain(); await request(b.r, b.n); await b.r.writer().drain();
+  assert.equal(merged(b.r, b.n), true, 'a contributor pull request has no Warden writer model to check');
+  const c = await setup(); await record(c.r, c.n); await factoryOwned(c.r, c.n); await request(c.r, c.n); await c.r.writer().drain();
+  assert.equal(merged(c.r, c.n), true, 'with no pause in force an unnamed writer changes nothing');
+});
+test('#100: link-pr for a factory pull request records the writer model, and records "unknown" when the preflight named none', async () => {
+  for (const [model, want] of [['m-writer', 'm-writer'], [undefined, 'unknown']] as const) {
+    const { r, n } = await setup(); const issue = r.world.addIssue({ title: 'bug' });
+    await r.send({ kind: 'link-pr', item: n, itemKind: 'pr', origin: 'deterministic', actor: 'warden-implement', payload: { issue, factory: true, ...(model ? { model } : {}) } });
+    await r.writer().drain(); assert.equal((await ledgerOf(r, n)).l.writerModel, want);
+  }
+});
+test('#100: pauseBlocks says an unnamed writer blocks, a null writer is not checked', () => {
+  const kv: PauseKV = { read: () => ({ v: 1, paused: { 'm-bad': { model: 'm-bad', trigger: 't', reason: 'r', at: '2026-12-01T00:00:00Z', evidence: [] } } }), write: () => {} };
+  assert.equal(pauseBlocks(kv, { writer: 'unknown', reviewers: [] }).length, 1); assert.equal(pauseBlocks(kv, { writer: '', reviewers: [] }).length, 0); assert.deepEqual(pauseBlocks(kv, { writer: null, reviewers: [] }), []);
+});
+
+// ---- (5) ordering: a pause submitted before a merge decision is applied before it
+test('#100: a pause that sits AFTER a merge request in the inbox is still applied before that merge is decided', async () => {
+  const { r, n } = await setup(); await record(r, n); await factoryOwned(r, n, 'm-bad');
+  await request(r, n); await pauseIt(r, 'm-bad');                  // inbox order: merge request first, pause second
+  const rep = await r.writer().drain();
+  assert.equal(merged(r, n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /auto-merge is paused for m-bad, which wrote this pull request/);
+  assert.equal(rep.processed.filter((p) => p.result === 'applied').length >= 1, true); assert.deepEqual(rep.pendingAfter, []);
+  const ids = rep.processed.map((p) => p.commentId); assert.equal(new Set(ids).size, ids.length, 'every intent is decided once');
+});
+test('#100: a pause submitted while an earlier merge request is pending in a LATER pass still blocks it (second drain, no pause applied before)', async () => {
+  const { r, n } = await setup(); await record(r, n); await factoryOwned(r, n, 'm-bad'); await request(r, n); await pauseIt(r, 'm-bad'); await pauseIt(r, 'm-bad2');
+  await r.writer({ maxIntentsPerRun: 1 }).drain(); await r.writer().drain(); assert.equal(merged(r, n), false);
+});
+
+// ---- (7) the actor of a lift is proven by GitHub, not typed
+const lift = async (r: Rig, o: { author: string; actor: string; model?: string; edit?: boolean; origin?: 'maintainer' | 'deterministic'; text?: string }) => {
+  const model = o.model ?? 'm-bad'; const cm = await r.world.view(o.author).createComment(r.control, o.text ?? `/warden lift-pause ${model} report-x.json`);
+  if (o.edit) await r.world.view(o.author).updateComment(cm.id, `/warden lift-pause ${model} report-y.json`);
+  await r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: o.origin ?? 'maintainer', actor: o.actor, payload: { model, replay: 'report-x.json' }, source: { kind: 'gh-comment', id: String(cm.id), observedAt: cm.createdAt } });
+  const rep = await r.writer().drain(); const { l } = await ledgerOf(r, r.control); return { reasons: rep.processed.map((p) => p.reason ?? '').join(' | '), still: !!l.modelPauses?.['m-bad'] };
+};
+test('#100: a lift names the maintainer only if GitHub says that maintainer wrote the unedited comment; a typed actor, an edited comment, a deterministic origin and a missing source lift nothing', async () => {
+  const { r } = await setup(); await pauseIt(r, 'm-bad'); await r.writer().drain();
+  let x = await lift(r, { author: 'random-contributor', actor: 'maint1' }); assert.equal(x.still, true); assert.match(x.reasons, /model-pause-lift-unverified-source/, 'actor typed as a maintainer, comment written by someone else');
+  x = await lift(r, { author: 'maint1', actor: 'maint1', edit: true }); assert.equal(x.still, true); assert.match(x.reasons, /unverified-source/, 'an edited comment is not the command');
+  x = await lift(r, { author: 'maint1', actor: 'maint1', text: 'please lift m-bad' }); assert.equal(x.still, true, 'text that is not the command');
+  x = await lift(r, { author: 'maint1', actor: 'maint1', origin: 'deterministic' }); assert.equal(x.still, true); assert.match(x.reasons, /model-pause-origin/);
+  await r.send({ kind: 'model-pause-lift', item: r.control, itemKind: 'issue', origin: 'maintainer', actor: 'maint1', payload: { model: 'm-bad', replay: 'x' } }); const rep = await r.writer().drain();
+  assert.equal((await ledgerOf(r, r.control)).l.modelPauses?.['m-bad'] !== undefined, true, rep.processed.map((p) => p.reason).join());
+  x = await lift(r, { author: 'random-contributor', actor: 'random-contributor' }); assert.equal(x.still, true); assert.match(x.reasons, /model-pause-lift-not-maintainer/);
+  x = await lift(r, { author: 'maint1', actor: 'maint1' }); assert.equal(x.still, false, 'the maintainer\'s own comment lifts');
+});
+test('#100: a `/warden lift-pause` comment on its own lifts nothing: the event handler ignores it (the replay check lives in `warden model-pause lift`)', async () => {
+  const e = await cliEnv(); const ev = join(e.dir, 'ev.json');
+  const { writeFileSync } = await import('node:fs'); writeFileSync(ev, JSON.stringify({ action: 'created', issue: { number: 2 }, comment: { id: 99, body: '/warden lift-pause m-bad report-x.json', user: { login: 'maint1' } } }));
+  const r = await e.json('event', 'handle', '--event-path', ev); assert.equal(r.code, 0, r.out); assert.equal(r.data.ignored, 'model-pause-lift');
+});
+
+// ---- (1) the Retro flag
+test('#100: a model pause is a Retro flag: gathered from the control ledger whatever the window, citable by id, evidence on its own, and written into every report by code', async (t) => {
+  const { r } = await setup(); await pauseIt(r, 'm-bad'); await r.writer().drain();
+  const home = mkdtempSync(join(tmpdir(), 'warden-retro-flag-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const st = InstanceStorage.open(home, REPO, { create: true });
+  const p = await gatherRetro(st, r.world.view('operator'), { now: NOW0 + 400 * 86_400_000, windowDays: 30, controlIssue: r.control });
+  assert.deepEqual(p.pauses.map((m) => [m.id, m.model, m.trigger]), [['m1', 'm-bad', 'unresolved-citation']]); assert.deepEqual(p.escapes, [], 'the control ledger is not an escape');
+  assert.equal(packetIds(p).has('m1'), true); assert.equal(hasEvidence(p), true, 'a pause alone is evidence');
+  assert.equal(validateRetro({ proposals: [{ id: 'p1', category: 'rule', title: 't', rationale: 'r', evidence: ['m1'], example: 'x', validation: 'v', scope: 's' }] }, p), null);
+  const report = renderRetroReport(p, { kind: 'no-change', notice: '', output: { noChange: { reason: 'quiet' }, proposals: [] }, needsMaintainer: [] }, NOW0);
+  assert.match(report, /Retro flag, auto-merge paused for `m-bad`/); assert.match(report, /1 model pause\(s\)/);
+  assert.match(renderRetroReport(p, { kind: 'no-data', notice: 'none', needsMaintainer: [] }, NOW0), /Retro flag, auto-merge paused for `m-bad`/);
+  const none = await gatherRetro(st, r.world.view('operator'), { now: NOW0, controlIssue: undefined }); assert.deepEqual(none.pauses, []);
+});
+
+// ---- (6) every consumer that enumerates ledgers ignores the control issue's ledger
+const withControl = async () => { const { r, n } = await setup(); await pauseIt(r, 'm-bad'); await r.writer().drain(); const { l } = await ledgerOf(r, r.control); assert.equal(isControlLedger(l), true); assert.equal(l.control, true); return { r, n }; };
+test('control ledger: the writer marks it, and a ledger that carries pauses is one even without the mark', () => {
+  assert.equal(isControlLedger(newLedger(REPO, 1, 'issue')), false); assert.equal(isControlLedger({ ...newLedger(REPO, 1, 'issue'), modelPauses: {} }), true); assert.equal(isControlLedger(null), false);
+  assert.equal(pauseIntent({ repo: REPO, controlIssue: 3, model: 'm', trigger: 't', reason: 'r', now: 0 }).item, 3);
+});
+test('consumer planSweep: the control issue is never planned for, even decades on and with no skip set', async () => {
+  const { r } = await withControl(); assert.deepEqual((await planSweep(r.world.view('x'), r.cfg, { now: r.world.now() + 4000 * 24 * 3600_000 })).filter((f) => f.item === r.control), []);
+});
+test('consumer planReconcile: the control issue is never reconciled, with label projection on and no skip set', async () => {
+  const { r } = await withControl(); const cfg = { ...r.cfg, labels: { ...r.cfg.labels, projection: true } };
+  assert.deepEqual((await planReconcile(r.world.view('x'), cfg)).filter((f) => f.item === r.control), []);
+  const bare = { ...r.cfg, labels: { ...r.cfg.labels, projection: true } }; const marked = await ledgerOf(r, r.control); marked.l.control = undefined; delete marked.l.control;
+  assert.deepEqual((await planReconcile(r.world.view('x'), bare)).filter((f) => f.item === r.control), []);
+});
+test('consumer planClaims: a claim comment on the control issue is never taken, with no skip set', async () => {
+  const { r } = await withControl(); const { c, l } = await ledgerOf(r, r.control); l.state = 'ready'; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l));
+  await r.world.view('contrib1').createComment(r.control, '/warden claim');
+  assert.deepEqual((await planClaims(r.world.view('x'), r.cfg)).found.filter((f) => f.item === r.control), []);
+});
+test('consumer intakeDryRun: the control issue gets no proposal at all (it is instance storage, not an item to adopt)', async () => {
+  const { r } = await withControl(); const out = await intakeDryRun(r.world.view('x'), r.cfg); assert.deepEqual(('proposals' in out ? out.proposals : []).filter((p: { item: number }) => p.item === r.control), []);
+});
+test('consumer adoption inventory: the control issue is never offered for adoption, with no skip set', async () => {
+  const { r } = await withControl(); const inv = await inventory(r.world.view('x'), r.cfg, { now: r.world.now() }); assert.deepEqual(inv.items.filter((i) => i.item === r.control), []);
+});
+test('consumer discord card sync: nothing is read from the control ledger', async () => {
+  const { r } = await withControl(); const posted: unknown[] = [];
+  const rep = await syncCards({ store: r.world.view('x'), gateway: { post: async (_c: string, card: unknown) => { posted.push(card); return { messageId: 'm' }; }, edit: async () => {} } as never, channelId: 'c', repo: REPO, kv: { read: () => ({}), write: () => {} }, now: r.world.now(), dryRun: false });
+  assert.deepEqual(posted, []); assert.deepEqual(rep.posted, []);
+});
+test('consumer triage scan: the control issue (a needs-triage issue ledger by construction) is never a candidate, with no skip set', async () => {
+  const { r } = await withControl(); const { l } = await ledgerOf(r, r.control); assert.equal(l.state, 'needs-triage');
+  const out = await eligibleIssues(r.world.view('x'), { kvFor: () => ({ read: () => undefined, write: () => {} }) as never, cfg: { maxAttempts: 3 } as never, maintainers: ['maint1'] });
+  assert.deepEqual(out.cands.filter((c) => c.item === r.control), []); assert.deepEqual(out.skipped.filter((c) => c.item === r.control), []);
+});
+test('consumers status and metrics (CLI): the control issue is not an open item, not a state count, not an invalid ledger', async () => {
+  const e = await cliEnv();
+  pauseModel(fileModelPauseKV(InstanceStorage.open(e.home, 'acme/widgets', { create: false })), { model: 'm-bad', trigger: 't', reason: 'r', now: e.clock.now }); assert.equal((await e.json('model-pause', 'migrate', '--drain')).code, 0);
+  const s = await e.json('status'); assert.equal(s.code, 0, s.out); assert.equal(s.out.includes('invalid-ledger'), false); assert.equal(s.out.includes('needs-triage'), false, 'the control ledger state is not reported as work');
+  const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.equal(m.out.includes('issue:needs-triage'), false, 'the control ledger is not counted as an open item');
+});
