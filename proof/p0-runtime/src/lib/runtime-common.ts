@@ -10,12 +10,12 @@ import type { Server } from './oc.ts';
 export const MODEL_PORT = Number(process.env.WARDEN_PROOF_MODEL_PORT ?? 11234);
 export const MODEL_BASE_URL = `http://127.0.0.1:${MODEL_PORT}/v1`;
 export const LOCAL_MODEL_ID = process.env.WARDEN_PROOF_MODEL ?? 'beamster/Qwen3.8-Flash-Next-Sushi-2bpw';
-/** Provider id Warden registers the local endpoint under (same as packages/warden/src/runner/opencode.ts, PR #148). Not "lmstudio":
- *  OpenCode merges a config provider into a built-in provider of the same id, and its built-in lmstudio plugin probes its own path. */
+/** Provider id Warden registers the local endpoint under (same as packages/warden/src/runner/opencode.ts, PR #148). Not an id OpenCode already ships:
+ *  OpenCode merges a config provider into a built-in provider of the same id, and its built-in plugin for a local server probes its own path. */
 export const LOCAL_PROVIDER_ID = 'mlx-serve';
 export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
 /** OpenCode's built-in local provider plugins; denied so they can never become an enabled provider beside Warden's own. */
-export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
+export const BUILTIN_LOCAL_PROVIDERS = ['ollama'] as const;
 /** Context window the proof declares to OpenCode: 32768, or the window mlx-serve reports for the model if that is smaller
  *  (mlx-serve pins the real window at model load). Set by servedModel() before any session is created. */
 let servedContext = 32768;

@@ -86,8 +86,8 @@ changes in how it is observed:
 
 - **A1** checks that OpenCode is inside `>=2.2.7 <3.0.0` and that CLI and server agree, and records the version, instead
   of requiring exactly 2.2.7.
-- **Provider id** is `mlx-serve`, as in the Warden adapter (PR #148). OpenCode's built-in `lmstudio` and `ollama`
-  providers are always denied, beside the hosted `opencode` provider.
+- **Provider id** is `mlx-serve`, as in the Warden adapter (PR #148). OpenCode's built-in `ollama`
+  provider is always denied, beside the hosted `opencode` provider; the preflight also refuses any enabled provider other than `mlx-serve`.
 - **Startup**: OpenCode 2.4.x prints "listening" before its providers load. `startServer` and the preflight wait for the
   load, as the adapter does, so no check judges a half-started harness.
 - **C0** no longer reads LM Studio's `device` field. It checks that mlx-serve lists the model with no `@peer` or
