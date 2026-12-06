@@ -20,6 +20,9 @@ import { findTestHomes, placementFindings } from './placement.ts';
 import { renderProvenance, testProvenance } from './provenance.ts';
 import type { TestEntry } from './provenance.ts';
 import type { MutationResult } from '../verify/mutation.ts';
+import { differentialFindings, differentialLines } from '../verify/differential.ts';
+import type { DifferentialResult } from '../verify/differential.ts';
+import { isTestPath } from '../verify/frozen.ts';
 import type { Finding, ReviewOutput } from './schema.ts';
 import { renderContext, summarize, unavailable } from './context.ts';
 import { trustedInputsTouched } from '../config/trusted.ts';
@@ -48,7 +51,7 @@ export const REVIEW_REPO_TOOLS = ['read', 'glob', 'grep'];
 export const REVIEW_PACKET_TOOLS = ['read'];
 /** `context`: the repository lookup (src/review/context.ts) for the pull request head, given a character budget. Absent means the review runs on the patch
  *  alone, as before; present but failing means it runs labeled `context: unavailable`, never as "no references". */
-export interface ReviewConfig { /** ADR 0016 on contributor PRs, opt-in: runs the mutation tool on the PR head inside the execution boundary and reports the result. Absent => not run. */ mutationCheck?: (pull: PullInfo) => Promise<MutationResult>; /** `verification.testPaths`: which paths are tests, for the test-diff scan (defaults when unset). */ testPaths?: string[]; maxAttempts: number; budgets: Budgets; localModels: string[]; expectedModel: string; packetRoot: string; maxPatchChars?: number;
+export interface ReviewConfig { /** ADR 0016 on contributor PRs, opt-in: runs the mutation tool on the PR head inside the execution boundary and reports the result. Absent => not run. */ mutationCheck?: (pull: PullInfo) => Promise<MutationResult>; /** ADR 0017 differential checks (W-37), opt-in and only for work meant to change no behavior: runs the trusted base and the PR head on the same inputs inside the execution boundary. Absent => not run; `null` => this pull request is not behavior-preserving work, so nothing is said. */ differentialCheck?: (pull: PullInfo) => Promise<DifferentialResult | null>; /** `verification.testPaths`: which paths are tests, for the test-diff scan (defaults when unset). */ testPaths?: string[]; maxAttempts: number; budgets: Budgets; localModels: string[]; expectedModel: string; packetRoot: string; maxPatchChars?: number;
   context?: (pull: PullInfo, budgetChars: number) => Promise<ContextPack>; maxContextChars?: number; maxPromptChars?: number;
   /** Opt-in replay experiment handoff, separate from the case expectation. */
   diagnosticEvidence?: DiagnosticHandoff;
@@ -241,12 +244,18 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
     else mutNote = r.note;
     note('mutation', mutNote);
   }
-  const verdict: ReviewOutput['verdict'] = scan.length || mut.length || kept.length ? 'changes needed' : 'no findings';
-  const findings = annotate([...kept, ...scan, ...mut], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list
+  // ADR 0017 differential checks (opt-in): any difference between base and head on the same inputs is a major finding; a generator that missed its planted defect, a failed generator and "unsupported" are said on the card, never passed silently.
+  let diffLinesOut: string[] = []; const diff: Finding[] = [];
+  if (o.cfg.differentialCheck) {
+    const r = await o.cfg.differentialCheck(pull).catch((e): DifferentialResult => ({ status: 'unsupported', note: `differential: the check could not run (${String((e as Error).message)}): unsupported is not a pass` }));
+    if (r) { diffLinesOut = differentialLines(r); diff.push(...differentialFindings(r, (pull.files.find((f) => !isTestPath(f.path, o.cfg.testPaths)) ?? pull.files[0])?.path ?? 'unknown')); note('differential', diffLinesOut[0]); }
+  }
+  const verdict: ReviewOutput['verdict'] = scan.length || mut.length || diff.length || kept.length ? 'changes needed' : 'no findings';
+  const findings = annotate([...kept, ...scan, ...mut, ...diff], pull.files);   // fingerprints, inline flags and repeated findings collapsed; the ledger keeps this full list
   const open = findings.length;
   const tests = testProvenance(pull.files, o.cfg.testPaths);   // ADR 0017: always shown, older tests first; the merge gate recomputes it from the same diff
   rec.marker = { head: pull.head, base: pull.base, verdict, findings, ci: after.ci, acceptedAt: iso(now()), policyDigest: o.policyDigest, provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(repoContext ? REVIEW_REPO_TOOLS : REVIEW_PACKET_TOOLS)), ...(ctx ? { context: ctx } : {}), ...(trusted.length ? { trustedInputs: trusted } : {}), testProvenance: tests };
-  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}\n${renderProvenance(tests)}`, posted: false, head: pull.head };
+  rec.card = { text: `${open ? `Recommend: request changes (${findings.filter((f) => f.severity === 'blocker').length} blocker(s), ${open} finding(s)).` : 'Recommend: no review findings. Merge still needs checks and authority.'}${mutNote ? ` Mutation testing: ${mutNote}.` : ''}${diffLinesOut.length ? ` ${diffLinesOut.map((l) => l.trim()).join(' ')}` : ''}${dropped.length ? ` ${dropped.length} finding(s) left out: they cite files the reviewer was not shown and that are not in the repository at the head.` : ''}${ctx && ctx.status !== 'complete' ? ` Repository context: ${ctx.status}${ctx.reason ? ` (${ctx.reason})` : ''}.` : ''}${trusted.length ? ` Maintainer decision required: this pull request changes trusted policy, workflow or rule files (${trusted.join(', ')}). It was reviewed in full under the base branch's rules, and no standing order can merge it.` : ''}\n${renderProvenance(tests)}`, posted: false, head: pull.head };
   rec.attempts.used = 0;
   const prior = m ? priorModel.length : 0;
   const stillOpen = (output.revalidated ?? []).filter((r) => r.status === 'open').length;

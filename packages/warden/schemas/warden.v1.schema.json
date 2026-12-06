@@ -679,6 +679,38 @@
             }
           }
         },
+        "differential": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "command": { "type": "string" },
+            "args": { "type": "array", "items": { "type": "string" } },
+            "generators": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "command"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "kind": { "enum": ["generated", "recorded"] },
+                  "command": { "type": "string", "minLength": 1 },
+                  "args": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
+            "plant": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "command": { "type": "string" },
+                "args": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "kinds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
         "holdouts": {
           "type": "object",
           "additionalProperties": false,

@@ -1,6 +1,7 @@
 import { mkdtempSync as mkd, rmSync as rmd } from 'node:fs';
 import { join } from 'node:path';
 import { cloneBase } from '../git/workspace.ts';
+import { differentialCheck } from '../verify/differential-run.ts';
 import { runMutation } from '../verify/mutation.ts';
 import type { PullInfo } from '../github/store.ts';
 import { acquireScanLock, ScanLocked } from '../storage/scan-lock.ts';
@@ -219,7 +220,14 @@ export async function run(c: Ctx): Promise<Result> {
         catch (e) { return { status: 'failed-to-run' as const, note: `the pull request head could not be checked out or run: ${String((e as Error).message)}` }; }
         finally { rmd(dir, { recursive: true, force: true }); }
       } : undefined;
-      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
+      // ADR 0017 differential checks (W-37): off unless `verification.differential.enabled` is true in the default-branch config; then only for work whose triage kind is behavior-preserving. Never a silent skip: a missing source or command is said on the card.
+      const dcfg = cfg.verification.differential;
+      const differentialCheckFn = dcfg.enabled === true ? async (pull: PullInfo) => {
+        const cm = (await store.listComments(pull.number)).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null;
+        try { return await differentialCheck({ cfg: dcfg, workKind: led?.facets.workKind as string | undefined, source: str(c.flags, 'source'), base: pull.base, head: pull.head }); }
+        catch (e) { return { status: 'unsupported' as const, note: `differential: the check could not run (${String((e as Error).message)}): unsupported is not a pass` }; }
+      } : undefined;
+      const rcfg = { ...lookupCfg, ...(mutationCheck ? { mutationCheck } : {}), ...(differentialCheckFn ? { differentialCheck: differentialCheckFn } : {}), maxAttempts, budgets: budgetsFor(cfg, 'review'), localModels: cfg.runtime.modelPool, expectedModel: cfg.runtime.modelPool[0], packetRoot: st.path('review', 'packets'), testPaths: cfg.verification.testPaths };
       const caps = { maxItems: cfg.runtime.budgets.maxItems ?? Infinity, starveAfterHours: Infinity, maxFactoryImplementationPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, openFactoryImplementationPrs: 0 };
       if (!str(c.flags, 'item')) {
         // Bounded scan: finite items and wall time, serial, then exit. Nothing is scheduled, polled or waited on.

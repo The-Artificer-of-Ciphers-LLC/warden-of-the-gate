@@ -1,6 +1,8 @@
 import { DEFAULT_TEST_PATHS } from '../verify/frozen.ts';
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
 import { DEFAULT_MUTATION } from '../verify/mutation.ts';
+import { DEFAULT_DIFFERENTIAL_RUN } from '../verify/differential-run.ts';
+import type { DifferentialRunCfg } from '../verify/differential-run.ts';
 import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
 import { DEFAULT_ENDPOINT_ID } from './endpoints.ts';
 import type { Endpoint } from './endpoints.ts';
@@ -67,7 +69,9 @@ export const DEFAULT_WARDEN = {
   /** The repository's own checks, run by the trusted executor inside the boundary. Taken from the DEFAULT-BRANCH config only. Empty => Implement refuses (no evidence is possible). */
   verify: { checks: [] as Array<{ id: string; kind: 'lint' | 'typecheck' | 'test' | 'build'; command: string; args: string[]; timeoutMs?: number }> },
   /** ADR 0014: which paths are tests. The test session may change only these; after it they are frozen. Taken from the DEFAULT-BRANCH config only. */
-  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: undefined as number | undefined, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs?: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs?: number } },
+  verification: { testPaths: [...DEFAULT_TEST_PATHS] as string[], loopTurns: undefined as number | undefined, holdouts: { ...DEFAULT_HOLDOUTS, args: [...DEFAULT_HOLDOUTS.args] } as { enabled: boolean; command: string; args: string[]; timeoutMs?: number }, mutation: { ...DEFAULT_MUTATION, args: [...DEFAULT_MUTATION.args] } as { command: string; args: string[]; reportPath: string; timeoutMs?: number },
+    /** ADR 0017 differential checks (off by default): see verify/differential-run.ts. */
+    differential: { ...DEFAULT_DIFFERENTIAL_RUN, args: [...DEFAULT_DIFFERENTIAL_RUN.args], generators: [] as DifferentialRunCfg['generators'], plant: { ...DEFAULT_DIFFERENTIAL_RUN.plant, args: [] as string[] }, kinds: [...DEFAULT_DIFFERENTIAL_RUN.kinds] } as DifferentialRunCfg },
   /** ADR 0015: boundary classes as path globs (a change touching one is a one-way door and always a maintainer decision). Taken from the DEFAULT-BRANCH config only. */
   boundaries: { classes: Object.fromEntries(Object.entries(DEFAULT_BOUNDARY_CLASSES).map(([k, v]) => [k, [...v]])) as Record<string, string[]> },
   /** Merge facts the writer cannot read from GitHub: identities by LOGIN (never label), and how many independent GitHub approvals the branch rules require. */
