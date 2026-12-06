@@ -24,7 +24,9 @@ affecting these phases includes fresh held-out comparisons and semantic
 adjudication (P3/P7), repeated-trial qualification, stronger
 executor-grounded handoff experiments (P4), and any graph or MCP comparison
 before adoption. An opt-in source-only investigator can save a proposed
-handoff, but vetted probes and paired-review trials remain unimplemented.
+handoff, and an opt-in paired review command runs operator-vetted probes and
+A/B/C trials; its first development trial showed no gain and adjudicated
+cases are still needed.
 The experimental broker is replay-only; full endpoint
 integration and qualification remain outstanding. Parallel dependency-aware
 agent scheduling is a research proposal, not an implemented phase exit.
