@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criteriaOf, renderDecisionCard } from '../src/factory/decision-card.ts';
 import { newLedger } from '../src/state/model.ts';
+import { encodeLedger } from '../src/writer/protocol.ts';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { PullInfo, IssueState } from '../src/github/store.ts';
 import { cliEnv } from './cli-env.ts';
 import { DEFAULT_BOUNDARY_CLASSES } from '../src/verify/boundary.ts';
@@ -59,4 +61,19 @@ test('W-30: a change in each default boundary class produces a one-way-door card
     const t = renderDecisionCard({ repo: 'acme/widgets', pr: pull([file]), ledger: ledger(), issue: issue('x') });
     assert.match(t, new RegExp(`One-way door\\.[^\\n]*${cls}`), cls); assert.match(t, new RegExp(`\\(${cls}: `), `${cls}: the file that makes it a boundary change is shown`);
   }
+});
+
+/** W-30 posting: the card is sent to the maintainer as a comment through the writer. Patches are linked, not repeated, because the writer rejects a comment with an @mention, and a manifest diff has one (`@types/node`). */
+test('W-30: decision-card --post sends a boundary card to the maintainer on the pull request, with patches linked and not repeated; without --post nothing is posted', async () => {
+  const e = await cliEnv(); const n = Number((await e.sim('sim', 'issue', '--title', 'Add a table', '--pr')).out.match(/created #(\d+)/)![1]);
+  const w = JSON.parse(readFileSync(e.world, 'utf8')); const pr = w.issues.find((i: { number: number }) => i.number === n); const patch = '@@ -1 +1,2 @@\n+    "@types/node": "^26.0.0",\n+    "left-pad": "^1.3.0",';
+  pr.pull = { head: 'a'.repeat(40), headRef: 'warden/x', base: 'b'.repeat(40), ci: 'passing', files: [{ path: 'package.json', status: 'modified', patch }, { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+drop table x;' }] }; writeFileSync(e.world, JSON.stringify(w));
+  const l = newLedger('acme/widgets', n, 'pr'); l.facets = { risk: 'low', workKind: 'bug' }; l.state = 'needs-decision';
+  assert.equal((await e.sim('sim', 'comment', '--issue', String(n), '--as', 'warden-writer', '--body', encodeLedger(l))).code, 0);
+  const cards = () => (e.worldJson().comments as Array<{ issue: number; c: { body: string } }>).filter((x) => x.issue === n && x.c.body.startsWith('<!-- warden-effect') && x.c.body.includes('# Decision card: PR #'));
+  const local = await e.run('decision-card', '--item', String(n)); assert.equal(local.code, 0, local.out + local.err); assert.match(local.out, /@types\/node/, 'the local card still shows the patch'); assert.equal(cards().length, 0, 'without --post nothing is posted');
+  const r = await e.json('decision-card', '--item', String(n), '--post', '--drain'); assert.equal(r.code, 0, r.out); assert.equal(r.data.posted, true);
+  assert.equal(cards().length, 1, 'the writer accepted it: a posted card holds no @mention ' + JSON.stringify((e.worldJson().comments as Array<{ c: { body: string } }>).filter((x) => x.c.body.includes('warden-receipt')).map((x) => x.c.body.slice(-400)))); const body = cards()[0].c.body;
+  assert.match(body, /One-way door\.[^\n]*dependency[^\n]*database-schema|One-way door\.[^\n]*database-schema[^\n]*dependency/); assert.match(body, /\*\*package\.json\*\* \(dependency: new dependency left-pad \^1\.3\.0\)\nDiff: https:\/\/github\.com\/acme\/widgets\/pull\/\d+\/files/);
+  assert.match(body, /new dependency `@types\/node` \^26/, 'the dependency name is shown as code, not as a mention'); assert.doesNotMatch(body, /"@types\/node"|drop table/, 'patch text is linked, not repeated'); assert.match(body, /a notification and grants nothing/);
 });
