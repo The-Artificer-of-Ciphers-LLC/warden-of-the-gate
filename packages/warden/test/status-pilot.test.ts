@@ -67,3 +67,11 @@ test('must-be-zero counters count paused scopes, quarantined intents, unreadable
   assert.equal(z.unauthorizedEffects.pausedScopes, 1, JSON.stringify(z)); assert.equal(z.unauthorizedEffects.quarantinedIntents, 1); assert.equal(z.lostStateRecoveryFailures.invalidLedgers, 1); assert.equal(z.duplicateAcceptedReviews, 1);
   assert.match((await e.run('status')).out, /must-be-zero counters \(NOT ZERO\)/);
 });
+
+test('metrics shows how often a frozen test was disputed (W-27, ADR 0014 trial), from the Implement and Rework records, and no longer lists it as not tracked', async () => {
+  const e = await cliEnv(); await e.json('status');
+  const st = InstanceStorage.open(e.home, 'acme/widgets', { create: false }); mkdirSync(st.path('implement'), { recursive: true }); mkdirSync(st.path('rework'), { recursive: true });
+  st.writeJson(st.path('implement', '3.json'), { v: 1, item: 3, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }, { event: 'test-dispute' }] }); st.writeJson(st.path('implement', '4.json'), { v: 1, item: 4, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }] });
+  const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.deepEqual(m.data.testDisputeTrial.implement, { records: 2, attempts: 2, frozenAttempts: 2, disputedAttempts: 1, disputes: 1 }); assert.equal(m.data.testDisputeTrial.rework.records, 0);
+  assert.match((await e.run('metrics')).out, /test-dispute trial: Implement 1 of 2 attempt\(s\) that froze tests ended in a dispute/); assert.ok(!m.data.notTracked.some((x: string) => /test-dispute/.test(x)));
+});

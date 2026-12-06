@@ -34,6 +34,8 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 
+> Historical record. The proofs below ran when LM Studio was the model server; Warden no longer uses it (owner, 2026-11-28). The preflight bullet below states what the runner actually checks.
+
 Evidence: [`proof/p0-runtime`](../../proof/p0-runtime/README.md) (`results/runtime.json`). The accepted harness versions (OpenCode 2.x from 2.2.7) and isolation backend are recorded in [ADR 0004](0004-local-first-open-harness-runtime.md).
 
 - **Structured output is adapter-owned for OpenCode 2.2.7** (observed on 2.2.7; the adapter keeps this approach for every 2.x release it now accepts, ADR 0004 amendment 2026-11-27). Its HTTP API has no JSON-Schema response-format parameter. The adapter puts the schema and prefetched packet in the prompt, extracts the reply, and the runner validates with **Ajv 8.20.0 (strict, `additionalProperties: false`)**. 5/5 fresh sessions validated on first pass with the local model; missing fields, extra properties (a smuggled `effect`), enum violations, wrong types and prose are all rejected. Validity is not correctness: the proof records semantic quality as informational only.
