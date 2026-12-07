@@ -1,0 +1,1148 @@
+{
+ "run": "2026-12-07",
+ "issue": 112,
+ "what": "triage-only replay of the 30 curated issues after PR 287 (evidence offer, repair reason, null/empty optional fields)",
+ "setFileSha256": "5ee6e613ad16115cc4cf51e17a5d4381657442c35befe9f803f402d660e49e41",
+ "setNote": "the 30 triage cases of that set file, written to a triage-only set (effective set digest of the filtered set: 9d0fb400bea23917c41d1c0c9fc7e6180343e6151877a0a4fcea3c91c79c5932)",
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "configurationKey": {
+  "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+  "harness": {
+   "name": "opencode",
+   "major": 2
+  },
+  "effort": {
+   "word": null,
+   "sentVia": null,
+   "kwarg": null
+  },
+  "sampling": null,
+  "structuredOutput": {
+   "mode": "prompt-only",
+   "target": null,
+   "withTools": null,
+   "tasks": null
+  },
+  "toolSurface": null,
+  "digest": "240517d55da45a6a7fe2a942ab0f91c3fd58a41278d0295127ab65a2f163bc29"
+ },
+ "contextLimit": 1048576,
+ "harnessCommit": "b36193d",
+ "ownerReviewed": false,
+ "triageAgreement": {
+  "num": 19,
+  "den": 30,
+  "run1206": 18,
+  "A": 18,
+  "B": 18
+ },
+ "attempts": {
+  "rerun": 30,
+  "run1206": 75,
+  "A": 108,
+  "B": 167,
+  "rejectedWholeAttempts": 0,
+  "priorDecisionRejections": 0,
+  "casesWithMoreThanOneAttempt": 0
+ },
+ "firstReplyRejections": {
+  "total": 3,
+  "unparseable": 2,
+  "schema": 1
+ },
+ "flips": {
+  "rerun_vs_A": [
+   "issue-3580"
+  ],
+  "rerun_vs_B": [
+   "issue-3580"
+  ],
+  "rerun_vs_1206": [
+   "issue-4521",
+   "issue-5560",
+   "issue-1650"
+  ],
+  "A_vs_1206": [
+   "issue-4521",
+   "issue-5560",
+   "issue-1650",
+   "issue-3580"
+  ],
+  "A_vs_B": []
+ },
+ "measured": {
+  "sessions": 30,
+  "wallSecondsTotalOfCases": 886,
+  "wallSecondsMedianPerCase": 29,
+  "sessionWallSecondsMedianP95Max": [
+   26,
+   42,
+   48
+  ],
+  "promptCharsMedian": 6767,
+  "modelTurnsMedian": 1
+ },
+ "cases": [
+  {
+   "id": "issue-4869",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5004",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5061",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 2,
+    "B": 2
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5189",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5321",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5451",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5553",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5726",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5857",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 4,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5960",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-2856",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-3241",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 3,
+    "A": 10,
+    "B": 49
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-3534",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 18,
+    "A": 11,
+    "B": 38
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-4039",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": [
+    {
+     "round": 0,
+     "reason": "unparseable",
+     "error": "Expected ',' or '}' after property value in JSON at position 7655 (line 1 column 7656); mismatched ']' at char 7655, expected '}'"
+    }
+   ]
+  },
+  {
+   "id": "issue-4521",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": true,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "other",
+     "outcome": "not-actionable"
+    },
+    "run1206": "feature-proposal",
+    "A": "not-actionable",
+    "B": "not-actionable"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5560",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": false,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "feature",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "not-actionable",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 21,
+    "A": 53,
+    "B": 45
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-73",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "feature",
+     "outcome": "not-actionable"
+    },
+    "run1206": "not-actionable",
+    "A": "not-actionable",
+    "B": "not-actionable"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 2,
+    "A": 2,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-1451",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "feature",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-2613",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "feature",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-2696",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-3340",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-4027",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "feature",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": [
+    {
+     "round": 0,
+     "reason": "schema",
+     "error": "/severity must be equal to one of the allowed values"
+    }
+   ]
+  },
+  {
+   "id": "issue-4884",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-5494",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 3,
+    "A": 1,
+    "B": 2
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-1650",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": false,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "needs-info"
+    },
+    "run1206": "likely-bug",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": [
+    {
+     "round": 0,
+     "reason": "unparseable",
+     "error": "no JSON object in the reply (2418 chars)"
+    }
+   ]
+  },
+  {
+   "id": "issue-2167",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "needs-info"
+    },
+    "run1206": "needs-info",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-2052",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "needs-info"
+    },
+    "run1206": "needs-info",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-3553",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "enhancement",
+     "outcome": "feature-proposal"
+    },
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-3580",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": true,
+    "run1206": true,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "needs-info"
+    },
+    "run1206": "needs-info",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  },
+  {
+   "id": "issue-47",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "matched": {
+    "rerun": false,
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "rerun": {
+     "kind": "bug",
+     "outcome": "likely-bug"
+    },
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "rerun": 1,
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   },
+   "firstReplyRejections": []
+  }
+ ]
+}
