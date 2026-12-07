@@ -87,7 +87,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   if (snapshot) appendFileSync(join(packetDir, 'prompt.txt'), `\n${CITATION_RULE_TEXT}${o.orientation ? `\n${buildOrientation(join(packetDir, 'repo'))}` : ''}`);
   const priorRul = o.cfg.prior?.(o.item) ?? []; const priorBlock = priorPrompt(priorRul, 'as an evidence item of kind "prior-decision" whose detail starts with the id');
   if (priorBlock) appendFileSync(join(packetDir, 'prompt.txt'), `\n${priorBlock}`);
-  const triageTools = o.context ? REVIEW_REPO_TOOLS : [];
+  const triageTools = o.cfg.patchOnly ? [] : REVIEW_REPO_TOOLS;
   const ctx = { snapshot, prior: new Set(priorRul.map((x) => x.id)) };
   const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, repoContext: !!o.context, resultSchema: triageSchemaFor(priorRul.length > 0), budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock, semantic: (v) => incomplete(v as TriageOutput, ctx) });
   if (!res.accepted) {

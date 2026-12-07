@@ -79,7 +79,7 @@ Effective authority is the intersection of mandatory platform constraints, the o
 - GitHub App identity for repository effects; short-lived, operation/repository-scoped credentials. No root secrets or GitHub write tokens in agent sessions.
 - Factory built-ins own orchestration. Issues, PR text, repository agent instructions and standing orders cannot introduce arbitrary executable task programs.
 - Product agent/phase workflows are maintained as code, not executed as factory machinery. Trusted build, lint and test commands are allowed for verification.
-- Review gets prefetched inputs and restricted read-only tools. Implement/Rework may change only an isolated factory workspace within approved scope.
+- **Every AI-facing function gets the tools, MCP servers and skills it needs to solve the issue it is given** ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md); owner, 2026-12-07). No session is tool-less or patch-only by design: Triage and Review have `read`, `glob` and `grep` by default, with the lookup clone checkout when one is available. Tools are named allows inside the sandbox; an MCP server or skill joins by the ADR 0030 route (recorded surface, replay); no cap, limit or timeout unless measured or defined by the model. Review additionally gets prefetched inputs. Implement/Rework may change only an isolated factory workspace within approved scope.
 - Running generated/contributor code, dependency installation scripts, build plugins, lint and tests requires a real OS/container boundary. A worktree alone is not isolation.
 - Exclude home credentials, unrelated files and unrestricted network access. Any allowed network/resource access is explicit and bounded. Do not run fetched code or repository plugins in privileged bookkeeping.
 - Missing isolation or unknown authorization blocks the affected action visibly. No unsafe fallback into the maintainer's login environment.
@@ -184,6 +184,8 @@ Inspect metadata, template completeness and explicit routing rules; initialize a
 
 ### Triage - local AI
 
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Triage has the tools, MCP servers and skills it needs to investigate the report: `read`, `glob` and `grep` by default, over the repository checkout whenever a lookup clone is available.
+
 Investigate the report against current code, approved rules and relevant prior decisions. Confirm a bug only with suitable evidence; otherwise request precise information or escalate uncertainty. A bare failure report such as "it does not work" needs information rather than a not-actionable recommendation (owner decision 2026-12-02). Classify kind, finding severity and change risk separately. **[R]** Reuse a completed triage until the reporter or a maintainer adds material information, or relevant code or policy changes; a scan does not re-triage an unchanged issue. **[R]** A cause, fix or severity that the reporter asserts is a claim to verify, not a finding; the triage record says which parts Warden confirmed independently.
 
 For features/enhancements, propose scope, observable acceptance criteria, approach, affected areas, interfaces, migration implications, blast radius, alternatives and unresolved questions. Approval is required before implementation. Triage owns this proposal; a separate design task is unnecessary.
@@ -217,6 +219,8 @@ On missed commitment, release assignment, close unfinished PR with explanation, 
 After three substantive contributor fix rounds, escalate to the maintainer if enabled blocking findings remain, even when each submission was timely. The maintainer decides whether to permit more rounds or arrange takeover. Do not automatically close an on-time PR solely for reaching this limit. Keep the counter with the claimed work across restarts/replacement PRs; waiting on that maintainer decision is not author inactivity.
 
 ### Implement - local AI, factory-owned workspace
+
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Implement has the tools, MCP servers and skills it needs to solve the issue it is given, inside the factory-owned workspace and the sandbox.
 
 Select an unclaimed confirmed bug within standing authority or an approved feature/enhancement. Respect active contributor ownership and the implementation-PR cap.
 
@@ -254,6 +258,8 @@ Use the strongest appropriate reproducer, implement the approved change, and run
 **[S]** An estimate of effort, impact or feasibility is a model claim, not a reason to abstain on its own (ADR 0018).
 
 ### Review - local read-only AI and deterministic gates
+
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Review has the tools, MCP servers and skills it needs to review the change: `read`, `glob` and `grep` by default, over the head checkout whenever a lookup clone is available, never the patch alone by design. "Read-only" describes what the tools may change (nothing), not a limit on what the reviewer may look at.
 
 Review candidate changes against relevant base context, approved requirements, rules and prior decisions. Gather symbol/reference/impact evidence, inspect verification and detect control weakening. Findings name severity, precise location, rationale and required correction.
 
@@ -296,6 +302,8 @@ Review never edits code. Route factory findings to Rework, contributor findings 
 
 ### Rework - local AI, factory branches only
 
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Rework has the tools, MCP servers and skills it needs to address the named findings, on factory branches only.
+
 Address named current findings without unrelated scope expansion. Contributor branches are never edited (§5 Review, revised 2026-11-25). Run relevant verification and return the new head to Review; Rework cannot mark itself reviewed. **[T]** Rework sees the same frozen tests and the same verify-and-continue loop as Implement. A finding that a frozen test is itself wrong goes to a new test session and a new freeze, recorded with that finding; a test change never travels inside a fix commit.
 
 Count completed rework cycles separately from failed launches, retries and reviews. After three cycles, escalate only if findings remain unresolved. Success on cycle three is success, not automatic escalation. Resource exhaustion checkpoints and reports unfinished work rather than manufacturing a pass.
@@ -323,6 +331,8 @@ Never stale-close unreviewed PRs, confirmed/approved issues, `keep-open` items o
 **[R]** GitHub disables scheduled workflows in a public repository after 60 days without repository activity, which matters only if the native backup is turned on. Sweep records each successful run; `warden status` shows the last one, and a missed schedule beyond a configured interval raises an alert rather than silently stopping clocks.
 
 ### Retro - local AI, manually invoked
+
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Retro has the tools, MCP servers and skills it needs to review decisions and escapes over the window; the current Retro session is given none yet only because none has been qualified for it, not by design.
 
 Review maintainer decisions, corrections, escapes and repeated failure patterns over the review window. Prefer design prevention, then static rules, behavioral checks, then prose. Propose justified improvements as a PR with examples, expected effects and validation.
 
@@ -397,6 +407,8 @@ Historical agreement may improve recommendations and identify classes suitable f
 
 ### Decision cards and channels
 
+**Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Any AI step that drafts a decision or design card has the tools, MCP servers and skills it needs, on the same terms as every AI-facing function.
+
 Discord is the first quick-approval channel using outbound Gateway connectivity; no public approval ingress is required. Explicitly map Discord user IDs to authorized maintainers. A guild role/display name alone is insufficient.
 
 **Decided 2026-11-27 (@trek-e):** "Link-only for MVP". MVP Discord cards are notifications only: each shows the item, a link to it on GitHub and the exact `/warden approve` or `/warden deny` command to post there, with no approve or deny button. Every decision is a verified maintainer comment on GitHub. Approve and deny buttons, the Gateway helper that would receive their clicks, the Discord user-ID mapping above and stale-click protection come after the pilot. The card content rules below apply to link-only cards as written.
@@ -439,7 +451,9 @@ Before live activation, publish measured pilot values for applicable item, model
 
 **[H]** A qualification covers one configuration: the model identity above, the harness name and the major version the run reported, the settings that change model behavior (thinking or reasoning mode and effort, sampling temperature, context compaction), and the digest of any adapter loaded on the base weights. A change to any of them is a new configuration under ADR 0022, and comparisons run within one configuration. A public benchmark score, even one measured under the same harness, never qualifies a model. Basis: the same base model with per-harness adapters scored differently under each harness and with thinking on or off, and its authors say results cannot be compared across harnesses ([HARNESS-ADAPTERS](../research/HARNESS-ADAPTERS-AT-SCALE.md), lesson A). This does not change the 2.x range ruling (ADR 0004), which decides what preflight accepts, not what has qualified. **Decided 2026-11-28 (@trek-e):** "Major or settings only": a new harness major version or a settings change requalifies; a minor or patch release of the same major version keeps the qualification, while replay still runs on it under ADR 0018.
 
-**[M]** The proposed tool surface is part of the configuration. Each session would record its allowed tool names and, for any MCP server, the server name, exact version or digest and a digest of the tool list it reported after Warden's allowlist; a change to any of them would be a new configuration under ADR 0022. Warden would classify tools as read-only by exact name from its own table, never from a server's annotations. Preflight would fail closed on an unrecorded server or tool list. An MCP server would join or leave only by a replay with and without it, including an overlap check; none is adopted today. See proposed [ADR 0030](../adr/0030-tool-surface-is-configuration-mcp-joins-by-replay.md), the [Shrivastava note](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md), and the [MCP shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md).
+**Tools by default ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Every AI-facing function (Triage, Implement, Review, Rework, Retro, replay, cards, and any future one) gets the tools, MCP servers and skills it needs; replay runs with tools on, and patch-only is the explicit `--patch-only` opt-out for comparison. Containment and the ADR 0030 route for joining are unchanged.
+
+**[M]** The tool surface is part of the configuration. Each session records its allowed tool names and, for any MCP server, the server name, exact version or digest and a digest of the tool list it reported after Warden's allowlist; a change to any of them is a new configuration under ADR 0022. Warden classifies tools as read-only by exact name from its own table, never from a server's annotations. Preflight fails closed on an unrecorded server or tool list. An MCP server joins or leaves only by a replay with and without it, including an overlap check; none is adopted today. See [ADR 0030](../adr/0030-tool-surface-is-configuration-mcp-joins-by-replay.md), the [Shrivastava note](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md), and the [MCP shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md).
 
 **Decided 2026-11-27 (@trek-e):** "Yes, that works". Any registered endpoint tier that the maintainer approves for the auto-merge gate may give an auto-merge verdict, and every review and auto-merge verdict records its tier, endpoint and exact model id in its provenance ([MODEL-CONNECTIONS](../research/MODEL-CONNECTIONS.md)). This follows the owner's 2026-11-24 direction that Warden is never local-only: "Local models are not what auto merge verdict rests on." **Decided 2026-11-28 (@trek-e, "Yes, open the PR"):** a remote or frontier endpoint is used only under a standing grant in `.github/warden.yml` that names the endpoint, the exact model id, the most sensitive repository classification it may receive, a monthly cap and a per-task cap. A task that reaches a cap ends as `budget-exhausted` and never falls back to another tier. Any change to the endpoint, model or classification voids the grant. Frontier tiers stay off until the maintainer grants one. **Clarified 2026-11-29 (@trek-e):** "local" is the no-per-token-cost category, not a privacy or physical-location guarantee; the spending grants apply to per-token endpoints. Record network location independently and confirm the gateway's actual cost category rather than inferring it from its hostname.
 

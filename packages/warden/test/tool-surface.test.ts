@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { recordSurface, surfaceProblems, cleanSurface } from '../src/runner/tool-surface.ts';
 import { configurationKey, configurationKeyText } from '../src/config/profile.ts';
 import { cleanProvenance, provenanceOf } from '../src/runner/provenance.ts';
-import { NO_BUDGETS, runValidated } from '../src/runner/agent-runner.ts';
+import { NO_BUDGETS, outputContract, runValidated } from '../src/runner/agent-runner.ts';
 import type { AgentRunner, PreflightReport, SessionRequest } from '../src/runner/agent-runner.ts';
 import { REVIEW_REPO_TOOLS, runReview } from '../src/review/slice.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
@@ -93,10 +93,35 @@ test('a review and a triage record the surface their session was given', async (
   const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir };
   const mk = (out: unknown): AgentRunner => ({ name: 'opencode', pinnedVersion: '0', preflight: async () => P, run: async () => ({ outcome: 'completed', structuredOutput: out, usage: { toolCalls: 1, modelTurns: 1, wallMs: 5 } }) });
   const o = await runReview({ store: world.view('operator'), item: n, runner: mk({ verdict: 'no findings', findings: [] }), kv, cfg, stopped: () => false });
-  assert.equal(o.kind, 'accepted'); assert.deepEqual(o.marker?.provenance?.surface, recordSurface(['read']), 'no checkout: the review session had read on its packet only');
+  assert.equal(o.kind, 'accepted'); assert.deepEqual(o.marker?.provenance?.surface, recordSurface(REVIEW_REPO_TOOLS), 'no checkout: tools are still on by default');
   const w2 = new FakeWorld(); const m = w2.addIssue({ title: 'Saving crashes', body: 'Steps: open, save, crash.', author: 'reporter' });
   let rec: TriageRecord | null = null; const tkv: TriageKV = { read: () => (rec ? JSON.parse(JSON.stringify(rec)) : null), write: (_i, r) => { rec = JSON.parse(JSON.stringify(r)); } };
   const BUG = { kind: 'bug', outcome: 'likely-bug', summary: 'Crash on save', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'App exits with code 1 when saving an empty document.' }] };
   const to = await runTriage({ store: w2.view('operator'), item: m, runner: mk(BUG), kv: tkv, cfg: { ...cfg, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 } }, stopped: () => false });
-  assert.equal(to.kind, 'accepted'); assert.deepEqual((rec as TriageRecord | null)?.marker?.provenance?.surface, recordSurface([]), 'no repository context: no tools');
+  assert.equal(to.kind, 'accepted'); assert.deepEqual((rec as TriageRecord | null)?.marker?.provenance?.surface, recordSurface(REVIEW_REPO_TOOLS), 'no repository context: tools are still on by default');
+});
+
+test('tools are on by default for triage and review sessions, patch-only is the explicit opt-out, and the prompt says so', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'tools-default-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const P = pf({ tier: 'local-unverified', endpoint: '127.0.0.1:11234', harnessVersion: '2.2.7' });
+  const seen: Array<{ task: string; allow: string[]; repoContext?: boolean }> = [];
+  const mk = (out: unknown): AgentRunner => ({ name: 'opencode', pinnedVersion: '0', preflight: async () => P, run: async (req) => { seen.push({ task: req.task, allow: [...req.tools.allow], repoContext: req.repoContext }); return { outcome: 'completed', structuredOutput: out, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } }; } });
+  const base = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir };
+  const BUG = { kind: 'bug', outcome: 'likely-bug', summary: 'Crash on save', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'App exits with code 1 when saving an empty document.' }] };
+  for (const patchOnly of [false, true]) {
+    const w = new FakeWorld(); const m = w.addIssue({ title: 'Saving crashes', body: 'Steps: open, save, crash.', author: 'reporter' }); let rec: TriageRecord | null = null;
+    const kv: TriageKV = { read: () => (rec ? JSON.parse(JSON.stringify(rec)) : null), write: (_i, r) => { rec = JSON.parse(JSON.stringify(r)); } };
+    const to = await runTriage({ store: w.view('operator'), item: m, runner: mk(BUG), kv, cfg: { ...base, packetRoot: join(dir, `t${patchOnly}`), patchOnly }, stopped: () => false });
+    assert.equal(to.kind, 'accepted');
+    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? [] : ['read', 'glob', 'grep'], `triage tools, patchOnly=${patchOnly}`);
+    const contract = outputContract({ repoContext: false, tools: { allow: seen.at(-1)!.allow }, resultSchema: {} });
+    assert.equal(/No tools are available/.test(contract), patchOnly, 'the contract says no tools only when none are granted');
+    const w2 = new FakeWorld(); w2.clock = Date.parse('2026-11-18T12:00:00Z'); const n = w2.addIssue({ isPr: true, title: 'p', author: 'outside' });
+    w2.issues.get(n)!.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [{ path: 'src/a.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }] };
+    let s: string | null = null; const rkv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
+    const ro = await runReview({ store: w2.view('operator'), item: n, runner: mk({ verdict: 'no findings', findings: [] }), kv: rkv, cfg: { ...base, packetRoot: join(dir, `r${patchOnly}`), patchOnly }, stopped: () => false });
+    assert.equal(ro.kind, 'accepted');
+    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? ['read'] : ['read', 'glob', 'grep'], `review tools, patchOnly=${patchOnly}`);
+    assert.deepEqual(ro.marker?.provenance?.surface, recordSurface(patchOnly ? ['read'] : REVIEW_REPO_TOOLS));
+  }
 });

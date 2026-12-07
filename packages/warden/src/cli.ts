@@ -29,7 +29,7 @@ import { CredentialUnavailable } from './credentials/types.ts';
 const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION}, ORDERS.yaml schema v${ORDERS_SCHEMA_VERSION})
   setup [--create-config --repo o/n --maintainers a,b] [--create-orders] [--create-labels] [--approve-ceiling]
   config validate [--show-effective]
-  run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N]
+  run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N] [--lookup-clone DIR: triage and review sessions read the clone under ./repo]
   status [--json]                           (pilot gate, must-be-zero counters, measured budgets)
   decision-card --item N [--json] [--post [--drain]]  (the card a maintainer reads before deciding on implementation work; read-only unless --post, which sends it to the maintainer as a comment on the PR through the writer)
   design-card --item N [--json] [--post [--drain]]    (the proposed design to answer before work that crosses a boundary class is built; read-only unless --post, which sends it to the maintainer as a comment on the issue through the writer)
@@ -43,7 +43,7 @@ const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION
   data status | export --scope S --out FILE [--confirm] | purge --scope S [--older-than-days N] [--include-decisions] [--confirm]
   upgrade --dry-run                         (report changes; nothing is applied)
   discord sync --channel ID [--dry-run]     (post/edit approval cards; notifications only, decisions stay on GitHub)
-  replay --set FILE [--runner opencode --context-limit N] [--inference-backend mlx-serve|broker] [--lookup-clone DIR --require-repo-context [--orientation: Triage ladder arm B]] [--file-input inline|reference] [--compaction auto|off] [--validate-only]   (simulated repo; never activates)
+  replay --set FILE [--runner opencode --context-limit N] [--inference-backend mlx-serve|broker] [--lookup-clone DIR [--patch-only: opt out of tools and checkout, old comparison mode] [--orientation: Triage ladder arm B]] [--file-input inline|reference] [--compaction auto|off] [--validate-only]   (simulated repo; never activates)
   approvals request|list|check --item N ...
   credentials configure --confirm --app-id N --installation-id N --app-login LOGIN [--key-path FILE] [--approve-control-read] [--replace]
   credentials status | ack-revocation --confirm | ack-denied --confirm

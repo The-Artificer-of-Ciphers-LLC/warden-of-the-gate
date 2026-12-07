@@ -18,7 +18,10 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 
 ## Consequences
 
-- **Current adapter update:** the shared output contract describes the granted
+- **Current adapter update** ([ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md)): sessions are not tool-less by default: Triage and
+  Review get `read`, `glob` and `grep` (a named allow each; everything else stays
+  denied), with the lookup clone checkout under `./repo` whenever one is
+  available. The shared output contract describes the granted
   tools even for writable sessions. OpenCode extracts the latest assistant
   message rather than joining progress messages into the final answer. With
   repository context, the verified OpenCode 2.4.3 tools are `read`, `glob` and
