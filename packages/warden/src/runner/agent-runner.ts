@@ -64,7 +64,7 @@ export function outputContract(req: Pick<SessionRequest, 'repoContext' | 'tools'
 export type ValidatedResult = { accepted: true; output: unknown; result: SessionResult } | { accepted: false; reason: string; result?: SessionResult };
 /** Runner-side orchestration: preflight (refuses when stopped / unverified), fresh session, budget enforcement, then Ajv re-validation of
  *  the structured output regardless of harness. Validity is necessary, not sufficient: the core still validates scope/identity/effects. */
-export async function runValidated(runner: AgentRunner, req: SessionRequest, o: { stopped: () => boolean; signal?: AbortSignal; clock?: () => number }): Promise<ValidatedResult> {
+export async function runValidated(runner: AgentRunner, req: SessionRequest, o: { stopped: () => boolean; signal?: AbortSignal; clock?: () => number; /** The caller's own check of a reply that fits the schema: the problem, or null. Its exact text goes back to the model on the repair turn through `req.check`; the final rejection stays the caller's. */ semantic?: (output: unknown) => string | null }): Promise<ValidatedResult> {
   if (o.stopped()) return { accepted: false, reason: 'stopped: no new local model work' };
   const pf = await runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
@@ -72,7 +72,7 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
   const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
-  const res = await runner.run({ ...req, check: (v) => (validate(v) ? null : ajvMessages(validate).join('; ')) }, ac.signal, mon);
+  const res = await runner.run({ ...req, check: (v) => (validate(v) ? (o.semantic?.(v) ?? null) : ajvMessages(validate).join('; ')) }, ac.signal, mon);
   // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.
   if (mon.exceeded) return { accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: { ...res.usage, ...mon.usage() } } };
   if (res.outcome !== 'completed') return { accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res };
