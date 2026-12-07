@@ -175,7 +175,7 @@ test('a diff too large for the local reviewer is refused before any attempt is s
 
 test('the prompt is measured, not estimated: a whole file goes back to its patch exactly when the prompt and the output contract would pass the window', async (t) => {
   const head = ['b', ...Array.from({ length: 400 }, (_, i) => `const filler${i} = ${i};`)].join('\n') + '\n';
-  const contract = outputContract({ repoContext: false, tools: { allow: ['read'] }, resultSchema: reviewResultSchema }).length + 1;
+  const contract = outputContract({ repoContext: false, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: reviewResultSchema }).length + 1;
   const sent: string[] = []; const runner = new FakeRunner(GOOD, (req) => { sent.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return done(CLEAN); });
   const wide = rig({ maxPromptChars: 200_000, fileText: async (_p, path) => (path === 'src/auth/refresh.ts' ? head : null) }); t.after(wide.cleanup);
   const a = await wide.scan(runner); assert.equal(a.files?.whole, 1); const full = sent[0].length;
@@ -214,7 +214,7 @@ test('repo context: a read-only snapshot is materialized under ./repo, directory
   assert.equal(readFileSync(join(seen[0].packetDir, 'repo', 'a.txt'), 'utf8'), 'x');
   const r2 = rig(); t.after(r2.cleanup); const seen2: SessionRequest[] = [];
   const o2 = await r2.scan(new FakeRunner(GOOD, (req) => { seen2.push(req); return done(CLEAN); }), { context: () => { throw new Error('no such commit'); } });
-  assert.equal(o2.kind, 'accepted'); assert.deepEqual(seen2[0].tools.allow, ['read']); assert.equal(seen2[0].repoContext, false);
+  assert.equal(o2.kind, 'accepted'); assert.deepEqual(seen2[0].tools.allow, ['read', 'glob', 'grep'], 'tools stay on without a checkout'); assert.equal(seen2[0].repoContext, false);
 });
 
 test('accepted findings carry a fingerprint and an inline flag; a position outside the diff is kept but not postable inline, and a repeated finding collapses to the more severe one', async (t) => {

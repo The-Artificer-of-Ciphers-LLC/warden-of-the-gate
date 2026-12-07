@@ -5,6 +5,8 @@
 - **Research:** [Shrivastava, "Platform Challenges Beyond MCP"](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md) (Netflix, AI Engineer Code Summit 2026), and the [MCP evaluation shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md) it prompted
 - **Builds on:** [ADR 0004](0004-local-first-open-harness-runtime.md) (isolation), [ADR 0006](0006-agentrunner-adapter-seam.md) (the adapter validates effective tool permissions), [ADR 0011](0011-credential-controller.md) (no write credentials in sessions), [ADR 0013](0013-code-lookup.md) (Warden runs the lookup, not the model), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (a qualification covers one configuration), [ADR 0028](0028-output-rules-written-once-and-checked.md) (Triage gets a read-only snapshot)
 
+**Scope note (2026-12-07):** [ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md) is the owner's rule that every AI-facing function gets the tools, MCP servers and skills it needs. This ADR is the route by which one joins (recorded surface, replay on the available local model); it is not a reason to withhold one. "Review and Triage receive only read tools" below means their tools may not change anything, not that they are limited to few.
+
 ## Context
 
 The tool inventory in this section describes the earlier research snapshot, not

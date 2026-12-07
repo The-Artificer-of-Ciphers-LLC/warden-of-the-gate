@@ -62,7 +62,11 @@ test('replay saves the experiment configuration and refuses unsupported context 
   assert.equal(report.execution.taskBudgets.review.maxToolCalls, null, 'JSON null represents an unbounded budget');
   assert.match(report.execution.setSha256, /^[0-9a-f]{64}$/);
   assert.equal(report.execution.maxAttempts, null, 'no attempt cap by default: JSON null');
-  assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'reference' } })).text, /requires --lookup-clone and --require-repo-context/);
+  assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'reference' } })).text, /requires --lookup-clone and cannot be combined with --patch-only/);
+  assert.match((await replay({ ...c, flags: { ...flags, 'patch-only': true, 'require-repo-context': true } })).text, /--patch-only contradicts --require-repo-context/);
+  const po = await replay({ ...c, flags: { ...flags, 'patch-only': true } });
+  assert.equal(po.code, 0, po.text); assert.equal(JSON.parse(readFileSync(String(po.data.reportFile), 'utf8')).execution.patchOnly, true);
+  assert.equal(report.execution.patchOnly, false, 'tools on is the default');
   assert.match((await replay({ ...c, flags: { ...flags, 'file-input': 'unknown' } })).text, /must be inline or reference/);
   assert.match((await replay({ ...c, flags: { ...flags, compaction: 'unknown' } })).text, /must be auto or off/);
 });
@@ -359,4 +363,17 @@ test('W-27: a replay report records how often test-dispute happened in Implement
   const r = await replay({ ...c, now: () => Date.now() + 5000 }); const report = JSON.parse(readFileSync(String(r.data.reportFile), 'utf8'));
   assert.deepEqual(report.implementTrial.implement, { records: 2, attempts: 2, frozenAttempts: 2, disputedAttempts: 1, disputes: 2 }); assert.deepEqual(report.implementTrial.rework, { records: 1, attempts: 1, frozenAttempts: null, disputedAttempts: 1, disputes: 1 });
   assert.match(r.text, /test-dispute trial: Implement 1 of 2 attempt\(s\) that froze tests ended in a dispute \(2 dispute\(s\) over 2 attempt\(s\) started\); Rework 1 of 1 attempt\(s\) \(1 dispute\(s\)\)/);
+});
+
+test('replay sessions have the repository tools by default; patch-only is the explicit opt-out and gives the old surface', async () => {
+  const seen: Array<{ task: string; allow: string[] }> = [];
+  const spy = new Model((r) => { seen.push({ task: r.task, allow: [...r.tools.allow] }); return smart(r); });
+  await runReplay(set(), o(spy));
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every((x) => x.allow.join() === 'read,glob,grep'), `default: every triage and review session has read, glob and grep, got ${JSON.stringify(seen.map((x) => x.allow))}`);
+  seen.length = 0;
+  await runReplay(set(), { ...o(spy), patchOnly: true });
+  assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.allow.join()))], ['read'], 'patch-only review: read on the packet');
+  assert.deepEqual([...new Set(seen.filter((x) => x.task === 'triage').map((x) => x.allow.join()))], [''], 'patch-only triage: no tools');
+  await assert.rejects(runReplay(set(), { ...o(spy), patchOnly: true, requireRepoContext: true }), /contradict/);
 });

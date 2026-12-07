@@ -9,7 +9,7 @@ import { isFunctionLike } from '../lookup/ts7.ts';
 import type { Site, Snippet, Tier } from '../lookup/service.ts';
 
 /** The reviewer's repository context pack (design: docs/adr/0013-code-lookup.md). Warden, not the model, runs the lookup BEFORE the session and
- *  inlines a ranked, budgeted, cited pack; the session stays tool-less (ADR 0006). The pack is evidence for the reviewer only: findings must still cite
+ *  inlines a ranked, budgeted, cited pack; the session also has the read-only repository tools (ADR 0006, ADR 0013). The pack is evidence for the reviewer only: findings must still cite
  *  changed lines of the pull request, and a missing or partial pack is labeled, never read as "no references". */
 export type ContextKind = 'removed-still-used' | 'definition' | 'caller' | 'enclosing' | 'referenced-file' | 'usage';
 export interface ContextItem { kind: ContextKind; tier: Tier; why: string; snippet: Snippet; sha256: string }
