@@ -23,6 +23,7 @@ import { judgeMutationCase, mutationVerdict, MUTATION_EXPECTATIONS } from './mut
 import type { MutationCase, MutationVerdict } from './mutation-case.ts';
 import { applyUncertain } from '../review/record.ts';
 import type { UncertainSetting } from '../review/record.ts';
+import type { ReplayRecorder, TraceLink } from './trace.ts';
 
 /** P7 replay and qualification framework. A maintainer-curated set of historical PRs and issues, each with a known-good expectation, is replayed against the
  *  configured local model in a SIMULATED repository (nothing touches GitHub). The result is a measured report and a qualification VERDICT only: this module can
@@ -49,6 +50,7 @@ export interface CaseResult { id: string; /** W-48: the prior-decision ids the s
   attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
   dropped?: number; offDiff?: number;
+  /** #112: the file holding this case's prompts and replies, and each attempt's outcome and rejection reason. Absent in a report written before this recording. */ trace?: TraceLink;
   /** Review cases that expect scan checks to trip: the expected check ids, the ones the accepted review showed as a finding, and the ones it did not. */
   scan?: { expected: string[]; tripped: string[]; missing: string[] } }
 /** One model session as it ran: turns, tool calls and wall time, and the budget it hit if any (its numbers then sit at that budget and understate the need). */
@@ -192,7 +194,7 @@ export function validateSet(s: unknown): string | null {
  *  repository at that head under ./repo (owner ruling 2026-11-28); without it, the reviewer gets the patches only, labeled so. `contextPack`: also add the ADR 0013 context pack
  *  (off by default since PR 187: it lowered agreement). */
 /** `budgets`: the shared session budgets; `taskBudgets`: a task's own, where set (PRD budgets [R]). `maxAttempts`: attempts per case, the live number by default. */
-export interface ReplayOpts { /** `review.uncertainFindings` and `review.minConfidence` (W-23), applied to each accepted review exactly as live posting applies them: under `drop-below-confidence` a below-minimum finding is not surfaced (so it is not scored as a finding) and is counted in `uncertain.dropped`; under `maintainer-decides` every finding is surfaced and the below-minimum ones are marked `uncertain` in `items`. Absent: no confidence handling, as before. */ uncertain?: UncertainSetting; lookupClone?: string; requireRepoContext?: boolean; fileInput?: 'inline' | 'reference'; contextPack?: boolean; /** Triage ladder arm B (ADR 0028): add the model-free orientation block to each Triage session. Off by default; needs `requireRepoContext`. */ orientation?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; /** Opt-in paired handoff, separate from case expectations. */ diagnosticEvidence?: (caseId: string) => DiagnosticHandoff | undefined; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
+export interface ReplayOpts { /** #112: keeps each case's prompts, replies and per-attempt rejection reasons (see `trace.ts`). Recording only; it changes nothing the replay sends, retries or accepts. */ record?: ReplayRecorder; /** `review.uncertainFindings` and `review.minConfidence` (W-23), applied to each accepted review exactly as live posting applies them: under `drop-below-confidence` a below-minimum finding is not surfaced (so it is not scored as a finding) and is counted in `uncertain.dropped`; under `maintainer-decides` every finding is surfaced and the below-minimum ones are marked `uncertain` in `items`. Absent: no confidence handling, as before. */ uncertain?: UncertainSetting; lookupClone?: string; requireRepoContext?: boolean; fileInput?: 'inline' | 'reference'; contextPack?: boolean; /** Triage ladder arm B (ADR 0028): add the model-free orientation block to each Triage session. Off by default; needs `requireRepoContext`. */ orientation?: boolean; maxContextChars?: number; maxPromptChars?: number; taskBudgets?: Partial<Record<'review' | 'triage', Budgets>>; maxAttempts?: number; onCase?: (r: CaseResult, done: number, total: number) => void; runner: AgentRunner; /** Writes the repository at `base` into `dest` (read-only context for the reviewer). */ contextFor?: (base: string, dest: string) => void; /** Opt-in paired handoff, separate from case expectations. */ diagnosticEvidence?: (caseId: string) => DiagnosticHandoff | undefined; localModels: string[]; budgets: Budgets; thresholds?: Partial<Thresholds>; stopped?: () => boolean | Promise<boolean>; signal?: AbortSignal }
 export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayReport> {
   const bad = validateSet(set); if (bad) throw new Error(bad);
   const validation = validateCases(set, o.lookupClone);
@@ -218,6 +220,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
     for (const c of counted) {
       const t0 = Date.now(); uses = [];
       if (await o.stopped?.() || o.signal?.aborted) { results.push({ id: c.id, kind: c.kind, outcome: 'not-run: stopped', ...(c.kind === 'review' ? { hits: 0, expected: 'mustFind' in c.expect ? c.expect.mustFind.length : 0, findings: 0, falsePositives: 0 } : { matched: false }) }); continue; }
+      o.record?.beginCase(c.id, c.kind);
       const world = new FakeWorld(); world.clock = Date.parse('2026-01-01T00:00:00Z'); const store = world.view('operator');
       const cfg = { maxAttempts: max, budgets: o.taskBudgets?.[c.kind] ?? o.budgets, localModels: o.localModels, expectedModel: o.localModels[0], packetRoot: join(dir, c.id), fileInput: o.fileInput };   // one packet root PER CASE: every simulated case is item 1 at the same fake head, so a shared root would let a case read the previous case's repo snapshot and patches
       if (c.kind === 'review') {
@@ -228,7 +231,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const mres = c.mutation ? judgeMutationCase(c.files, c.mutation) : null; const mcfg = mres ? { ...rcfg, mutationCheck: async () => mres } : rcfg;
         // Same attempts as live: a rejected attempt is retried, up to the live number, as the next live run would.
         let rec: ReviewRecord | null = null; const once = () => runReview({ store, item: n, runner, cfg: mcfg, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, ...repoFor });
-        let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
+        let r = await once(); o.record?.attemptEnd(r); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) { r = await once(); o.record?.attemptEnd(r); }
         const offDiff = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f) && f.inline === false).length;
         /* the deterministic test-diff scan measures the diff, not the model */ const modelFindings = (r.marker?.findings ?? []).filter((f) => !isScanFinding(f));
         const u = o.uncertain && r.marker ? applyUncertain(modelFindings, o.uncertain) : null; const findings = u ? u.kept : modelFindings;
@@ -240,10 +243,11 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter' }); let rec: TriageRecord | null = null;
         const context = o.requireRepoContext && o.lookupClone && c.base ? (d: string) => { checkoutInto(o.lookupClone!, c.base!, d); } : undefined;
         const once = () => runTriage({ store, item: n, runner, cfg: { ...cfg, prior: (item: number) => priorForItem(caseRows(c, item), item) }, kv: { read: () => rec, write: (_i, x) => { rec = JSON.parse(JSON.stringify(x)); } }, stopped: () => o.stopped?.() ?? false, signal: o.signal, clock: Date.now, context, orientation: o.orientation });
-        let r = await once(); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) r = await once();
+        let r = await once(); o.record?.attemptEnd(r); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) { r = await once(); o.record?.attemptEnd(r); }
         const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && scoreTriage(c, { kind: out.kind, outcome: out.outcome, cited: citedBy(out) }), ...(c.expect.cites ? { cited: out ? citedBy(out) : [] } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       }
       results[results.length - 1]!.wallMs = Date.now() - t0;
+      { const link = o.record?.endCase(); if (link) results[results.length - 1]!.trace = link; }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
   const rv = results.filter((x) => x.kind === 'review'); const tr = results.filter((x) => x.kind === 'triage'); const ran = results.filter((x) => !x.outcome.startsWith('not-run'));
