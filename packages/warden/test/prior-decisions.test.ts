@@ -56,7 +56,7 @@ test('Triage replay case: the same case scores as a miss when the triage does no
 test('Triage without recorded decisions gets no prior-decision block, and a made-up citation rejects the whole result', async () => {
   prompts.length = 0; const rep = await run({ name: 's', curatedBy: 'm', cases: [triage({ decisions: undefined, expect: { kind: 'bug', outcome: 'not-actionable' } })] }, model({ invent: true }));
   assert.ok(!prompts.some((p) => p.includes('WARDEN-DATA-BEGIN')));
-  assert.equal(rep.results[0].outcome, 'rejected'); assert.match(String(rep.results[0].reason), /no prior decision was shown/);
+  assert.equal(rep.results[0].outcome, 'rejected'); assert.match(String(rep.results[0].reason), /structured output rejected.*allowed values/);   // #112: the kind is not even offered when nothing was shown
 });
 test('Triage: citing an id that was not among the decisions shown rejects the whole result', async () => {
   const rep = await run({ name: 's', curatedBy: 'm', cases: [triage({ expect: { kind: 'bug', outcome: 'not-actionable' } })] }, model({ invent: true }));
