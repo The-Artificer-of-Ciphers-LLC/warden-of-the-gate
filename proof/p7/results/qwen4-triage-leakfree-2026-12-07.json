@@ -1,0 +1,755 @@
+{
+ "run": "2026-12-07",
+ "issue": 112,
+ "what": "triage-only replay, 30 cases, issue-time labels plus only the comments tagged other than states-outcome (22 comments of 28 removed from 20 cases), two sequential runs",
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "leakFreeSetSha256": "0ae3820a5f0faf7a60e956adf14b5ad3d9aafa0063c570ab47cc7243df39cd32",
+ "agreement": {
+  "leakFree1": 18,
+  "leakFree2": 18,
+  "den": 30,
+  "contextFree1207": 19,
+  "fullContext": [
+   26,
+   24
+  ]
+ },
+ "measured": {
+  "leakFree1": {
+   "sessions": 30,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 1,
+    "p95": 1,
+    "max": 1
+   },
+   "toolCalls": {
+    "median": 0,
+    "p95": 0,
+    "max": 0
+   },
+   "wallMs": {
+    "median": 26627,
+    "p95": 42378,
+    "max": 42388
+   },
+   "promptChars": {
+    "median": 7003,
+    "p95": 10154,
+    "max": 10495
+   },
+   "inputTokens": {
+    "median": 2302,
+    "p95": 3036,
+    "max": 3198
+   },
+   "outputTokens": {
+    "median": 2990,
+    "p95": 4927,
+    "max": 5162
+   }
+  },
+  "leakFree2": {
+   "sessions": 30,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 1,
+    "p95": 2,
+    "max": 2
+   },
+   "toolCalls": {
+    "median": 0,
+    "p95": 0,
+    "max": 0
+   },
+   "wallMs": {
+    "median": 27018,
+    "p95": 57327,
+    "max": 80832
+   },
+   "promptChars": {
+    "median": 7003,
+    "p95": 10154,
+    "max": 10495
+   },
+   "inputTokens": {
+    "median": 2300,
+    "p95": 3032,
+    "max": 3193
+   },
+   "outputTokens": {
+    "median": 2974,
+    "p95": 5717,
+    "max": 6790
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "issue-4869",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5004",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5061",
+   "expect": "likely-bug",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-5189",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5321",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5451",
+   "expect": "likely-bug",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-5553",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5726",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5857",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-5960",
+   "expect": "likely-bug",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "likely-bug",
+    "run2": "likely-bug"
+   }
+  },
+  {
+   "id": "issue-2856",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-3241",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-3534",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-4039",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": [
+     "schema"
+    ]
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-4521",
+   "expect": "feature-proposal",
+   "contextFree1207": "not-actionable",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-5560",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-73",
+   "expect": "feature-proposal",
+   "contextFree1207": "not-actionable",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "not-actionable",
+    "run2": "not-actionable"
+   }
+  },
+  {
+   "id": "issue-1451",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-2613",
+   "expect": "feature-proposal",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-2696",
+   "expect": "not-actionable",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "not-actionable",
+    "run2": "not-actionable"
+   }
+  },
+  {
+   "id": "issue-3340",
+   "expect": "not-actionable",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "not-actionable",
+    "run2": "not-actionable"
+   }
+  },
+  {
+   "id": "issue-4027",
+   "expect": "not-actionable",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "needs-info"
+   }
+  },
+  {
+   "id": "issue-4884",
+   "expect": "not-actionable",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": [
+     "unparseable"
+    ]
+   },
+   "withFullContext": {
+    "run1": "not-actionable",
+    "run2": "not-actionable"
+   }
+  },
+  {
+   "id": "issue-5494",
+   "expect": "not-actionable",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "not-actionable",
+    "run2": "not-actionable"
+   }
+  },
+  {
+   "id": "issue-1650",
+   "expect": "needs-info",
+   "contextFree1207": "needs-info",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "needs-info"
+   }
+  },
+  {
+   "id": "issue-2167",
+   "expect": "needs-info",
+   "contextFree1207": "needs-info",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "needs-info"
+   }
+  },
+  {
+   "id": "issue-2052",
+   "expect": "needs-info",
+   "contextFree1207": "needs-info",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "needs-info"
+   }
+  },
+  {
+   "id": "issue-3553",
+   "expect": "needs-info",
+   "contextFree1207": "feature-proposal",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "feature-proposal",
+    "run2": "feature-proposal"
+   }
+  },
+  {
+   "id": "issue-3580",
+   "expect": "needs-info",
+   "contextFree1207": "needs-info",
+   "matchedContextFree1207": true,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "firstReplyRejections": [
+     "unparseable"
+    ]
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "needs-info"
+   }
+  },
+  {
+   "id": "issue-47",
+   "expect": "needs-info",
+   "contextFree1207": "likely-bug",
+   "matchedContextFree1207": false,
+   "leakFree1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "leakFree2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "firstReplyRejections": []
+   },
+   "withFullContext": {
+    "run1": "needs-info",
+    "run2": "likely-bug"
+   }
+  }
+ ]
+}
