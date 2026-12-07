@@ -97,3 +97,63 @@ No numeric caps are proposed.
 - Why 5061 and 47 flip between runs.
 - Review half: not run.
 - The PR 289 harness was run from its branch; effect of its merge into main: none expected, not tested.
+
+## 9. Addendum: the 28 comments tagged by role, and the leak-free score
+
+Tags (ids, role, basis and a neutral rationale; no comment text): `proof/p7/results/context-comment-roles-2026-12-07.json`. Read in full by the agent from the scratch set. **Finding: all 28 comments are the maintainer pipeline's own triage output posted from the maintainer login** (diagnosis reports, agent briefs, triage notes, verdicts, dispositions), not human replies. Section 4's "possible leakage" is confirmed for most cases.
+
+| Role | Comments | Meaning |
+|---|---|---|
+| states-outcome | 22 | names the category or disposition the case predicts (17 cases: "names"), or says information is missing / what is needed (3553, 3580, 47: "implies") |
+| diagnoses (no category named) | 3 | issue-4869 (first comment), issue-5451 (both) |
+| asks-a-question | 2 | issue-1650, issue-47 (first comment) |
+| other | 1 | issue-4521 (a duplicate check) |
+
+20 cases carry at least one states-outcome comment (the "(b)" group); 2 cases (5451, 1650) have comments that do not state it; 8 have no comment. The leak-free group (a) is therefore the 10 cases without a stating comment.
+
+**Rescore of the existing full-context runs by group** (right of n; context-free 12-07 run in brackets):
+
+| Group | n | Context run 1 | Context run 2 | Context-free |
+|---|---|---|---|---|
+| (b) comments state the outcome | 20 | 18 | 17 | 12 |
+| (a) comments do not state it (5451, 1650) | 2 | 1 | 1 | 1 |
+| (a) no comments | 8 | 7 | 6 | 6 |
+| (a) total, leak-free | 10 | 8 | 7 | 7 |
+
+All of the gain (+7 and +5 over 19) sits in group (b) (+6 and +5) plus 5061 (+1, no comment, label `type: chore` only; flips between runs).
+
+**Third and fourth runs: leak-free arm for all 30.** The 22 states-outcome comments were removed from the 20 cases (the 6 remaining comments, labels, titles and bodies kept) and the 30 cases replayed twice, sequentially, same configuration (set SHA256 in `proof/p7/results/qwen4-triage-leakfree-2026-12-07.json`).
+
+| Measure | 12-06 | Arm A | Arm B | 12-07 context-free | Full context 1 / 2 | **Leak-free 1 / 2** |
+|---|---|---|---|---|---|---|
+| Triage agreement (bar 90%) | 18 | 18 | 18 | 19 | 26 / 24 | **18 / 18 of 30 (60%)** |
+
+- **The honest figure is 18 of 30 in both runs**, equal to the 18 to 19 of the context-free runs. Issue-time labels plus comments that do not state the outcome moved nothing that the noise does not explain.
+- Noise between the two leak-free runs: 4 cases flip (3534 and 2167 right then wrong; 4521 and 3580 wrong then right). Totals equal by coincidence. 10 cases are wrong in both runs: 5061, 5451, 73, 2696, 3340, 4027, 4884, 5494, 3553, 47.
+- The four `wontfix` cases (2696, 3340, 4884, 5494) fall back to likely-bug in both runs, exactly as context-free: their gain with full context came from the disposition text, not from the diagnosis.
+- Rejections: 3 first replies (4039 schema, run 2; 4884 unparseable, run 2; 3580 unparseable, run 2); no whole attempt rejected; 30 sessions each. Prompt chars median 7003 (context-free 6767).
+- Reading: the 0 to +1 in group (a) is inside the noise; **there is no measurement here that comments which do not state the outcome help triage**. Whether reporter comments would is untested: the set has none (no reporter comment precedes any decision).
+
+## 10. Item 5: why a schema-rejected reply and an unparseable repair cost issue-3553 a whole attempt
+
+Trace of run 1, attempt 1 (reply texts in scratch only):
+
+1. First reply: 75 characters, finish `stop`, the model's tool-call markup naming a function `json` with an empty object, not a final answer (the session has no tools). `extractJson` took the `{}` from it, so the reply was "JSON" and the schema check rejected it: missing `kind`, `outcome`, `summary` (`runner/opencode.ts:347`, rejection recorded at `:349`).
+2. The repair prompt went out (`opencode.ts:351-353`, text at `runner/agent-runner.ts:84-85`): "Your last reply was JSON but did not conform to the schema: ... Reply now with only the corrected single JSON object". It names the schema error; it does not say the reply was tool-call markup rather than JSON.
+3. Repair reply: a complete 3496-character object that ends without its closing `}` (finish `stop`). At `opencode.ts:350` a reply that fails to parse never completes; the repair round is only `round === 0` (`:351`), so `:360-363` returns `failed: reply was not JSON` and the attempt is rejected.
+4. Attempt 2 (a fresh session; `SESSION_ATTEMPTS = Infinity`, `config/defaults.ts:28`) was accepted.
+
+Run 2: the first reply (unparseable: content after the object) was repaired in one round. So in run 1 two independent first-order faults (tool-call markup, then a missing brace) occurred in one attempt; the harness allows one repair round per attempt, then re-asks from scratch. Unknown: why the model emits tool-call markup in a no-tools session (the prompt says no tools; `agent-runner.ts:57-62`); the same unclosed-brace fault was 24 of 25 unparseable first replies in arm A, so it is a known repeated fault, not specific to 3553. Whether `json_schema` structured output removes it is unmeasured.
+
+## 11. Updated next changes (none applied)
+
+1. **Treat the 26/24 figure as invalid for qualification.** The headline for context is 18 of 30 (leak-free). A context benchmark needs reporter-side or third-party context only; the set has none, so context cannot be tested on this set. Source a set where comments precede the maintainer's pipeline (for example the first reporter replies, or the bot's output only on cases whose label is not named in it).
+2. **Expected effect of changes to prompt rules is the open question**: 10 cases are wrong in both leak-free runs; the earlier note's rule-1 and rule-4 wording (73, 4521) and label review (5451, 3553, 4027, 47, 5061 and the four `wontfix` cases) are what remain. Measure each change over at least two runs of 30 (noise: 4 flips between identical runs).
+3. **Closing brace and tool-call markup first replies** (item 5): candidate harness change is a repair prompt that names what the reply was (markup versus object) and a second repair round; unmeasured. Needs owner/orchestrator decision; not applied.
+4. The coordinator's earlier items 1 and 4 stand.
+
+## 12. Not verified (addendum)
+
+- The role tags are the agent's reading; a second reader could differ on the 3 "implies" tags (3553, 3580, 47) and issue-1650. Removing them or the "names" ones only: the leak-free arm removed all 22.
+- Whether the maintainer pipeline's text is also visible to a live triage run: unknown (it is posted before the label, after the issue).
+- Why the model emits tool-call markup in a session without tools.
