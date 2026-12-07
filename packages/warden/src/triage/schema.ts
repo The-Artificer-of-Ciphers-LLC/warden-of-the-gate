@@ -8,8 +8,8 @@ export const OUTCOMES = ['likely-bug', 'needs-info', 'feature-proposal', 'escala
 export type Kind = (typeof KINDS)[number]; export type Outcome = (typeof OUTCOMES)[number];
 export interface Proposal { scope: string; acceptance: string[]; approach: string; affectedAreas: string[]; interfaces: string; migration: string; blastRadius: string; alternatives: string[]; unresolved: string[] }
 export interface TriageOutput {
-  kind: Kind; outcome: Outcome; summary: string; severity?: 'blocker' | 'major' | 'minor' | 'nit'; risk?: 'low' | 'medium' | 'high' | 'uncertain'; quickWin?: boolean;
-  evidence?: Array<{ kind: 'reporter-claim' | 'citation' | 'observation' | 'prior-decision'; detail: string }>; questions?: string[]; /** A field the reply does not use may come as null (or, for escalation, an empty string): it counts as absent. Completeness rules still reject it where the outcome needs it. */ proposal?: Proposal | null; escalation?: string | null;
+  kind: Kind; outcome: Outcome; summary: string; severity?: 'blocker' | 'major' | 'minor' | 'nit' | null; risk?: 'low' | 'medium' | 'high' | 'uncertain' | null; quickWin?: boolean | null;
+  evidence?: Array<{ kind: 'reporter-claim' | 'citation' | 'observation' | 'prior-decision'; detail: string }>; questions?: string[]; /** A field the reply does not use may come as null (or, for escalation, an empty string): it counts as absent. This holds for severity, risk and quickWin too: only `likely-bug` requires severity and risk, and null does not satisfy that. Completeness rules still reject it where the outcome needs it. */ proposal?: Proposal | null; escalation?: string | null;
 }
 // No length or count limits (owner ruling 2026-11-29: no limit that is not measured).
 const str = { type: 'string', minLength: 1 } as const;
@@ -17,7 +17,7 @@ export const triageResultSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false, required: ['kind', 'outcome', 'summary'],
   properties: {
     kind: { enum: [...KINDS] }, outcome: { enum: [...OUTCOMES] }, summary: str,
-    severity: { enum: ['blocker', 'major', 'minor', 'nit'] }, risk: { enum: ['low', 'medium', 'high', 'uncertain'] }, quickWin: { type: 'boolean' },
+    severity: { enum: ['blocker', 'major', 'minor', 'nit', null] }, risk: { enum: ['low', 'medium', 'high', 'uncertain', null] }, quickWin: { type: ['boolean', 'null'] },
     evidence: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'detail'], properties: { kind: { enum: ['reporter-claim', 'citation', 'observation', 'prior-decision'] }, detail: str } } },
     questions: { type: 'array', items: str },
     proposal: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['scope', 'acceptance', 'approach', 'affectedAreas', 'interfaces', 'migration', 'blastRadius', 'alternatives', 'unresolved'],
