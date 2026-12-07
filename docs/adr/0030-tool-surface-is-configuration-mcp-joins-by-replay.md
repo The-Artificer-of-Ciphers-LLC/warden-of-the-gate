@@ -1,6 +1,6 @@
 # The tool surface is part of the configuration, and an MCP server joins only by replay
 
-- **Status:** Proposed (2026-12-01); awaiting owner review. Merging this research does not ratify the proposals.
+- **Status:** Draft (2026-12-01). Alpha: edited in place, no acceptance gate.
 - **Date:** 2026-12-01
 - **Research:** [Shrivastava, "Platform Challenges Beyond MCP"](../research/TALK-SHRIVASTAVA-PLATFORM-CHALLENGES-BEYOND-MCP.md) (Netflix, AI Engineer Code Summit 2026), and the [MCP evaluation shortlist](../research/MCP-CANDIDATES-FOR-WARDEN.md) it prompted
 - **Builds on:** [ADR 0004](0004-local-first-open-harness-runtime.md) (isolation), [ADR 0006](0006-agentrunner-adapter-seam.md) (the adapter validates effective tool permissions), [ADR 0011](0011-credential-controller.md) (no write credentials in sessions), [ADR 0013](0013-code-lookup.md) (Warden runs the lookup, not the model), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (a qualification covers one configuration), [ADR 0028](0028-output-rules-written-once-and-checked.md) (Triage gets a read-only snapshot)
