@@ -1,0 +1,41 @@
+--- a/packages/warden/src/runner/opencode.ts
++++ b/packages/warden/src/runner/opencode.ts
+@@ -1,6 +1,6 @@
+ import { execFileSync, spawn } from 'node:child_process';
+ import type { ChildProcess } from 'node:child_process';
+-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
++import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+ import net from 'node:net';
+ import os from 'node:os';
+ import path from 'node:path';
+@@ -215,11 +215,20 @@
+     const net0 = classifyBaseURL(this.o.baseURL); if (!net0.local || !net0.port) throw new Error(`provider endpoint is not loopback: ${net0.reason}`);
+     const stateDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-')));
+     for (const d of ['home', 'config/opencode', 'data', 'state', 'cache', 'tmp']) mkdirSync(path.join(stateDir, d), { recursive: true });
+-    writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(this.config(req), null, 2));
++    // SPIKE (#293, scratch arm only): CodeGraph MCP over a per-run index of the read-only ./repo snapshot, started by Warden's trusted side, served from the writable scratch.
++    const cgDir = process.env.WARDEN_SPIKE_CODEGRAPH_DIR; const cgOn = !!cgDir && existsSync(path.join(workspace, 'repo'));
++    const cfg: Record<string, unknown> = this.config(req);
++    if (cgOn) {
++      cpSync(path.join(workspace, 'repo'), path.join(stateDir, 'idx'), { recursive: true, filter: (f) => !f.split(path.sep).includes('.git') });
++      const t0i = Date.now(); execFileSync(path.join(cgDir!, 'node'), ['--liftoff-only', '--disable-warning=ExperimentalWarning', path.join(cgDir!, 'lib/dist/bin/codegraph.js'), 'init', '-y'], { cwd: path.join(stateDir, 'idx'), stdio: 'ignore' });
++      if (process.env.WARDEN_SPIKE_LOG) process.stderr.write(`spike-index ms=${Date.now() - t0i}\n`);
++      cfg.mcp = { servers: { codegraph: { type: 'local', command: [path.join(cgDir!, 'node'), '--liftoff-only', '--disable-warning=ExperimentalWarning', path.join(cgDir!, 'lib/dist/bin/codegraph.js'), 'serve', '--mcp', '--path', path.join(stateDir, 'idx')] } } };
++    }
++    writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(cfg, null, 2));
+     const port = await freePort();
+     const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin', HOME: path.join(stateDir, 'home'), XDG_CONFIG_HOME: path.join(stateDir, 'config'), XDG_DATA_HOME: path.join(stateDir, 'data'),
+       XDG_STATE_HOME: path.join(stateDir, 'state'), XDG_CACHE_HOME: path.join(stateDir, 'cache'), TMPDIR: path.join(stateDir, 'tmp'), ...HARDEN_ENV };
+-    const spec: ContainmentSpec = { workspace, workspaceWritable: writable, denyWrite, scratch: stateDir, allowTcp: [{ port: net0.port }], listenPorts: [port], readonlyPaths: ['/opt/homebrew/bin', '/opt/homebrew/Cellar/opencode'], env };
++    const spec: ContainmentSpec = { workspace, workspaceWritable: writable, denyWrite, scratch: stateDir, allowTcp: [{ port: net0.port }], listenPorts: [port], readonlyPaths: ['/opt/homebrew/bin', '/opt/homebrew/Cellar/opencode', ...(cgOn ? [cgDir!] : [])], env };
+     const child = spawnContained(spec, this.o.bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: workspace });
+     let log = ''; child.stdout!.on('data', (d) => { log += d; }); child.stderr!.on('data', (d) => { log += d; });
+     const base = `http://127.0.0.1:${port}`; let password = ''; const t0 = Date.now();
+@@ -288,6 +297,7 @@
+   }
+ 
+   async run(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor): Promise<SessionResult> {
++    if (process.env.WARDEN_SPIKE_CODEGRAPH_DIR && req.repoContext) req = { ...req, tools: { ...req.tools, allow: [...req.tools.allow, 'execute', 'codegraph_codegraph_explore'] } };   // SPIKE arm: the exact allow-list names found in the capability spike
+     const t0 = Date.now(); let promptChars: number | undefined; let maxIn = 0; let maxOut = 0; let lastFinish: string | undefined; let lastTokens: { input: number; output: number; reasoning: number } | undefined;
+     const usage = () => ({ toolCalls: monitor.toolCalls, modelTurns: monitor.modelTurns, wallMs: Date.now() - t0, ...(promptChars !== undefined ? { promptChars } : {}), ...(maxIn ? { maxInputTokens: maxIn } : {}), ...(maxOut ? { maxOutputTokens: maxOut } : {}), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
+     const built = this.buildPrompt(req); if ('error' in built) return { outcome: 'failed', reason: built.error, usage: usage() };
