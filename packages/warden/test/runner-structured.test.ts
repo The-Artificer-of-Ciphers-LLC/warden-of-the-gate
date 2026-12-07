@@ -123,6 +123,22 @@ test('run hands the session request to the server start only when json-schema is
   assert.equal(withTools.startArgs[0][4], undefined, 'a request that carries tools is never constrained');
 });
 
+// #112: every final reply reaches the opt-in trace with its finish reason; a rejected one carries the reason class (unparseable, schema, empty) and the parser's or validator's own error.
+test('the trace records every final reply and classifies each rejection as unparseable, schema or empty', async (t) => {
+  const good = '{"a":[{"b":1}]}'; const tokens = { input: 1, output: 2, reasoning: 3 };
+  const run = async (first: string) => { const { runner, req, trace } = await scripted(t, [{ text: first, finish: 'length', tokens }, { text: good, finish: 'stop', tokens }]); await runValidated(runner, req, { stopped: () => false }); return trace; };
+  const replies = (tr: OpenCodeTrace[]) => tr.filter((e): e is Extract<OpenCodeTrace, { kind: 'reply' }> => e.kind === 'reply');
+  const rejected = (tr: OpenCodeTrace[]) => tr.filter((e): e is Extract<OpenCodeTrace, { kind: 'reply-rejected' }> => e.kind === 'reply-rejected');
+  const unparse = await run('{"a":[{"b":1}]');
+  assert.deepEqual(replies(unparse).map((r) => [r.round, r.text === good, r.finishReason]), [[0, false, 'length'], [1, true, 'stop']]);
+  assert.equal(rejected(unparse)[0].reason, 'unparseable');
+  const misfit = await run('{"a":"nope"}');
+  assert.equal(rejected(misfit)[0].reason, 'schema'); assert.match(rejected(misfit)[0].error, /a/);
+  const empty = await run('');
+  assert.equal(rejected(empty)[0].reason, 'empty'); assert.equal(rejected(empty)[0].chars, 0);
+  assert.equal(rejected(await run(good)).length, 0, 'an accepted reply is not a rejection');
+});
+
 test('a constrained reply that fails the schema is still rejected by Ajv', async (t) => {
   const { runner, req } = await scripted(t, [{ text: '{"a":[{"b":"not a number"}]}' }], [], { structuredOutput: 'json-schema' });
   const out = await runValidated(runner, req, { stopped: () => false });

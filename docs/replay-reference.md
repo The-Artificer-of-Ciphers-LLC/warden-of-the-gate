@@ -63,6 +63,19 @@ Saved reports include:
   sampling and structured-output method, with a digest. The same function builds it for
   verdict provenance and `warden status` prints it; a report written before it existed
   shows "not recorded".
+- Per-case trace links (#112): with `--runner opencode`, `results[].trace` names the case's
+  file in `trace-<timestamp>/` beside the report (`traceDir`) and lists each attempt's
+  outcome (`accepted`, `rejected`, ...), and for a rejected attempt its reason
+  (`unparseable` JSON, `schema` with the validator's error, `empty`, or `other` with the
+  pipeline's own reason), the error and the finish reasons. The case file holds every
+  attempt's prompts (the first prompt and each repair prompt), the session's whole message
+  list, every final reply and, for a rejected reply, its raw text, finish reason, token
+  counts and reason, plus `finalReply`. These files hold prompts built from the replay set
+  and raw replies, so they stay in the instance's replay directory, outside the repository;
+  the report's own summary has labels and numbers only, and `warden replay` prints
+  "attempts per case" from it. Recording changes nothing the replay sends, retries or
+  accepts, and adds no limit. A report written before this has no `trace` and reads as
+  before.
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
 - `implementTrial` (ADR 0014 trial, W-27): how often a session disputed a frozen test
