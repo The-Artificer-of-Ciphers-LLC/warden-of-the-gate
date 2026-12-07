@@ -1,0 +1,2313 @@
+{
+ "run": "2026-12-07",
+ "issue": 112,
+ "set": "gsd-core-maintainer-set",
+ "setFileSha256": "5ee6e613ad16115cc4cf51e17a5d4381657442c35befe9f803f402d660e49e41",
+ "ownerReviewed": false,
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "configurationKey": {
+  "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+  "harness": {
+   "name": "opencode",
+   "major": 2
+  },
+  "effort": {
+   "word": null,
+   "sentVia": null,
+   "kwarg": null
+  },
+  "sampling": null,
+  "structuredOutput": {
+   "mode": "prompt-only",
+   "target": null,
+   "withTools": null,
+   "tasks": null
+  },
+  "toolSurface": null,
+  "digest": "240517d55da45a6a7fe2a942ab0f91c3fd58a41278d0295127ab65a2f163bc29"
+ },
+ "contextLimit": 1048576,
+ "harnessCommit": "a452e69",
+ "arms": {
+  "A": {
+   "what": "current harness: --lookup-clone given (whole changed files inline, read-only head checkout under ./repo, tools read/glob/grep)",
+   "report": "replay report with trace dir",
+   "metrics": {
+    "blockingAgreement": {
+     "num": 18,
+     "den": 47
+    },
+    "triageAgreement": {
+     "num": 18,
+     "den": 30
+    },
+    "defectRecall": {
+     "num": 9,
+     "den": 14
+    },
+    "findingPrecision": {
+     "num": 18,
+     "den": 42
+    },
+    "acceptedRate": 1,
+    "offDiff": 10,
+    "blockingFindingsAssessed": 14,
+    "qualified": false
+   },
+   "timing": {
+    "review": {
+     "sessions": 30,
+     "budgetHit": 0,
+     "modelTurns": {
+      "median": 22,
+      "p95": 50,
+      "max": 50
+     },
+     "toolCalls": {
+      "median": 42,
+      "p95": 73,
+      "max": 74
+     },
+     "wallMs": {
+      "median": 663733,
+      "p95": 1694379,
+      "max": 1851280
+     },
+     "promptChars": {
+      "median": 97582,
+      "p95": 593886,
+      "max": 1515689
+     },
+     "inputTokens": {
+      "median": 31145,
+      "p95": 196760,
+      "max": 519514
+     },
+     "outputTokens": {
+      "median": 6087,
+      "p95": 17430,
+      "max": 17755
+     },
+     "findings": {
+      "median": 1,
+      "p95": 4,
+      "max": 5
+     },
+     "longestText": {
+      "median": 1026,
+      "p95": 1647,
+      "max": 1917
+     }
+    },
+    "triage": {
+     "sessions": 108,
+     "budgetHit": 0,
+     "modelTurns": {
+      "median": 2,
+      "p95": 2,
+      "max": 2
+     },
+     "toolCalls": {
+      "median": 0,
+      "p95": 0,
+      "max": 0
+     },
+     "wallMs": {
+      "median": 72437,
+      "p95": 117434,
+      "max": 215762
+     },
+     "promptChars": {
+      "median": 5514,
+      "p95": 8025,
+      "max": 10464
+     },
+     "inputTokens": {
+      "median": 1842,
+      "p95": 2617,
+      "max": 3024
+     },
+     "outputTokens": {
+      "median": 3549,
+      "p95": 6247,
+      "max": 13955
+     }
+    }
+   },
+   "triageRetries": {
+    "attempts": 108,
+    "attemptsWithRejectedFirstReply": 58,
+    "repairRoundFixedIt": 53,
+    "attemptsRejectedAfterRepair": {
+     "schema": 5,
+     "prior-decision": 73
+    }
+   },
+   "cleanPrFindings": {
+    "cleanCases": 16,
+    "withAnyFinding": 8,
+    "withNonNitFinding": 5,
+    "severitiesOnCleanCases": {
+     "minor": 5,
+     "nit": 7
+    },
+    "falsePositivesAllReview": 24,
+    "falsePositivesWithNitSeverity": 16
+   }
+  },
+  "B": {
+   "what": "tools off, patch only: --lookup-clone omitted (each file as its patch, tools: read on the packet only). Same prompt rules, schema and scorer as A",
+   "metrics": {
+    "blockingAgreement": {
+     "num": 22,
+     "den": 51
+    },
+    "triageAgreement": {
+     "num": 18,
+     "den": 30
+    },
+    "defectRecall": {
+     "num": 10,
+     "den": 14
+    },
+    "findingPrecision": {
+     "num": 22,
+     "den": 47
+    },
+    "acceptedRate": 1,
+    "offDiff": 0,
+    "blockingFindingsAssessed": 14,
+    "qualified": false
+   },
+   "timing": {
+    "review": {
+     "sessions": 30,
+     "budgetHit": 0,
+     "modelTurns": {
+      "median": 6,
+      "p95": 9,
+      "max": 9
+     },
+     "toolCalls": {
+      "median": 10,
+      "p95": 14,
+      "max": 15
+     },
+     "wallMs": {
+      "median": 363675,
+      "p95": 886642,
+      "max": 1024565
+     },
+     "promptChars": {
+      "median": 9695,
+      "p95": 18565,
+      "max": 19987
+     },
+     "inputTokens": {
+      "median": 3761,
+      "p95": 6362,
+      "max": 8704
+     },
+     "outputTokens": {
+      "median": 12745,
+      "p95": 34105,
+      "max": 38385
+     },
+     "findings": {
+      "median": 2,
+      "p95": 5,
+      "max": 6
+     },
+     "longestText": {
+      "median": 779,
+      "p95": 1299,
+      "max": 1366
+     }
+    },
+    "triage": {
+     "sessions": 167,
+     "budgetHit": 0,
+     "modelTurns": {
+      "median": 2,
+      "p95": 2,
+      "max": 2
+     },
+     "toolCalls": {
+      "median": 0,
+      "p95": 0,
+      "max": 0
+     },
+     "wallMs": {
+      "median": 79900,
+      "p95": 135618,
+      "max": 192442
+     },
+     "promptChars": {
+      "median": 6012,
+      "p95": 8025,
+      "max": 10464
+     },
+     "inputTokens": {
+      "median": 1955,
+      "p95": 2620,
+      "max": 4212
+     },
+     "outputTokens": {
+      "median": 3540,
+      "p95": 5320,
+      "max": 7828
+     }
+    }
+   },
+   "triageRetries": {
+    "attempts": 167,
+    "attemptsWithRejectedFirstReply": 104,
+    "repairRoundFixedIt": 93,
+    "attemptsRejectedAfterRepair": {
+     "prior-decision": 126,
+     "schema": 11
+    }
+   },
+   "cleanPrFindings": {
+    "cleanCases": 16,
+    "withAnyFinding": 7,
+    "withNonNitFinding": 5,
+    "severitiesOnCleanCases": {
+     "minor": 5,
+     "nit": 8
+    },
+    "falsePositivesAllReview": 25,
+    "falsePositivesWithNitSeverity": 12
+   }
+  },
+  "run1206": {
+   "metrics": {
+    "blockingAgreement": {
+     "num": 19,
+     "den": 50
+    },
+    "triageAgreement": {
+     "num": 18,
+     "den": 30
+    },
+    "defectRecall": {
+     "num": 9,
+     "den": 14
+    },
+    "findingPrecision": {
+     "num": 19,
+     "den": 45
+    },
+    "acceptedRate": 1,
+    "offDiff": 7,
+    "blockingFindingsAssessed": 14
+   },
+   "qualification": {
+    "qualified": false,
+    "reasons": [
+     "blocking-finding agreement 38% is below 90% (19 of 50)",
+     "triage agreement 60% is below 90% (18 of 30)"
+    ],
+    "thresholds": {
+     "minPrs": 20,
+     "minIssues": 20,
+     "minBlockingAgreement": 0.9,
+     "minTriageAgreement": 0.9,
+     "minBlockingFindings": 10,
+     "minAcceptedRate": 0.9
+    }
+   }
+  }
+ },
+ "concurrency": "A and B ran at the same time on the one model server, so wall times are not comparable with the 2026-12-06 sequential run",
+ "noise": {
+  "triage": {
+   "A_vs_1206": {
+    "same": 26,
+    "of": 30,
+    "flipped": [
+     "issue-4521",
+     "issue-5560",
+     "issue-1650",
+     "issue-3580"
+    ]
+   },
+   "A_vs_B": {
+    "same": 30,
+    "of": 30
+   }
+  },
+  "review": {
+   "A_vs_1206": {
+    "same": 21,
+    "of": 30,
+    "flipped": [
+     "pr-85",
+     "pr-3091",
+     "pr-366",
+     "pr-4006",
+     "pr-4048",
+     "pr-3396",
+     "pr-4062",
+     "pr-1130",
+     "pr-4684"
+    ]
+   },
+   "B_vs_1206": {
+    "same": 24,
+    "of": 30,
+    "flipped": [
+     "pr-585",
+     "pr-3091",
+     "pr-366",
+     "pr-1546",
+     "pr-4534",
+     "pr-848"
+    ]
+   },
+   "A_vs_B": {
+    "same": 19,
+    "of": 30,
+    "flipped": [
+     "pr-585",
+     "pr-85",
+     "pr-4006",
+     "pr-4048",
+     "pr-1546",
+     "pr-3396",
+     "pr-4062",
+     "pr-1130",
+     "pr-4534",
+     "pr-848",
+     "pr-4684"
+    ]
+   }
+  }
+ },
+ "triageRetriedCases": {
+  "issue-5004": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "schema": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-5061": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "prior-decision": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 2,
+    "reasons": {
+     "prior-decision": 1,
+     "ok": 1
+    }
+   }
+  },
+  "issue-5189": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "schema": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-5451": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "schema": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-5857": {
+   "run1206Attempts": 4,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "schema": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-5960": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 3,
+    "reasons": {
+     "schema": 2,
+     "ok": 1
+    }
+   }
+  },
+  "issue-3241": {
+   "run1206Attempts": 3,
+   "A": {
+    "attempts": 10,
+    "reasons": {
+     "prior-decision": 8,
+     "schema": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 49,
+    "reasons": {
+     "prior-decision": 44,
+     "schema": 4,
+     "ok": 1
+    }
+   }
+  },
+  "issue-3534": {
+   "run1206Attempts": 18,
+   "A": {
+    "attempts": 11,
+    "reasons": {
+     "prior-decision": 10,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 38,
+    "reasons": {
+     "prior-decision": 35,
+     "schema": 2,
+     "ok": 1
+    }
+   }
+  },
+  "issue-4039": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "prior-decision": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-4521": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 3,
+    "reasons": {
+     "prior-decision": 2,
+     "ok": 1
+    }
+   }
+  },
+  "issue-5560": {
+   "run1206Attempts": 21,
+   "A": {
+    "attempts": 53,
+    "reasons": {
+     "prior-decision": 52,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 45,
+    "reasons": {
+     "prior-decision": 44,
+     "ok": 1
+    }
+   }
+  },
+  "issue-73": {
+   "run1206Attempts": 2,
+   "A": {
+    "attempts": 2,
+    "reasons": {
+     "prior-decision": 1,
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   }
+  },
+  "issue-4884": {
+   "run1206Attempts": 1,
+   "A": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 3,
+    "reasons": {
+     "schema": 2,
+     "ok": 1
+    }
+   }
+  },
+  "issue-5494": {
+   "run1206Attempts": 3,
+   "A": {
+    "attempts": 1,
+    "reasons": {
+     "ok": 1
+    }
+   },
+   "B": {
+    "attempts": 2,
+    "reasons": {
+     "schema": 1,
+     "ok": 1
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "issue-4869",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5004",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5061",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 2,
+    "B": 2
+   }
+  },
+  {
+   "id": "issue-5189",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5321",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5451",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5553",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5726",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5857",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 4,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-5960",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   }
+  },
+  {
+   "id": "issue-2856",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-3241",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 3,
+    "A": 10,
+    "B": 49
+   }
+  },
+  {
+   "id": "issue-3534",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 18,
+    "A": 11,
+    "B": 38
+   }
+  },
+  {
+   "id": "issue-4039",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-4521",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "not-actionable",
+    "B": "not-actionable"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   }
+  },
+  {
+   "id": "issue-5560",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "not-actionable",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 21,
+    "A": 53,
+    "B": 45
+   }
+  },
+  {
+   "id": "issue-73",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "not-actionable",
+    "A": "not-actionable",
+    "B": "not-actionable"
+   },
+   "attempts": {
+    "run1206": 2,
+    "A": 2,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-1451",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-2613",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-2696",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-3340",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-4027",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-4884",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 3
+   }
+  },
+  {
+   "id": "issue-5494",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 3,
+    "A": 1,
+    "B": 2
+   }
+  },
+  {
+   "id": "issue-1650",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-2167",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "needs-info",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-2052",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "got": {
+    "run1206": "needs-info",
+    "A": "needs-info",
+    "B": "needs-info"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-3553",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "feature-proposal",
+    "A": "feature-proposal",
+    "B": "feature-proposal"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-3580",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": true,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "needs-info",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "issue-47",
+   "kind": "triage",
+   "expectedMatched": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "got": {
+    "run1206": "likely-bug",
+    "A": "likely-bug",
+    "B": "likely-bug"
+   },
+   "attempts": {
+    "run1206": 1,
+    "A": 1,
+    "B": 1
+   }
+  },
+  {
+   "id": "pr-482",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "nit": 1
+    },
+    "wholeFiles": 1,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 1
+   }
+  },
+  {
+   "id": "pr-2031",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 4,
+    "falsePositives": 2,
+    "severities": {
+     "major": 1,
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-3656",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 0,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 2,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 0,
+    "severities": {
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 2
+   }
+  },
+  {
+   "id": "pr-5685",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-4021",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-4228",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 6,
+    "falsePositives": 4
+   },
+   "A": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 9,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 9
+   }
+  },
+  {
+   "id": "pr-5363",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 2
+   },
+   "A": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 2
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-6074",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 3
+    },
+    "wholeFiles": 1,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 1
+   }
+  },
+  {
+   "id": "pr-585",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 6,
+    "falsePositives": 3
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 4,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 2,
+     "nit": 2
+    },
+    "wholeFiles": 4,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 6,
+    "falsePositives": 0,
+    "severities": {
+     "minor": 5,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 4
+   }
+  },
+  {
+   "id": "pr-1499",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 4,
+    "falsePositives": 2,
+    "severities": {
+     "blocker": 1,
+     "minor": 1,
+     "nit": 2
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-85",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 4,
+    "falsePositives": 1,
+    "severities": {
+     "major": 1,
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 0,
+    "severities": {
+     "major": 1,
+     "minor": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-3091",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 1,
+    "severities": {
+     "major": 1,
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 3,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-366",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 5,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 1,
+    "falsePositives": 0,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 6,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 2,
+    "falsePositives": 0,
+    "severities": {
+     "minor": 2
+    },
+    "wholeFiles": 0,
+    "patchFiles": 6
+   }
+  },
+  {
+   "id": "pr-4230",
+   "kind": "review",
+   "clean": false,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 4,
+    "falsePositives": 2
+   },
+   "A": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 5,
+    "falsePositives": 3,
+    "severities": {
+     "major": 2,
+     "nit": 3
+    },
+    "wholeFiles": 8,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 1,
+    "expected": 1,
+    "findings": 5,
+    "falsePositives": 3,
+    "severities": {
+     "major": 2,
+     "minor": 2,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 8
+   }
+  },
+  {
+   "id": "pr-4006",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": true,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 4,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 4
+   }
+  },
+  {
+   "id": "pr-1621",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-577",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 3,
+    "falsePositives": 3
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 3,
+    "falsePositives": 3,
+    "severities": {
+     "minor": 1,
+     "nit": 2
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "nit": 2
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-1552",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-4048",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "nit": 2
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-4420",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 2,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 2
+   }
+  },
+  {
+   "id": "pr-1546",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 1,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 1
+   }
+  },
+  {
+   "id": "pr-3396",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 1,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 1
+   }
+  },
+  {
+   "id": "pr-4062",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": true,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 3,
+    "falsePositives": 3
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 4,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 4
+   }
+  },
+  {
+   "id": "pr-2023",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 3,
+    "falsePositives": 3,
+    "severities": {
+     "minor": 1,
+     "nit": 2
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-1130",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "nit": 1
+    },
+    "wholeFiles": 2,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 2
+   }
+  },
+  {
+   "id": "pr-4534",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": false
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 2,
+    "falsePositives": 2,
+    "severities": {
+     "minor": 1,
+     "nit": 1
+    },
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-3935",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 3,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 3
+   }
+  },
+  {
+   "id": "pr-848",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": false,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "minor": 1
+    },
+    "wholeFiles": 5,
+    "patchFiles": 1
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 6
+   }
+  },
+  {
+   "id": "pr-3317",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": true,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 2,
+    "patchFiles": 0
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 2
+   }
+  },
+  {
+   "id": "pr-4684",
+   "kind": "review",
+   "clean": true,
+   "right": {
+    "run1206": true,
+    "A": false,
+    "B": true
+   },
+   "run1206": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0
+   },
+   "A": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 1,
+    "falsePositives": 1,
+    "severities": {
+     "nit": 1
+    },
+    "wholeFiles": 6,
+    "patchFiles": 1
+   },
+   "B": {
+    "hits": 0,
+    "expected": 0,
+    "findings": 0,
+    "falsePositives": 0,
+    "severities": {},
+    "wholeFiles": 0,
+    "patchFiles": 7
+   }
+  }
+ ]
+}
