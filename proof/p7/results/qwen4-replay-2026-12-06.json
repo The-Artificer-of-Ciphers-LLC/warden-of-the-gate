@@ -1,0 +1,2224 @@
+{
+ "run": "2026-12-06",
+ "set": "gsd-core-maintainer-set",
+ "setSha": null,
+ "ownerReviewed": false,
+ "metrics": {
+  "blockingAgreement": {
+   "num": 19,
+   "den": 50
+  },
+  "triageAgreement": {
+   "num": 18,
+   "den": 30
+  },
+  "defectRecall": {
+   "num": 9,
+   "den": 14
+  },
+  "findingPrecision": {
+   "num": 19,
+   "den": 45
+  },
+  "acceptedRate": 1,
+  "offDiff": 7,
+  "blockingFindingsAssessed": 14
+ },
+ "qualification": {
+  "qualified": false,
+  "reasons": [
+   "blocking-finding agreement 38% is below 90% (19 of 50)",
+   "triage agreement 60% is below 90% (18 of 30)"
+  ],
+  "thresholds": {
+   "minPrs": 20,
+   "minIssues": 20,
+   "minBlockingAgreement": 0.9,
+   "minTriageAgreement": 0.9,
+   "minBlockingFindings": 10,
+   "minAcceptedRate": 0.9
+  }
+ },
+ "timings": {
+  "review": {
+   "sessions": 30,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 27,
+    "p95": 43,
+    "max": 45
+   },
+   "toolCalls": {
+    "median": 44,
+    "p95": 63,
+    "max": 67
+   },
+   "wallMs": {
+    "median": 425859,
+    "p95": 952134,
+    "max": 1084697
+   },
+   "promptChars": {
+    "median": 97582,
+    "p95": 593886,
+    "max": 1515689
+   },
+   "inputTokens": {
+    "median": 29845,
+    "p95": 196760,
+    "max": 519513
+   },
+   "outputTokens": {
+    "median": 6130,
+    "p95": 20279,
+    "max": 20779
+   },
+   "findings": {
+    "median": 1,
+    "p95": 6,
+    "max": 6
+   },
+   "longestText": {
+    "median": 873,
+    "p95": 1501,
+    "max": 1625
+   }
+  },
+  "triage": {
+   "sessions": 75,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 2,
+    "p95": 2,
+    "max": 2
+   },
+   "toolCalls": {
+    "median": 0,
+    "p95": 0,
+    "max": 0
+   },
+   "wallMs": {
+    "median": 37909,
+    "p95": 60526,
+    "max": 91191
+   },
+   "promptChars": {
+    "median": 6012,
+    "p95": 8025,
+    "max": 10464
+   },
+   "inputTokens": {
+    "median": 1953,
+    "p95": 2618,
+    "max": 3027
+   },
+   "outputTokens": {
+    "median": 3220,
+    "p95": 4930,
+    "max": 9669
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "issue-4869",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 43621,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 40620,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6635,
+     "maxInputTokens": 2050,
+     "maxOutputTokens": 2545
+    }
+   ]
+  },
+  {
+   "id": "issue-5004",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 39947,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 36812,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7619,
+     "maxInputTokens": 2471,
+     "maxOutputTokens": 3220
+    }
+   ]
+  },
+  {
+   "id": "issue-5061",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 63437,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 60526,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6649,
+     "maxInputTokens": 2155,
+     "maxOutputTokens": 4030
+    }
+   ]
+  },
+  {
+   "id": "issue-5189",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 43926,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 40011,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7848,
+     "maxInputTokens": 2467,
+     "maxOutputTokens": 2509
+    }
+   ]
+  },
+  {
+   "id": "issue-5321",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 24921,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 20334,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6137,
+     "maxInputTokens": 2043,
+     "maxOutputTokens": 1646
+    }
+   ]
+  },
+  {
+   "id": "issue-5451",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 41308,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 38248,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6476,
+     "maxInputTokens": 2707,
+     "maxOutputTokens": 2572
+    }
+   ]
+  },
+  {
+   "id": "issue-5553",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 41277,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 37909,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7024,
+     "maxInputTokens": 2315,
+     "maxOutputTokens": 3196
+    }
+   ]
+  },
+  {
+   "id": "issue-5726",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 42287,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 39062,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7718,
+     "maxInputTokens": 2557,
+     "maxOutputTokens": 3236
+    }
+   ]
+  },
+  {
+   "id": "issue-5857",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 4,
+   "wallMs": 128812,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 33818,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6878,
+     "maxInputTokens": 2264,
+     "maxOutputTokens": 1973
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 25246,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6878,
+     "maxInputTokens": 2263,
+     "maxOutputTokens": 1717
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 27668,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6878,
+     "maxInputTokens": 2264,
+     "maxOutputTokens": 1990
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 29731,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6878,
+     "maxInputTokens": 2264,
+     "maxOutputTokens": 2104
+    }
+   ]
+  },
+  {
+   "id": "issue-5960",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 44854,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 41754,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7166,
+     "maxInputTokens": 2291,
+     "maxOutputTokens": 3933
+    }
+   ]
+  },
+  {
+   "id": "issue-2856",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 94492,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 91191,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7740,
+     "maxInputTokens": 2313,
+     "maxOutputTokens": 9669
+    }
+   ]
+  },
+  {
+   "id": "issue-3241",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 3,
+   "wallMs": 210955,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 58585,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 8025,
+     "maxInputTokens": 2617,
+     "maxOutputTokens": 3863
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 74636,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 8025,
+     "maxInputTokens": 2618,
+     "maxOutputTokens": 5184
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 68524,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 8025,
+     "maxInputTokens": 2617,
+     "maxOutputTokens": 4300
+    }
+   ]
+  },
+  {
+   "id": "issue-3534",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 18,
+   "wallMs": 764484,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 40163,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3228
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 30873,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3046
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 38616,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3606
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 34478,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1952,
+     "maxOutputTokens": 2307
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 40843,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1952,
+     "maxOutputTokens": 2983
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 38339,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1952,
+     "maxOutputTokens": 2853
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 35850,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1950,
+     "maxOutputTokens": 2479
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 42712,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1951,
+     "maxOutputTokens": 3202
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 39011,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3069
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 52772,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 3733
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 41304,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 2960
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 49972,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 4387
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 33559,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 2988
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 39062,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3366
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 42783,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1955,
+     "maxOutputTokens": 3469
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 38624,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1953,
+     "maxOutputTokens": 3848
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 35451,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 3675
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 36110,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6012,
+     "maxInputTokens": 1954,
+     "maxOutputTokens": 3177
+    }
+   ]
+  },
+  {
+   "id": "issue-4039",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 29300,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 26405,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5910,
+     "maxInputTokens": 1879,
+     "maxOutputTokens": 1908
+    }
+   ]
+  },
+  {
+   "id": "issue-4521",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 50347,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 47458,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1872,
+     "maxOutputTokens": 4386
+    }
+   ]
+  },
+  {
+   "id": "issue-5560",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "other",
+    "outcome": "not-actionable"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 21,
+   "wallMs": 833018,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 28819,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1837,
+     "maxOutputTokens": 2259
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 35735,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1839,
+     "maxOutputTokens": 3376
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 33710,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1838,
+     "maxOutputTokens": 3438
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 48377,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1838,
+     "maxOutputTokens": 4312
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 55300,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1838,
+     "maxOutputTokens": 4274
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 30511,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1837,
+     "maxOutputTokens": 3159
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 42709,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1839,
+     "maxOutputTokens": 3275
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 48251,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1838,
+     "maxOutputTokens": 4067
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 33617,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1838,
+     "maxOutputTokens": 3466
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 45465,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3682
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 38119,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3968
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 30036,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3032
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 31657,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1841,
+     "maxOutputTokens": 3360
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 35994,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1842,
+     "maxOutputTokens": 3838
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 40130,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3038
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 34767,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1841,
+     "maxOutputTokens": 2490
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 29490,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1839,
+     "maxOutputTokens": 3189
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 41663,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3242
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 37706,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1839,
+     "maxOutputTokens": 3551
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 20619,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 2215
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 29605,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5514,
+     "maxInputTokens": 1840,
+     "maxOutputTokens": 3212
+    }
+   ]
+  },
+  {
+   "id": "issue-73",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "other",
+    "outcome": "not-actionable"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 2,
+   "wallMs": 29644,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 17352,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6887,
+     "maxInputTokens": 2309,
+     "maxOutputTokens": 1828
+    },
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 6823,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6887,
+     "maxInputTokens": 2309,
+     "maxOutputTokens": 576
+    }
+   ]
+  },
+  {
+   "id": "issue-1451",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "feature",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 53856,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 51082,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7402,
+     "maxInputTokens": 2301,
+     "maxOutputTokens": 4342
+    }
+   ]
+  },
+  {
+   "id": "issue-2613",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "feature",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 59412,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 56643,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6695,
+     "maxInputTokens": 2163,
+     "maxOutputTokens": 4930
+    }
+   ]
+  },
+  {
+   "id": "issue-2696",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 34524,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 31634,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6978,
+     "maxInputTokens": 2225,
+     "maxOutputTokens": 2043
+    }
+   ]
+  },
+  {
+   "id": "issue-3340",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 32771,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 30000,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6233,
+     "maxInputTokens": 1973,
+     "maxOutputTokens": 3387
+    }
+   ]
+  },
+  {
+   "id": "issue-4027",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "feature",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 30208,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 27562,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5372,
+     "maxInputTokens": 1758,
+     "maxOutputTokens": 3039
+    }
+   ]
+  },
+  {
+   "id": "issue-4884",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 34659,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 32013,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6121,
+     "maxInputTokens": 2017,
+     "maxOutputTokens": 3755
+    }
+   ]
+  },
+  {
+   "id": "issue-5494",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 3,
+   "wallMs": 78807,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 21397,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5694,
+     "maxInputTokens": 1936,
+     "maxOutputTokens": 1869
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 25030,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5694,
+     "maxInputTokens": 1934,
+     "maxOutputTokens": 2166
+    },
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 24358,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5694,
+     "maxInputTokens": 1934,
+     "maxOutputTokens": 2012
+    }
+   ]
+  },
+  {
+   "id": "issue-1650",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 34917,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 32039,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 5836,
+     "maxInputTokens": 1926,
+     "maxOutputTokens": 2932
+    }
+   ]
+  },
+  {
+   "id": "issue-2167",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "needs-info"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 45381,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 42586,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 8379,
+     "maxInputTokens": 2440,
+     "maxOutputTokens": 4063
+    }
+   ]
+  },
+  {
+   "id": "issue-2052",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "needs-info"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 45839,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 42947,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 10464,
+     "maxInputTokens": 3027,
+     "maxOutputTokens": 4756
+    }
+   ]
+  },
+  {
+   "id": "issue-3553",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "enhancement",
+    "outcome": "feature-proposal"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 63173,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 60420,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 6761,
+     "maxInputTokens": 2097,
+     "maxOutputTokens": 5392
+    }
+   ]
+  },
+  {
+   "id": "issue-3580",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": true,
+   "matched": true,
+   "got": {
+    "kind": "bug",
+    "outcome": "needs-info"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 45351,
+   "sessions": [
+    {
+     "modelTurns": 1,
+     "toolCalls": 0,
+     "wallMs": 42196,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 7690,
+     "maxInputTokens": 2348,
+     "maxOutputTokens": 4503
+    }
+   ]
+  },
+  {
+   "id": "issue-47",
+   "kind": "triage",
+   "outcome": "accepted",
+   "right": false,
+   "matched": false,
+   "got": {
+    "kind": "bug",
+    "outcome": "likely-bug"
+   },
+   "hits": null,
+   "expected": null,
+   "findings": null,
+   "falsePositives": null,
+   "attempts": 1,
+   "wallMs": 37519,
+   "sessions": [
+    {
+     "modelTurns": 2,
+     "toolCalls": 0,
+     "wallMs": 34513,
+     "outcome": "completed",
+     "repoContext": false,
+     "promptChars": 8828,
+     "maxInputTokens": 2836,
+     "maxOutputTokens": 3020
+    }
+   ]
+  },
+  {
+   "id": "pr-482",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 1,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 424676,
+   "sessions": [
+    {
+     "modelTurns": 12,
+     "toolCalls": 22,
+     "wallMs": 421515,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 17923,
+     "maxInputTokens": 8793,
+     "maxOutputTokens": 10443
+    }
+   ]
+  },
+  {
+   "id": "pr-2031",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 467056,
+   "sessions": [
+    {
+     "modelTurns": 39,
+     "toolCalls": 55,
+     "wallMs": 463310,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 40136,
+     "maxInputTokens": 16640,
+     "maxOutputTokens": 5572
+    }
+   ]
+  },
+  {
+   "id": "pr-3656",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 327955,
+   "sessions": [
+    {
+     "modelTurns": 20,
+     "toolCalls": 34,
+     "wallMs": 324531,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 63612,
+     "maxInputTokens": 22235,
+     "maxOutputTokens": 6817
+    }
+   ]
+  },
+  {
+   "id": "pr-5685",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 1,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 1088376,
+   "sessions": [
+    {
+     "modelTurns": 15,
+     "toolCalls": 28,
+     "wallMs": 1084697,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 144491,
+     "maxInputTokens": 52223,
+     "maxOutputTokens": 20779
+    }
+   ]
+  },
+  {
+   "id": "pr-4021",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 1,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 955650,
+   "sessions": [
+    {
+     "modelTurns": 37,
+     "toolCalls": 53,
+     "wallMs": 952134,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 148214,
+     "maxInputTokens": 50908,
+     "maxOutputTokens": 18957
+    }
+   ]
+  },
+  {
+   "id": "pr-4228",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 6,
+   "falsePositives": 4,
+   "attempts": 1,
+   "wallMs": 539596,
+   "sessions": [
+    {
+     "modelTurns": 27,
+     "toolCalls": 44,
+     "wallMs": 534942,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 280595,
+     "maxInputTokens": 87953,
+     "maxOutputTokens": 6293
+    }
+   ]
+  },
+  {
+   "id": "pr-5363",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 2,
+   "attempts": 1,
+   "wallMs": 784827,
+   "sessions": [
+    {
+     "modelTurns": 43,
+     "toolCalls": 67,
+     "wallMs": 780788,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 593886,
+     "maxInputTokens": 196760,
+     "maxOutputTokens": 3884
+    }
+   ]
+  },
+  {
+   "id": "pr-6074",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 1,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 508351,
+   "sessions": [
+    {
+     "modelTurns": 21,
+     "toolCalls": 38,
+     "wallMs": 504457,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 67652,
+     "maxInputTokens": 23347,
+     "maxOutputTokens": 5153
+    }
+   ]
+  },
+  {
+   "id": "pr-585",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 6,
+   "falsePositives": 3,
+   "attempts": 1,
+   "wallMs": 707437,
+   "sessions": [
+    {
+     "modelTurns": 33,
+     "toolCalls": 61,
+     "wallMs": 703182,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 36444,
+     "maxInputTokens": 12724,
+     "maxOutputTokens": 8797
+    }
+   ]
+  },
+  {
+   "id": "pr-1499",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 3,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 455400,
+   "sessions": [
+    {
+     "modelTurns": 27,
+     "toolCalls": 51,
+     "wallMs": 451299,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 29173,
+     "maxInputTokens": 15900,
+     "maxOutputTokens": 6130
+    }
+   ]
+  },
+  {
+   "id": "pr-85",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 526792,
+   "sessions": [
+    {
+     "modelTurns": 12,
+     "toolCalls": 19,
+     "wallMs": 523480,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 18336,
+     "maxInputTokens": 12892,
+     "maxOutputTokens": 14646
+    }
+   ]
+  },
+  {
+   "id": "pr-3091",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 1,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 619183,
+   "sessions": [
+    {
+     "modelTurns": 26,
+     "toolCalls": 35,
+     "wallMs": 615557,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 196804,
+     "maxInputTokens": 66694,
+     "maxOutputTokens": 14303
+    }
+   ]
+  },
+  {
+   "id": "pr-366",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 5,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 436214,
+   "sessions": [
+    {
+     "modelTurns": 16,
+     "toolCalls": 29,
+     "wallMs": 432434,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 37557,
+     "maxInputTokens": 13486,
+     "maxOutputTokens": 6610
+    }
+   ]
+  },
+  {
+   "id": "pr-4230",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 1,
+   "expected": 1,
+   "findings": 4,
+   "falsePositives": 2,
+   "attempts": 1,
+   "wallMs": 668047,
+   "sessions": [
+    {
+     "modelTurns": 17,
+     "toolCalls": 30,
+     "wallMs": 663633,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 206256,
+     "maxInputTokens": 66630,
+     "maxOutputTokens": 19120
+    }
+   ]
+  },
+  {
+   "id": "pr-4006",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 394749,
+   "sessions": [
+    {
+     "modelTurns": 30,
+     "toolCalls": 54,
+     "wallMs": 390844,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 64389,
+     "maxInputTokens": 23682,
+     "maxOutputTokens": 3069
+    }
+   ]
+  },
+  {
+   "id": "pr-1621",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 402627,
+   "sessions": [
+    {
+     "modelTurns": 38,
+     "toolCalls": 61,
+     "wallMs": 399365,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 183882,
+     "maxInputTokens": 62278,
+     "maxOutputTokens": 3809
+    }
+   ]
+  },
+  {
+   "id": "pr-577",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 3,
+   "falsePositives": 3,
+   "attempts": 1,
+   "wallMs": 442982,
+   "sessions": [
+    {
+     "modelTurns": 30,
+     "toolCalls": 46,
+     "wallMs": 439811,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 133130,
+     "maxInputTokens": 46138,
+     "maxOutputTokens": 5244
+    }
+   ]
+  },
+  {
+   "id": "pr-1552",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 433551,
+   "sessions": [
+    {
+     "modelTurns": 31,
+     "toolCalls": 52,
+     "wallMs": 430384,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 111899,
+     "maxInputTokens": 39534,
+     "maxOutputTokens": 4422
+    }
+   ]
+  },
+  {
+   "id": "pr-4048",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 768334,
+   "sessions": [
+    {
+     "modelTurns": 45,
+     "toolCalls": 63,
+     "wallMs": 764867,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 99872,
+     "maxInputTokens": 33830,
+     "maxOutputTokens": 19309
+    }
+   ]
+  },
+  {
+   "id": "pr-4420",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 422612,
+   "sessions": [
+    {
+     "modelTurns": 15,
+     "toolCalls": 25,
+     "wallMs": 419196,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 210649,
+     "maxInputTokens": 68090,
+     "maxOutputTokens": 9381
+    }
+   ]
+  },
+  {
+   "id": "pr-1546",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 412932,
+   "sessions": [
+    {
+     "modelTurns": 12,
+     "toolCalls": 24,
+     "wallMs": 409721,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 9815,
+     "maxInputTokens": 10817,
+     "maxOutputTokens": 20279
+    }
+   ]
+  },
+  {
+   "id": "pr-3396",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 283791,
+   "sessions": [
+    {
+     "modelTurns": 23,
+     "toolCalls": 47,
+     "wallMs": 280309,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 14648,
+     "maxInputTokens": 13970,
+     "maxOutputTokens": 4275
+    }
+   ]
+  },
+  {
+   "id": "pr-4062",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 3,
+   "falsePositives": 3,
+   "attempts": 1,
+   "wallMs": 303710,
+   "sessions": [
+    {
+     "modelTurns": 24,
+     "toolCalls": 37,
+     "wallMs": 299779,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 62241,
+     "maxInputTokens": 21497,
+     "maxOutputTokens": 3471
+    }
+   ]
+  },
+  {
+   "id": "pr-2023",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 344251,
+   "sessions": [
+    {
+     "modelTurns": 29,
+     "toolCalls": 44,
+     "wallMs": 340972,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 179694,
+     "maxInputTokens": 59686,
+     "maxOutputTokens": 10578
+    }
+   ]
+  },
+  {
+   "id": "pr-1130",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 421525,
+   "sessions": [
+    {
+     "modelTurns": 22,
+     "toolCalls": 41,
+     "wallMs": 418312,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 170678,
+     "maxInputTokens": 59903,
+     "maxOutputTokens": 7765
+    }
+   ]
+  },
+  {
+   "id": "pr-4534",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 400066,
+   "sessions": [
+    {
+     "modelTurns": 30,
+     "toolCalls": 40,
+     "wallMs": 396597,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 1515689,
+     "maxInputTokens": 519513,
+     "maxOutputTokens": 1539
+    }
+   ]
+  },
+  {
+   "id": "pr-3935",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 403501,
+   "sessions": [
+    {
+     "modelTurns": 32,
+     "toolCalls": 52,
+     "wallMs": 400066,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 57062,
+     "maxInputTokens": 19557,
+     "maxOutputTokens": 5191
+    }
+   ]
+  },
+  {
+   "id": "pr-848",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": false,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "attempts": 1,
+   "wallMs": 211892,
+   "sessions": [
+    {
+     "modelTurns": 29,
+     "toolCalls": 58,
+     "wallMs": 208713,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 64448,
+     "maxInputTokens": 21519,
+     "maxOutputTokens": 2373
+    }
+   ]
+  },
+  {
+   "id": "pr-3317",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 175106,
+   "sessions": [
+    {
+     "modelTurns": 17,
+     "toolCalls": 27,
+     "wallMs": 171635,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 97582,
+     "maxInputTokens": 29845,
+     "maxOutputTokens": 4290
+    }
+   ]
+  },
+  {
+   "id": "pr-4684",
+   "kind": "review",
+   "outcome": "accepted",
+   "right": true,
+   "matched": null,
+   "got": null,
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "attempts": 1,
+   "wallMs": 430079,
+   "sessions": [
+    {
+     "modelTurns": 31,
+     "toolCalls": 54,
+     "wallMs": 425859,
+     "outcome": "completed",
+     "repoContext": true,
+     "promptChars": 300464,
+     "maxInputTokens": 100875,
+     "maxOutputTokens": 4167
+    }
+   ]
+  }
+ ]
+}
