@@ -81,9 +81,14 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
 }
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
-export const repairPrompt = (schemaProblem?: string, parseProblem?: string): string => schemaProblem
-  ? `Your last reply was JSON but did not conform to the schema: ${schemaProblem}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present).`
-  : `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
+export type ReplyFault = 'markup' | 'truncated' | 'prose';
+export const repairPrompt = (schemaProblem?: string, parseProblem?: string, fault?: ReplyFault): string => {
+  if (schemaProblem) return `Your last reply was JSON but was rejected: ${schemaProblem}. Do not call any tool now. Reply now with only the corrected single JSON object that conforms to the schema (no extra properties, every required field present), changing only what the problem names.`;
+  if (fault === 'markup') return 'Your last reply was tool-call markup (<tool_call> or <function=...> tags), not the JSON object. Nothing in that markup was run or taken as the answer, and no tool can be called now. Reply now with only the JSON object itself as plain text: one object that starts with { and ends with }, whose properties are the schema\'s fields written as JSON (not as tags), and that conforms to the schema.';
+  if (fault === 'truncated') return `Your last reply stopped before the JSON object was complete (the parser said: ${parseProblem}). Do not call any tool now. Reply now with only the complete single JSON object that conforms to the schema: every string, brace and bracket closed, ending with the closing brace of the outer object.`;
+  if (fault === 'prose') return `Your last reply was text with no JSON object in it (${parseProblem}). Do not call any tool now. Reply now with only the single JSON object that conforms to the schema, as plain text, without any prose before or after it.`;
+  return `Your last reply did not contain the required JSON object${parseProblem ? ` (the parser said: ${parseProblem})` : ''}. Do not call any tool now. Reply now with only the single JSON object that conforms to the schema${parseProblem ? ', with every brace and bracket closed in the right order' : ''}.`;
+};
 
 /** P1 has no model-backed task: this adapter is the honest "not ready" implementation. It never fabricates a result. */
 export class NotReadyRunner implements AgentRunner {

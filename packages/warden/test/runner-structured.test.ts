@@ -32,10 +32,10 @@ test('valid replies still parse: fenced, bare, with prose around, and a reply wi
 
 test('the repair prompt carries the parse error with its position, whole, and keeps the generic opening', () => {
   const p = repairPrompt(undefined, "Expected ',' or '}' after property value at position 4024; unclosed 1");
-  assert.match(p, /did not contain the required JSON object/);
+  assert.match(p, /did not contain the required JSON object/, 'a parse error of no particular kind keeps the generic opening');
   assert.match(p, /position 4024; unclosed 1/);
   assert.ok(repairPrompt(undefined, 'x'.repeat(5000)).length > 5000);
-  assert.match(repairPrompt('/a must be string', 'ignored'), /did not conform to the schema: \/a must be string/, 'a schema problem still wins');
+  assert.match(repairPrompt('/a must be string', 'ignored'), /was rejected: \/a must be string/, 'a schema problem still wins');
 });
 
 const request = (tools: string[] = []): SessionRequest => ({ task: 'retro', item: 1, packetDir: '', tools: { allow: tools }, resultSchema: schema, budgets: NO_BUDGETS, expectedModel: 'm' });
@@ -73,7 +73,7 @@ test('the repair round receives the actual parse error, the failing reply is kep
   const out = await runValidated(runner, req, { stopped: () => false });
   assert.equal(out.accepted, true, out.accepted ? '' : out.reason);
   assert.equal(sent.length, 2, 'one repair round');
-  assert.match(sent[1], /unclosed 1/); assert.match(sent[1], /did not contain the required JSON object/);
+  assert.match(sent[1], /unclosed 1/); assert.match(sent[1], /stopped before the JSON object was complete/); assert.match(sent[1], /missing '\}'/);
   const rejected = trace.filter((e) => e.kind === 'reply-rejected');
   assert.equal(rejected.length, 1);
   const r = rejected[0] as Extract<OpenCodeTrace, { kind: 'reply-rejected' }>;
