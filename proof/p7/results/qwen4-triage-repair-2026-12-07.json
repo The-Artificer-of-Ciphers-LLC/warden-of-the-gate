@@ -1,0 +1,1775 @@
+{
+ "run": "2026-12-08",
+ "issue": 112,
+ "what": "triage-only replay, same 30 leak-free cases as qwen4-triage-tools-2026-12-07.json, tools on, after the repair-prompt change (branch work/issue-112-repair-prompts, commit e6cee57)",
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "ownerReviewed": false,
+ "setFileSha256": "d897b47ab784f51afa6f8e128a9208a2bf582b0515b0c314085b3e142e615056",
+ "notes": "r1, r2, r3 ran in parallel on one server: wall times are not comparable. r1 exit status unknown (its process ended; r1.json holds 30 results). Cause of any agreement change is not established.",
+ "agreement": {
+  "r1": 23,
+  "r2": 22,
+  "r3": 22
+ },
+ "pr297Tools": {
+  "agreement": [
+   20,
+   20,
+   21
+  ],
+  "rejectedReplies": [
+   19,
+   15,
+   14
+  ],
+  "rejectedAttempts": [
+   4,
+   3,
+   2
+  ]
+ },
+ "den": 30,
+ "rejectedReplies": {
+  "r1": 9,
+  "r2": 15,
+  "r3": 12
+ },
+ "rejectedAttempts": {
+  "r1": 0,
+  "r2": 0,
+  "r3": 0
+ },
+ "rejectedRepliesByReason": {
+  "r1": {
+   "citation not in snapshot": 9
+  },
+  "r2": {
+   "citation not in snapshot": 13,
+   "unparseable truncated": 1,
+   "unparseable other": 1
+  },
+  "r3": {
+   "citation not in snapshot": 11,
+   "unparseable truncated": 1
+  }
+ },
+ "rejectedRepliesByRound": {
+  "r1": {
+   "0": 9
+  },
+  "r2": {
+   "0": 10,
+   "1": 4,
+   "2": 1
+  },
+  "r3": {
+   "0": 11,
+   "1": 1
+  }
+ },
+ "maxRepairRounds": {
+  "r1": 1,
+  "r2": 3,
+  "r3": 2
+ },
+ "sessions": {
+  "r1": 30,
+  "r2": 30,
+  "r3": 30
+ },
+ "casesRightInAllThree": 21,
+ "pr297CasesRightInAllThree": 19,
+ "matchedSum": 67,
+ "pr297MatchedSum": 61,
+ "casesWithRejectionInAllThreeRuns": [
+  "issue-4869",
+  "issue-5061",
+  "issue-5451",
+  "issue-5960",
+  "issue-73",
+  "issue-4027",
+  "issue-47"
+ ],
+ "cases": [
+  {
+   "id": "issue-4869",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 12,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 8,
+    "wallS": 150,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 369,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 757,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5004",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 25,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 15,
+    "wallS": 264,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 34,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 815,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 54,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 26,
+    "wallS": 842,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5061",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 16,
+    "wallS": 414,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "unparseable: truncated"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 15,
+    "wallS": 587,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 717,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5189",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 10,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 6,
+    "wallS": 145,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 17,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 454,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 17,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 455,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5321",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 20,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 475,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 15,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 1227,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 18,
+    "wallS": 1239,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5451",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 280,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "repairRoundsPerAttempt": [
+     3
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "round": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "round": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 574,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 656,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5553",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 184,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 446,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 533,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5726",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 252,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 15,
+    "wallS": 647,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 40,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 24,
+    "wallS": 888,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5857",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 15,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 8,
+    "wallS": 228,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 9,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 7,
+    "wallS": 203,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 12,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 7,
+    "wallS": 230,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5960",
+   "expect": "likely-bug",
+   "r1": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 469,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 49,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 34,
+    "wallS": 989,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "repairRoundsPerAttempt": [
+     2
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "round": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 814,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-2856",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 387,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 592,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 21,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "unparseable: truncated"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 637,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-3241",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 14,
+    "wallS": 376,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 603,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 42,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 24,
+    "wallS": 796,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-3534",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 25,
+    "wallS": 697,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 23,
+    "wallS": 457,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 40,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 792,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-4039",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 375,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 12,
+    "wallS": 325,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 18,
+    "wallS": 437,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-4521",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 12,
+    "wallS": 642,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 26,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 432,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 15,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 8,
+    "wallS": 312,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5560",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 15,
+    "wallS": 448,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 21,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 469,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 321,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-73",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 12,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 8,
+    "wallS": 1198,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 13,
+    "repairRoundsPerAttempt": [
+     2
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "round": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 9,
+    "wallS": 208,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "not-actionable",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 13,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 7,
+    "wallS": 309,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-1451",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 54,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 29,
+    "wallS": 670,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 44,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 23,
+    "wallS": 604,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 36,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 1022,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-2613",
+   "expect": "feature-proposal",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 398,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 42,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 690,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 60,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 31,
+    "wallS": 1674,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-2696",
+   "expect": "not-actionable",
+   "r1": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 52,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 36,
+    "wallS": 1660,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 53,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 34,
+    "wallS": 2058,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 60,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 49,
+    "wallS": 1171,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-3340",
+   "expect": "not-actionable",
+   "r1": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 25,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 16,
+    "wallS": 552,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 427,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 14,
+    "wallS": 485,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-4027",
+   "expect": "not-actionable",
+   "r1": {
+    "got": "needs-info",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 31,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 534,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 37,
+    "repairRoundsPerAttempt": [
+     2
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "unparseable: other"
+     },
+     {
+      "attempt": 1,
+      "round": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 1070,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 21,
+    "wallS": 796,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-4884",
+   "expect": "not-actionable",
+   "r1": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 1082,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 1187,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 797,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-5494",
+   "expect": "not-actionable",
+   "r1": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 57,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 34,
+    "wallS": 2463,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 34,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 558,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "not-actionable",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 1016,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-1650",
+   "expect": "needs-info",
+   "r1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 22,
+    "wallS": 930,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 20,
+    "wallS": 561,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 29,
+    "wallS": 501,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-2167",
+   "expect": "needs-info",
+   "r1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 19,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 11,
+    "wallS": 968,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 20,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 708,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 13,
+    "wallS": 384,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-2052",
+   "expect": "needs-info",
+   "r1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 20,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 12,
+    "wallS": 466,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 12,
+    "wallS": 258,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 269,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-3553",
+   "expect": "needs-info",
+   "r1": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 16,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 665,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 10,
+    "wallS": 490,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "feature-proposal",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 16,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 9,
+    "wallS": 500,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-3580",
+   "expect": "needs-info",
+   "r1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 654,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 12,
+    "wallS": 354,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "repairRoundsPerAttempt": [
+     0
+    ],
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "modelTurns": 15,
+    "wallS": 300,
+    "outcome": "accepted"
+   }
+  },
+  {
+   "id": "issue-47",
+   "expect": "needs-info",
+   "r1": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 31,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 17,
+    "wallS": 1347,
+    "outcome": "accepted"
+   },
+   "r2": {
+    "got": "likely-bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "repairRoundsPerAttempt": [
+     2
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "round": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 19,
+    "wallS": 1022,
+    "outcome": "accepted"
+   },
+   "r3": {
+    "got": "needs-info",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "repairRoundsPerAttempt": [
+     1
+    ],
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "round": 0,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "modelTurns": 25,
+    "wallS": 893,
+    "outcome": "accepted"
+   }
+  }
+ ]
+}

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
 import { outputContract, repairPrompt } from './agent-runner.ts';
-import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
+import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
@@ -107,12 +107,21 @@ export function nestingProblem(s: string): string | undefined {
   return stack.length ? `unclosed ${stack.length}, missing ${stack.toReversed().map((x) => `'${x}'`).join(' ')} at end of ${s.length} chars` : undefined;
 }
 
-export function extractJson(text: string): { value?: unknown; error?: string } {
-  const t = text.trim(); const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)` };
+/** Tool-call markup a model writes as text when its tool call is not one the session can run (`<tool_call><function=...>`): its braces are arguments, never the answer. */
+const MARKUP_BLOCK = /<tool_call>[\s\S]*?(?:<\/tool_call>|$)|<function=[\s\S]*?(?:<\/function>|$)/g;
+export function extractJson(text: string): { value?: unknown; error?: string; fault?: ReplyFault } {
+  let t = text.trim();
+  const markupAt = t.search(/<tool_call>|<function=/); const firstBrace = t.indexOf('{');
+  const stripped = markupAt >= 0 && (firstBrace < 0 || markupAt < firstBrace) ? t.replace(MARKUP_BLOCK, '').trim() : t;   // markup inside a JSON string (after the first brace) is the answer's own text
+  if (stripped !== t) {   // an object that follows the markup is still read; braces inside the markup never are
+    if (stripped.indexOf('{') < 0) return { error: `the reply is tool-call markup, not a JSON object (${t.length} chars)`, fault: 'markup' };
+    t = stripped;
+  }
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)`, fault: 'prose' };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
-  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}` }; }
+  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}`, ...(nesting?.startsWith('unclosed') || nesting?.startsWith('unterminated') ? { fault: 'truncated' as const } : {}) }; }
 }
 
 /** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
@@ -308,11 +317,13 @@ export class OpenCodeRunner implements AgentRunner {
       const onAbort = () => { interrupted = true; void s!.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); };
       if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
       const seen = new Set<string>(); const key = (m: any) => String(m.id ?? JSON.stringify(m));   // messages of earlier rounds, by id (the API's ordering is not relied on)
-      // One bounded REPAIR round: a model may end its turn with prose or a tool call that cannot run here (this session has no such tool) instead of the JSON object.
-      // It is told once, in the same session, to answer with the object only; the second reply is judged exactly like the first.
+      // REPAIR rounds: a model may end its turn with prose, tool-call markup or a reply the check rejects instead of a conforming JSON object.
+      // Each is told in the same session exactly what was wrong (repairPrompt); every repaired reply is judged like the first. No round count is set (the evidence: 9 of 48 rejected
+      // replies were second replies, 8 of them citation or parse faults that a second repair could name): the session ends as its turns do (budgets, abort), or when a reply repeats the previous
+      // rejected one word for word, since a further identical prompt would tell the model nothing new.
       const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '') } : {}) })) }; }) })}\n`); };
-      let nudged = false; let selfInterrupt = false; let lastTrace = '';
-      for (let round = 0; round < 2; round++) {
+      let nudged = false; let selfInterrupt = false; let lastTrace = ''; let lastRejected: string | undefined;
+      for (let round = 0; ; round++) {
         let msgs: any[] = []; let idle: any;
         while (!idle) {
           const r = await s.api('GET', `/api/session/${sid}/message`); msgs = (r.body?.data ?? []) as any[];
@@ -347,22 +358,24 @@ export class OpenCodeRunner implements AgentRunner {
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
         this.trace?.({ kind: 'reply', round, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
         if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, reason: misfit ? 'schema' : text.length === 0 ? 'empty' : 'unparseable', error: (j.error ?? misfit)!, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
-        if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
-        if (round === 0) {
+        if (!j.error && !misfit) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };
+        const repeated = lastRejected === text;   // the same reply again: another identical prompt would add nothing, so the caller's validator judges it (a misfit) or the attempt fails (unparseable)
+        if (!repeated) {
+          lastRejected = text;
           for (const m of msgs) seen.add(key(m));
-          const text = repairPrompt(misfit ?? undefined, j.error);
-          this.trace?.({ kind: 'prompt', text });
-          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text });
+          const ask = repairPrompt(misfit ?? undefined, j.error, j.fault);
+          this.trace?.({ kind: 'prompt', text: ask });
+          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text: ask });
           if (rp.status !== 200) return { outcome: 'failed', reason: `repair prompt ${rp.status}`, usage: usage() };
           created = (rp.body.data.time?.created ?? 0) - 1; if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
           continue;
         }
+        if (!j.error) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit that repeats goes to the caller's validator, which rejects it with its own message
         // Say what the reply actually contained: an empty final text next to reasoning parts is a different failure from malformed JSON.
         const parts = mine.flatMap((m) => (m.content ?? []) as Array<{ type: string }>); const kinds = new Map<string, number>(); for (const c of parts) kinds.set(c.type, (kinds.get(c.type) ?? 0) + 1);
-        const shape = `after one repair round; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
+        const shape = `after ${round} repair round${round === 1 ? '' : 's'}, the last reply identical to the one before it; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
         return { outcome: 'failed', reason: `reply was not JSON: ${j.error} (${shape})`, usage: usage() };
       }
-      return { outcome: 'failed', reason: 'no reply', usage: usage() };
     } catch (e) { return { outcome: signal.aborted ? 'interrupted' : 'failed', reason: String((e as Error).message), usage: usage() }; }
     finally { await s?.stop(); }
   }
