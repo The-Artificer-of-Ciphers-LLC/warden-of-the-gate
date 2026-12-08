@@ -1,6 +1,6 @@
 # Repeated review comments become owned repository checks, promoted to deterministic only by agreement
 
-- **Status:** Proposed (2026-12-04); awaiting owner review. Merging this research does not ratify the proposals. Nothing here changes behavior until accepted.
+- **Status:** Open, revised as evidence arrives (2026-12-04). Nothing here changes behavior until the code does.
 - **Date:** 2026-12-04
 - **Research:** [Jain, "Fighting Slop"](../research/TALK-JAIN-FIGHTING-SLOP.md) (Aviator, AI Engineer Code Summit 2026), with the speaker's article and the Aviator Verify documentation; [Poehnelt, "Agent Migrations with ast-grep"](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md) (2026-12-07, for "Evidence from migration ratchets")
 - **Builds on:** [ADR 0010](0010-yaml-business-rules.md) (declarative policy, one home per setting), [ADR 0016](0016-verification-loop-and-test-quality-evidence.md) (promotion of a pilot check by counted evidence), [ADR 0018](0018-measured-not-estimated.md), [ADR 0023](0023-promise-checks.md) (per-repository checks), [ADR 0028](0028-output-rules-written-once-and-checked.md) (each rule is checked or marked as judgment)
