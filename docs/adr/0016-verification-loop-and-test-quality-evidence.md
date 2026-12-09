@@ -8,10 +8,10 @@
 ## Context
 
 **Implementation update:** the first fix session receives the executor's
-failing-base output tail; later fix sessions receive failing-candidate tails
-through the same handoff. The prior additional 1,500-character cut was removed,
-but the executor's existing 4,000-character tail and the configured loop-turn
-limit remain. Neither a failure exit nor a model's explanation alone proves
+failing-base output; later fix sessions receive failing-candidate output
+through the same handoff. Since PR #229 (2026-12-05, owner ruling 2026-11-29)
+neither the earlier 1,500-character cut nor the executor's 4,000-character tail
+remains, and `verification.loopTurns` has no default (see Update 2026-12-09). Neither a failure exit nor a model's explanation alone proves
 that a test reproduces the reported behavior.
 
 Practitioners agree that letting an agent verify its own work is the biggest single improvement (Boris Cherny estimates 2-3x; Simon Willison: deliver code you have proven to work). Today Implement runs one session, then the executor judges once: a red result ends the attempt. Rework is the only retry, and each round is a full cycle.
@@ -24,7 +24,7 @@ Claude Code's Stop hook is the article's mechanism, but it is not a hard gate (a
 
 ## Decision
 
-- **Verify-and-continue loop.** Inside one Implement or Rework attempt, after the fix session reports done, the executor runs the trusted checks. If they fail, the orchestrator resumes the same session (or starts a fresh one with the same frozen inputs, as the harness allows) with the executor's own failure output, bounded to a configured number of turns (`verification.loopTurns`, default 3) and the task's measured budgets. The session never decides it is finished; the executor does.
+- **Verify-and-continue loop.** Inside one Implement or Rework attempt, after the fix session reports done, the executor runs the trusted checks. If they fail, the orchestrator resumes the same session (or starts a fresh one with the same frozen inputs, as the harness allows) with the executor's own failure output, bounded by any configured number of turns (`verification.loopTurns`; the original default of 3 was removed under the owner's 2026-11-29 ruling, see Update 2026-12-09) and the task's measured budgets. The session never decides it is finished; the executor does.
   - The frozen-test digest check (ADR 0014) runs on every turn. A modification ends the attempt immediately.
   - Loop turns are not rework cycles and not retries; they are part of one attempt and recorded as such. An attempt that exhausts its turns ends `insufficient-evidence` with the last executor result.
   - No turn waits for GitHub CI or a human (PRD §9).
@@ -38,6 +38,12 @@ Claude Code's Stop hook is the article's mechanism, but it is not a hard gate (a
 ## Proposed follow-up (2026-12-04): test cleanup
 
 The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests distinguishing temporary verification from durable regression coverage. Consider a separate, maintainer-gated cleanup review; absence assertions can guard important behavior and must not be removed merely because they are negative. Any cleanup must preserve the existing frozen-test and pre-existing-test protections. This is a proposal, not an accepted change.
+
+## Update (2026-12-09): no default turn limit, and each turn says where it stands
+
+- Under the owner's ruling of 2026-11-29 ("i want every limit removed that isn't measured") the code has no default for `verification.loopTurns` (`implement/slice.ts`: `c.loopTurns ?? Infinity`). The loop ends when the checks pass, a frozen test is modified, the session disputes a test, the [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) sees repeated state that raising the effort cannot address (it then stops for an owner decision), or a budget that is set runs out. A turn limit comes back only as a measured value the owner rules on (PRD §9).
+- Each feedback turn tells the session its turn number, the turn limit and wall time used when they are set, along with the executor's failure output ([ADR 0036](0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)). Anthropic's harness guidance (Dec 2026) says to send specific verification failures back, which this loop already does, and to show the model the limits it works under, which it does not yet do. Source: the [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md).
+- The same guidance also says to limit retries and keep hard limits as backstops. That differs from the 2026-11-29 ruling until measured values exist; it is listed in PRD §12 owner decisions, not decided here.
 
 ## Owner rulings (2026-11-25, @trek-e)
 

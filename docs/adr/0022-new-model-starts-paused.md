@@ -82,6 +82,8 @@ Asked whether every new OpenCode 2.x release (for example 2.4.1 to 2.5.0) should
 
 The owner accepted the rest of this amendment the same day.
 
+*Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance (Dec 2026) says the right amount of harness structure "changes from model to model" and should be retested on each model, and its own prompting docs treat advice that names one model as measured on that model only. That is this ADR's rule, from the model vendor.
+
 ## Related
 
 - ADR 0018: the pause, the lift and the replay sets

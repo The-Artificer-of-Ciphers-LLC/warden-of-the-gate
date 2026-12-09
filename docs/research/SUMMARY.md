@@ -461,6 +461,17 @@ Article supplied by the owner on 2026-11-25; every cited claim traced to its pri
 - **Not adopted:** Claude Code-specific settings (Warden is harness-agnostic), StrongDM's no-human-review rule and LLM-scored scenarios, the article's figures as thresholds, and the article's own protected-path list. The owner ruled on 2026-11-27 that `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.opencode/`, `.claude/` and `.cursor/` are human-gate paths (PRD owner decisions).
 - **Owner rulings (2026-11-25):** bug reproducers need no maintainer look for now, to be tested; boundary changes come to the maintainer as a proposed design, MVP as decision-matrix questions; Warden is review only on contributor PRs (replaces the 2026-11-24 push-fixes ruling); a surviving mutant on a changed line fails the check; hidden acceptance checks are a pilot until they show real catches; the reviewer model is undecided, with per-model review statistics as a longer-term goal.
 
+### External check: Martin, "Unhobbling agent harnesses" (claude.dev, Anthropic, Dec 2026)
+
+Post supplied by the owner on 2026-12-09; its mechanisms checked against Anthropic's docs, changelog and `claude-api` skill source, and its transfer to small open models against the research literature. Full analysis, claim table and ADR-by-ADR verdicts: [CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md](CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md).
+
+- **Holds:** the mechanisms (effort levels and defaults, always-on thinking on Opus 5.5, the `reasoning_extraction` refusal, `/goal`, the audit commands, the report-problems guidance). The advice to drop verification instructions is Anthropic's for Opus 5 and 5.5 only. Self-correction without an outside signal can hurt small models (Huang et al., ICLR 2024; Zhang et al., ACL 2024); too-small budgets backfire on small models too (TALE).
+- **Post-only:** every benchmark number (internal 44-ticket toy benchmark, anti-patterns planted by the authors) and the 80% Claude Code prompt cut. No source says any of it applies to non-Claude models.
+- **Already in Warden:** deterministic final checks, review once per head, effort raised on a detected loop instead of prompt text, no mandatory delegation, no unmeasured limits, requalification per model and settings, replay with intervals.
+- **Proposed:** ADR 0036 (every limit that applies is stated to the session, any cut stated, one optional environment-problem report routed as an outage or decision); always send an explicit effort and raise it before adding text (ADR 0033); prompt text without emphasis on enforced rules, with each method scaffold replayed with and without on the pool model (ADR 0028); skill descriptions that offer rather than mandate (ADR 0035); stale "default 3" and 4,000-character tail text corrected (ADRs 0005, 0014, 0016, PRD §5).
+- **Not adopted:** the post's numbers as targets; deleting structure on frontier evidence; a model-judged completion check as a gate; a stronger model as verifier.
+- **For the owner:** the post keeps hard limits as backstops and limits retries, against the 2026-11-29, 2026-12-05 and 2026-12-07 rulings; and the §5 three-round and three-cycle escalations are unset in code. Listed in PRD §12, not changed.
+
 ## Implications for Roadmap
 
 The six phases match the owner's six v1 rollout stages.

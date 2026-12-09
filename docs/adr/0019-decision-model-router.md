@@ -28,3 +28,7 @@ The owner asked whether a Jev-style decision model could serve as Warden's front
 ## Proposed follow-up (2026-12-04): deterministic workflow steps
 
 The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests using code to determine the next workflow step where possible. Consider testable state transitions for CI and review waits and effect reconciliation, while retaining the existing prohibition on a router authorizing effects or waiving gates. This is a proposal, not an implemented deployment workflow.
+
+## Proposed follow-up (2026-12-09): effort and pace as routed outputs
+
+Anthropic's harness guidance (Dec 2026, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)) says to set effort per task and to tell the model whether to finish quickly or use the resources it has, rather than adding instructions. Warden already uses effort, not prompt text, when the [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) sees a loop (ADR 0033). The router may propose, among its routing intents, a starting effort word from the model's closed set and a pace (`quick` or `thorough`) for a task, under the same rules as its other outputs: a proposal, measured on replay against a fixed effort before it is used, recorded in provenance, never a gate. A different effort is a different configuration under ADR 0022, so a routed effort is used only within words that configuration has qualified. This adds no limit. Proposal only.

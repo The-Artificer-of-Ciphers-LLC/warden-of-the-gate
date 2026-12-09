@@ -31,6 +31,9 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 - Unset model-turn, tool-call and wall-time budgets are unbounded; finite
   operator-configured budgets are enforced by the runner. The P0 finite-cap
   observations below describe that experiment, not current default limits.
+  A budget that is set is also stated to the session at its start
+  ([ADR 0036](0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)); the runner keeps enforcing it,
+  because a limit stated to a model is advisory to it.
 - Adding a harness means adding an adapter plus its preflight; the core, config schema and result contracts stay stable.
 - Ajv rejects malformed results, but valid JSON is not evidence of safe intent. The deterministic core also validates scope, identities, current revisions/policy, evidence and approvals before submitting any effect.
 - Effective tool permissions, actual local provider resolution, cancellation, isolation and protected verification results require capability tests against the pinned harness. Adapter availability alone does not establish safety.

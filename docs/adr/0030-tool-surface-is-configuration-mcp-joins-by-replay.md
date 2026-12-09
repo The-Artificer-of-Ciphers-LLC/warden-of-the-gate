@@ -61,6 +61,7 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 - Every candidate costs a replay run before it can matter, which is the point: the talk's cost of connecting is low and its cost of reactive debugging high.
 - Whether OpenCode 2.x runs a configured local MCP server inside the contained process is unverified and is a capability-spike item (ADR 0006); this ADR does not assume the answer.
 - Recording the existing surface would initially add provenance, not grant new tools.
+- *Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance prefers a few general tools (a shell, SQL) over many narrow, overlapping ones, and keeps narrow tools that enforce a boundary. Its evidence is frontier Claude; one open-weight data point (a 17.4B-active model gaining on Terminal-Bench with a four-tool harness) is a vendor write-up. On the pool model, a general-tool arm is a replay candidate under section 2, never a default, and Warden's named, exact-name tools are boundary tools in the post's own sense. A report-a-problem tool joins by the same route ([ADR 0036](0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)).
 
 ## Implementation note (WP-10, step 1 only)
 
