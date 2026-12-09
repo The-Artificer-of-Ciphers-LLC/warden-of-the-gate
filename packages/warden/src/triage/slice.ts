@@ -9,6 +9,7 @@ import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner, PreflightReport } from '../runner/agent-runner.ts';
 import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
+import { skillRecords } from '../skills/skills.ts';
 import type { ReviewConfig } from '../review/slice.ts';
 import { INTENT_MARK, LEDGER_MARK, RECEIPT_MARK } from '../writer/protocol.ts';
 import { iso, sha256 } from '../util.ts';
@@ -87,9 +88,9 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   if (snapshot) appendFileSync(join(packetDir, 'prompt.txt'), `\n${CITATION_RULE_TEXT}${o.orientation ? `\n${buildOrientation(join(packetDir, 'repo'))}` : ''}`);
   const priorRul = o.cfg.prior?.(o.item) ?? []; const priorBlock = priorPrompt(priorRul, 'as an evidence item of kind "prior-decision" whose detail starts with the id');
   if (priorBlock) appendFileSync(join(packetDir, 'prompt.txt'), `\n${priorBlock}`);
-  const triageTools = o.context ? REVIEW_REPO_TOOLS : [];
+  const triageTools = o.cfg.patchOnly ? [] : REVIEW_REPO_TOOLS;
   const ctx = { snapshot, prior: new Set(priorRul.map((x) => x.id)) };
-  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, repoContext: !!o.context, resultSchema: triageSchemaFor(priorRul.length > 0), budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock, semantic: (v) => incomplete(v as TriageOutput, ctx) });
+  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, ...(o.cfg.skills?.triage?.length ? { skills: o.cfg.skills.triage } : {}), repoContext: !!o.context, resultSchema: triageSchemaFor(priorRul.length > 0), budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock, semantic: (v) => incomplete(v as TriageOutput, ctx) });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running triage was cancelled and checkpointed: its attempt stays counted and the accepted triage (if any) is unchanged.', { reason: res.reason }); }
     return fail(`The triage did not complete: ${res.reason}.`, res.reason);
@@ -97,7 +98,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const output = res.output as TriageOutput; const why = incomplete(output, ctx); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
   let again: IssueState; let c2: Comment[]; try { again = await store.getIssue(o.item); c2 = await store.listComments(o.item); } catch { return fail('The issue could not be re-read to confirm its revision. Rejected.', 'revision-unconfirmed'); }
   if (revisionOf(again, c2) !== revision || again.state !== 'open') return fail('The issue changed while the triage ran. A triage is bound to the revision it saw, so it is rejected as stale.', 'revision-moved');
-  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? '')) };
+  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? ''), skillRecords(o.cfg.skills?.triage), res.result.skillsLoaded) };
   const cardText = ((): string => { switch (output.outcome) {
     case 'likely-bug': return `Recommend: treat as a likely ${output.severity} bug (risk ${output.risk}); needs trusted reproduction before it is confirmed.`;
     case 'needs-info': return `Recommend: ask the reporter ${output.questions!.length} precise question(s).`;

@@ -15,7 +15,7 @@ import { iso } from '../util.ts';
 /** Bounded triage scan (P3): the same discipline as the review scan. Eligible = open ISSUES that Warden already tracks (intake/adopt first), still awaiting
  *  triage, whose current revision has no accepted triage. Deterministic selection, serial, finite item and wall-time budgets, then exit. Shadow only: results
  *  are local draft cards; nothing is posted, labelled or closed. */
-export interface TriageScanOpts { maintainers?: readonly string[]; urgentLabel?: string; store: Store; runner: AgentRunner; kvFor: (item: number) => TriageKV; cfg: ReviewConfig; caps: SelectCaps; wallTimeMs: number; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; skip?: Set<number>; only?: number[] }
+export interface TriageScanOpts { maintainers?: readonly string[]; urgentLabel?: string; store: Store; runner: AgentRunner; kvFor: (item: number) => TriageKV; cfg: ReviewConfig; caps: SelectCaps; wallTimeMs: number; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; skip?: Set<number>; only?: number[]; /** Writes the repository checkout the session reads under ./repo (the lookup clone); absent: no checkout. */ context?: (dest: string) => void | Promise<void> }
 export interface TriageScanReport { startedAt: string; finishedAt: string; effectiveMode: 'shadow'; completed: Array<{ item: number; outcome: TriageOutcome['kind']; notice: string }>; pending: Array<{ item: number; why: string }>; blocked: Array<{ item: number; why: string }>; skipped: Array<{ item: number; why: string }>; stoppedEarly?: string }
 
 export async function eligibleIssues(store: Store, o: Pick<TriageScanOpts, 'kvFor' | 'cfg' | 'clock' | 'skip' | 'only' | 'policyDigest'> & { maintainers?: readonly string[]; urgentLabel?: string }): Promise<{ cands: Candidate[]; skipped: TriageScanReport['skipped'] }> {
@@ -44,7 +44,7 @@ export async function scanTriage(o: TriageScanOpts): Promise<TriageScanReport> {
     if (await o.stopped()) { rep.stoppedEarly = 'stop in force'; rep.pending.push({ item: c.item, why: 'stopped before it started' }, ...rest('stopped before it started')); break; }
     if (o.signal?.aborted) { rep.stoppedEarly = 'cancelled'; rep.pending.push({ item: c.item, why: 'cancelled before it started' }, ...rest('cancelled before it started')); break; }
     if (now() - t0 >= o.wallTimeMs) { rep.stoppedEarly = 'wall-time budget reached'; rep.pending.push({ item: c.item, why: 'wall-time budget reached; waits for another invocation' }, ...rest('wall-time budget reached; waits for another invocation')); break; }
-    const r = await runTriage({ store: o.store, item: c.item, runner: o.runner, kv: o.kvFor(c.item), cfg: o.cfg, stopped: o.stopped, signal: o.signal, clock: o.clock, policyDigest: o.policyDigest });
+    const r = await runTriage({ store: o.store, item: c.item, runner: o.runner, kv: o.kvFor(c.item), cfg: o.cfg, stopped: o.stopped, signal: o.signal, clock: o.clock, policyDigest: o.policyDigest, context: o.context });
     rep.completed.push({ item: c.item, outcome: r.kind, notice: r.notice });
     if (r.kind === 'interrupted') { rep.stoppedEarly = 'interrupted'; rep.pending.push(...rest('scan interrupted')); break; }
   }

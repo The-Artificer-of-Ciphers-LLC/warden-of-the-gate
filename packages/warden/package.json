@@ -29,6 +29,7 @@
   "files": [
     "dist",
     "schemas",
+    "skills",
     "templates",
     "README.md",
     "LICENSE",

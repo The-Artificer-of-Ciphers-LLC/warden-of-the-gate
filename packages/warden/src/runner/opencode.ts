@@ -7,10 +7,11 @@ import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
 import { outputContract, repairPrompt } from './agent-runner.ts';
-import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
+import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { loadedSkillIds, materializeSkills, skillPermissions } from '../skills/skills.ts';
 
 /** The OpenCode adapter (ADR 0006), lifted from the P0 runtime proof. One fresh serial session per call: a contained headless server
  *  on a random loopback port, hardened environment and isolated XDG state, a deny-all tool surface, local-only provider. The packet is inlined
@@ -23,6 +24,8 @@ const HARDEN_ENV: Record<string, string> = {
   OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_FREE_MODELS: '1', OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_FILEWATCHER_DISABLE: '1',
 };
 const DENY_ALL = { action: '*', resource: '*', effect: 'deny' as const };
+/** The permission list of one session: deny everything, then allow the request's named tools, then allow each assigned skill by exact id (`skill@<id>`). A skill that is not assigned is never allowed, so OpenCode advertises none of the others it may find (its own built-ins, or a `.claude/skills` or `.opencode/skills` directory in the workspace). */
+export const sessionPermissions = (req: Pick<SessionRequest, 'tools' | 'skills'>) => [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const })), ...skillPermissions(req.skills)];
 /** The id Warden registers its one configured model server under. It must not be an id OpenCode already knows: OpenCode merges a config provider into a
  *  built-in one of the same id, so Warden's former provider id (the one OpenCode itself ships for a local model server) pulled OpenCode's catalogue models for that server in beside the configured one. mlx-serve is the MVP
  *  server (owner, 2026-11-28: "we are only using mlx-serve"), but the provider is the plain OpenAI-compatible endpoint at `baseURL`, whatever serves it. */
@@ -107,12 +110,21 @@ export function nestingProblem(s: string): string | undefined {
   return stack.length ? `unclosed ${stack.length}, missing ${stack.toReversed().map((x) => `'${x}'`).join(' ')} at end of ${s.length} chars` : undefined;
 }
 
-export function extractJson(text: string): { value?: unknown; error?: string } {
-  const t = text.trim(); const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)` };
+/** Tool-call markup a model writes as text when its tool call is not one the session can run (`<tool_call><function=...>`): its braces are arguments, never the answer. */
+const MARKUP_BLOCK = /<tool_call>[\s\S]*?(?:<\/tool_call>|$)|<function=[\s\S]*?(?:<\/function>|$)/g;
+export function extractJson(text: string): { value?: unknown; error?: string; fault?: ReplyFault } {
+  let t = text.trim();
+  const markupAt = t.search(/<tool_call>|<function=/); const firstBrace = t.indexOf('{');
+  const stripped = markupAt >= 0 && (firstBrace < 0 || markupAt < firstBrace) ? t.replace(MARKUP_BLOCK, '').trim() : t;   // markup inside a JSON string (after the first brace) is the answer's own text
+  if (stripped !== t) {   // an object that follows the markup is still read; braces inside the markup never are
+    if (stripped.indexOf('{') < 0) return { error: `the reply is tool-call markup, not a JSON object (${t.length} chars)`, fault: 'markup' };
+    t = stripped;
+  }
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)`, fault: 'prose' };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
-  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}` }; }
+  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}`, ...(nesting?.startsWith('unclosed') || nesting?.startsWith('unterminated') ? { fault: 'truncated' as const } : {}) }; }
 }
 
 /** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
@@ -211,11 +223,12 @@ export class OpenCodeRunner implements AgentRunner {
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
   }
 
-  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Promise<Server> {
+  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort' | 'skills'>): Promise<Server> {
     const net0 = classifyBaseURL(this.o.baseURL); if (!net0.local || !net0.port) throw new Error(`provider endpoint is not loopback: ${net0.reason}`);
     const stateDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-')));
     for (const d of ['home', 'config/opencode', 'data', 'state', 'cache', 'tmp']) mkdirSync(path.join(stateDir, d), { recursive: true });
     writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(this.config(req), null, 2));
+    materializeSkills(path.join(stateDir, 'config'), req?.skills);   // ADR 0035 d4: this session's own copy of its assigned skills; nothing is read from the workspace
     const port = await freePort();
     const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin', HOME: path.join(stateDir, 'home'), XDG_CONFIG_HOME: path.join(stateDir, 'config'), XDG_DATA_HOME: path.join(stateDir, 'data'),
       XDG_STATE_HOME: path.join(stateDir, 'state'), XDG_CACHE_HOME: path.join(stateDir, 'cache'), TMPDIR: path.join(stateDir, 'tmp'), ...HARDEN_ENV };
@@ -287,7 +300,13 @@ export class OpenCodeRunner implements AgentRunner {
     return this.o.maxPromptChars !== undefined && text.length > this.o.maxPromptChars ? { error: `packet is ${text.length} characters, over the ${this.o.maxPromptChars}-character configured prompt limit` } : { text };
   }
 
+  /** The session, plus which of its offered skills it loaded (ADR 0035 d5), read from the messages OpenCode recorded; the result carries `skillsLoaded` only when skills were offered. */
   async run(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor): Promise<SessionResult> {
+    const sink = { loaded: [] as string[] }; const r = await this.runSession(req, signal, monitor, sink);
+    return req.skills?.length ? { ...r, skillsLoaded: sink.loaded } : r;
+  }
+
+  private async runSession(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor, sink: { loaded: string[] }): Promise<SessionResult> {
     const t0 = Date.now(); let promptChars: number | undefined; let maxIn = 0; let maxOut = 0; let lastFinish: string | undefined; let lastTokens: { input: number; output: number; reasoning: number } | undefined;
     const usage = () => ({ toolCalls: monitor.toolCalls, modelTurns: monitor.modelTurns, wallMs: Date.now() - t0, ...(promptChars !== undefined ? { promptChars } : {}), ...(maxIn ? { maxInputTokens: maxIn } : {}), ...(maxOut ? { maxOutputTokens: maxOut } : {}), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
     const built = this.buildPrompt(req); if ('error' in built) return { outcome: 'failed', reason: built.error, usage: usage() };
@@ -297,9 +316,9 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined ? req : undefined);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || req.skills?.length ? req : undefined);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
-      const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: [DENY_ALL, ...req.tools.allow.map((a) => ({ action: a, resource: '*', effect: 'allow' as const }))] });
+      const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: sessionPermissions(req) });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };
       const sid = ses.body.data.id as string;
       this.trace?.({ kind: 'prompt', text: built.text });
@@ -308,15 +327,18 @@ export class OpenCodeRunner implements AgentRunner {
       const onAbort = () => { interrupted = true; void s!.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); };
       if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
       const seen = new Set<string>(); const key = (m: any) => String(m.id ?? JSON.stringify(m));   // messages of earlier rounds, by id (the API's ordering is not relied on)
-      // One bounded REPAIR round: a model may end its turn with prose or a tool call that cannot run here (this session has no such tool) instead of the JSON object.
-      // It is told once, in the same session, to answer with the object only; the second reply is judged exactly like the first.
+      // REPAIR rounds: a model may end its turn with prose, tool-call markup or a reply the check rejects instead of a conforming JSON object.
+      // Each is told in the same session exactly what was wrong (repairPrompt); every repaired reply is judged like the first. No round count is set (the evidence: 9 of 48 rejected
+      // replies were second replies, 8 of them citation or parse faults that a second repair could name): the session ends as its turns do (budgets, abort), or when a reply repeats the previous
+      // rejected one word for word, since a further identical prompt would tell the model nothing new.
       const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '') } : {}) })) }; }) })}\n`); };
-      let nudged = false; let selfInterrupt = false; let lastTrace = '';
-      for (let round = 0; round < 2; round++) {
+      let nudged = false; let selfInterrupt = false; let lastTrace = ''; let lastRejected: string | undefined;
+      for (let round = 0; ; round++) {
         let msgs: any[] = []; let idle: any;
         while (!idle) {
           const r = await s.api('GET', `/api/session/${sid}/message`); msgs = (r.body?.data ?? []) as any[];
           if (this.trace) { const current = JSON.stringify(msgs); if (current !== lastTrace) { this.trace({ kind: 'messages', messages: msgs }); lastTrace = current; } }
+          if (req.skills?.length) sink.loaded = loadedSkillIds(msgs, req.skills.map((k) => k.id));
           const asst = msgs.filter((m) => m.type === 'assistant'); const tools = asst.flatMap((m) => (m.content ?? []).filter((c: any) => c.type !== 'text' && c.type !== 'reasoning')).length;
           monitor.observe({ toolCalls: Math.max(0, tools - monitor.toolCalls), modelTurns: Math.max(0, asst.length - monitor.modelTurns) });
           // Window guard: with compaction off nothing trims the conversation, so once the last turn's prompt passes a share of the loaded window the session is told, once, to stop reading and answer.
@@ -347,22 +369,24 @@ export class OpenCodeRunner implements AgentRunner {
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
         this.trace?.({ kind: 'reply', round, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
         if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, reason: misfit ? 'schema' : text.length === 0 ? 'empty' : 'unparseable', error: (j.error ?? misfit)!, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
-        if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
-        if (round === 0) {
+        if (!j.error && !misfit) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };
+        const repeated = lastRejected === text;   // the same reply again: another identical prompt would add nothing, so the caller's validator judges it (a misfit) or the attempt fails (unparseable)
+        if (!repeated) {
+          lastRejected = text;
           for (const m of msgs) seen.add(key(m));
-          const text = repairPrompt(misfit ?? undefined, j.error);
-          this.trace?.({ kind: 'prompt', text });
-          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text });
+          const ask = repairPrompt(misfit ?? undefined, j.error, j.fault);
+          this.trace?.({ kind: 'prompt', text: ask });
+          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text: ask });
           if (rp.status !== 200) return { outcome: 'failed', reason: `repair prompt ${rp.status}`, usage: usage() };
           created = (rp.body.data.time?.created ?? 0) - 1; if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
           continue;
         }
+        if (!j.error) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit that repeats goes to the caller's validator, which rejects it with its own message
         // Say what the reply actually contained: an empty final text next to reasoning parts is a different failure from malformed JSON.
         const parts = mine.flatMap((m) => (m.content ?? []) as Array<{ type: string }>); const kinds = new Map<string, number>(); for (const c of parts) kinds.set(c.type, (kinds.get(c.type) ?? 0) + 1);
-        const shape = `after one repair round; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
+        const shape = `after ${round} repair round${round === 1 ? '' : 's'}, the last reply identical to the one before it; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
         return { outcome: 'failed', reason: `reply was not JSON: ${j.error} (${shape})`, usage: usage() };
       }
-      return { outcome: 'failed', reason: 'no reply', usage: usage() };
     } catch (e) { return { outcome: signal.aborted ? 'interrupted' : 'failed', reason: String((e as Error).message), usage: usage() }; }
     finally { await s?.stop(); }
   }

@@ -9,9 +9,10 @@ authorize live operation or describe the full planned evaluation system.
 |---|---|
 | `--set FILE` | Required JSON replay set. `--validate-only` checks structural rules and per-case scorer canaries without running a model. Supply `--lookup-clone` to verify named commits. It does not establish that labels or historical inputs are correct. |
 | `--runner opencode` | Runs model-backed cases with OpenCode. `--context-limit` must match the operator-confirmed model context window. |
-| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot. |
-| `--require-repo-context` | Requires a lookup clone and the necessary review head or issue base revisions; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
-| `--file-input inline\|reference` | Defaults to `inline`. `reference` supplies patches and whole-file paths rather than inlining whole changed files. It requires `--lookup-clone` and `--require-repo-context`. |
+| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot, and Triage gets a read-only snapshot at the issue base. Sessions have the `read`, `glob` and `grep` tools by default, as live runs do. |
+| `--require-repo-context` | Implied whenever `--lookup-clone` is given (and not `--patch-only`), so it is no longer needed: the necessary review head or issue base revisions must exist; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
+| `--patch-only` | Explicit opt-out, for comparison with the old mode only: no checkout, Review has `read` on its packet and Triage has no tools. Contradicts `--require-repo-context`, `--orientation` and `--file-input reference`. Recorded in the report's `execution.patchOnly`. |
+| `--file-input inline\|reference` | Defaults to `inline`. `reference` supplies patches and whole-file paths rather than inlining whole changed files. It requires `--lookup-clone` and cannot be combined with `--patch-only`. |
 | `--context-pack` | Enables the separate prefetched lookup pack; off by default. `--context-chars` sets its maximum size. |
 | `--compaction auto\|off` | Defaults to `auto`; `off` disables automatic compaction for the run. |
 | `--split dev\|holdout` | Selects a deterministic half by case ID for tuning or comparison. A previously observed split is not an untouched holdout. |

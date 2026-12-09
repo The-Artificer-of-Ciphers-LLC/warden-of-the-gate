@@ -1,6 +1,6 @@
 # Each pool model has one interaction profile, recorded in qualification and verdict provenance
 
-- **Status:** Proposed (2026-12-04); awaiting owner review. Merging this does not ratify it. Nothing here changes behavior until accepted. ADR 0031 is unused.
+- **Status:** Open, revised as evidence arrives (2026-12-04). Nothing here changes behavior until the code does. ADR 0031 is unused.
 - **Date:** 2026-12-04
 - **Research:** [Qwen4 interaction profile](../research/QWEN4-INTERACTION-PROFILE.md)
 - **Builds on:** [ADR 0006](0006-agentrunner-adapter-seam.md) (AgentRunner seam), [ADR 0007](0007-local-first-model-pool.md) (model pool), [ADR 0010](0010-yaml-business-rules.md) (one home per setting), [ADR 0018](0018-measured-not-estimated.md) (measured, not estimated), [ADR 0022](0022-new-model-starts-paused.md) (qualification), [ADR 0028](0028-output-rules-written-once-and-checked.md)

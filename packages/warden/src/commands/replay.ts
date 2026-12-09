@@ -5,6 +5,7 @@ import { ReplayTraceRecorder, traceSummaryLines } from '../replay/trace.ts';
 import type { TraceLink } from '../replay/trace.ts';
 import { budgetsFor, loadConfigs, modelLimits, openStorage, profileOptions, promptChars, str } from './common.ts';
 import { configurationKey, configurationKeyText } from '../config/profile.ts';
+import { skillRecords, skillSetDigest } from '../skills/skills.ts';
 import type { Ctx, Result } from './common.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { classifyBaseURL, OpenCodeRunner } from '../runner/opencode.ts';
@@ -58,9 +59,14 @@ export async function replay(c: Ctx): Promise<Result> {
   // `--lookup-clone DIR`: a local clone holding every case's revision; review defaults to whole-file inlining, with the head snapshot available under ./repo.
   // `--context-pack` adds the ADR 0013 context pack as well (off by default since PR 187).
   const lookupClone = str(c.flags, 'lookup-clone'); if (lookupClone && !existsSync(lookupClone)) return { code: 2, data: {}, text: `replay: --lookup-clone ${lookupClone} does not exist` };
+  // Tools are on by default, as in live runs: with a lookup clone every case gets its repository checkout and a missing revision fails the case, never degrades it. `--patch-only` is the explicit
+  // opt-out for comparison with the old patch-only mode (review `read` on the packet, triage no tools); it contradicts `--require-repo-context`.
+  const patchOnly = !!c.flags['patch-only'];
+  if (patchOnly && c.flags['require-repo-context']) return { code: 2, data: {}, text: 'replay: --patch-only contradicts --require-repo-context' };
+  const requireRepoContext = !patchOnly && !!lookupClone;
   const fileInput = str(c.flags, 'file-input') ?? 'inline';
   if (fileInput !== 'inline' && fileInput !== 'reference') return { code: 2, data: {}, text: 'replay: --file-input must be inline or reference' };
-  if (fileInput === 'reference' && (!lookupClone || !c.flags['require-repo-context'])) return { code: 2, data: {}, text: 'replay: reference input requires --lookup-clone and --require-repo-context' };
+  if (fileInput === 'reference' && (!lookupClone || !requireRepoContext)) return { code: 2, data: {}, text: 'replay: reference input requires --lookup-clone and cannot be combined with --patch-only' };
   const compaction = str(c.flags, 'compaction') ?? 'auto';
   if (compaction !== 'auto' && compaction !== 'off') return { code: 2, data: {}, text: 'replay: --compaction must be auto or off' };
   const contextChars = str(c.flags, 'context-chars') ? Number(str(c.flags, 'context-chars')) : undefined;
@@ -79,14 +85,14 @@ export async function replay(c: Ctx): Promise<Result> {
   // `--max-turns` and `--max-wall-seconds` override every task's budget for this replay only.
   const over = (b: { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }) => ({ ...b, ...(str(c.flags, 'max-turns') ? { maxModelTurns: Number(str(c.flags, 'max-turns')) } : {}), ...(str(c.flags, 'max-wall-seconds') ? { wallTimeMs: Number(str(c.flags, 'max-wall-seconds')) * 1000 } : {}) });
   const taskBudgets = { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) };
-  const rep = await runReplay(set, { record: recorder, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence }, lookupClone, requireRepoContext: !!c.flags['require-repo-context'], fileInput, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
+  const rep = await runReplay(set, { skills: cfgs.skills, record: recorder, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence }, lookupClone, patchOnly, requireRepoContext, fileInput, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
   if (backend === 'broker') { rep.qualification.qualified = false; rep.qualification.reasons.push('broker replay is experimental and cannot qualify an endpoint'); }
   const profile = backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags).profile ?? null : null;   // the effective profile, window override marked (ADR 0033 d1, d3)
-  const key = configurationKey({ model: selectedModel, harnessName: runner.name, harnessVersion: runner.observedVersion, profile });   // the one function (plan section 2 item 3)
-  const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, requireRepoContext: !!c.flags['require-repo-context'], contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'],
+  const key = configurationKey({ model: selectedModel, harnessName: runner.name, harnessVersion: runner.observedVersion, profile, skills: skillSetDigest(Object.entries(cfgs.skills).filter(([task]) => task === 'triage' || task === 'review').flatMap(([task, list]) => skillRecords(list).map((s) => ({ id: `${task}/${s.id}`, digest: s.digest })))) });   // the one function; the skill set is the offered ids and digests of the tasks replay runs (triage, review), so editing a skill or changing an assignment is a different configuration (ADR 0035 d5) (plan section 2 item 3)
+  const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, patchOnly, requireRepoContext, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'],
     contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? null : null,
     uncertainFindings: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence, sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
-    windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
+    windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: null, taskBudgets };   // null: no repair-round count (owner ruling 2026-12-07); repair stops when a reply repeats the one before it
   mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${stamp}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {};
   // ADR 0014 trial: how often a frozen test was disputed, as recorded by Implement and Rework up to this replay (counts with denominators; the replay set itself has no Implement cases).
   const traceDir = rep.results.some((r) => r.trace) ? { traceDir: traceName } : {};   // absent when nothing was recorded (a runner that is not OpenCode, or no case ran)

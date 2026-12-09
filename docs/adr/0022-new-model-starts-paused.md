@@ -12,7 +12,10 @@ settings, but an automatic broker alias does not identify the model actually
 routed. Experimental broker replay cannot qualify an endpoint. Recording the
 complete tool surface and MCP digests is proposed in
 [ADR 0030](0030-tool-surface-is-configuration-mcp-joins-by-replay.md), not
-implemented qualification enforcement.
+implemented qualification enforcement. Sessions have tools by default
+([ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md)); a qualification
+covers the configuration with that surface, and a replay of the old patch-only
+mode (`--patch-only`) is a different configuration.
 
 Armin Ronacher says you learn what to trust an agent with "after each model release", or start from "a base level with each family's new generation" [16:23-16:44]. That is his practice, not a measurement.
 
