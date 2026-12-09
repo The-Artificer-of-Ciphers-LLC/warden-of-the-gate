@@ -19,6 +19,11 @@ import { assertFactoryBranch } from '../factory/takeover.ts';
 import { IMPL_TOOLS } from './slice.ts';
 import type { ImplConfig, IntentSink, PrPublisher } from './slice.ts';
 import { iso } from '../util.ts';
+import { provenanceOf } from '../runner/provenance.ts';
+import type { Provenance } from '../runner/provenance.ts';
+import { recordSurface } from '../runner/tool-surface.ts';
+import { skillRecords } from '../skills/skills.ts';
+import type { PreflightReport } from '../runner/agent-runner.ts';
 
 /** P4 Rework: change a FACTORY branch only, only against the current named findings of an accepted review of the current head, verify with the trusted
  *  executor, push, and return to Review. Cycle accounting lives on the ledger (writer-owned): a completed attempt consumes a cycle even with no progress,
@@ -26,7 +31,9 @@ import { iso } from '../util.ts';
 export const reworkResultSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false, required: ['summary', 'addressed'],
   properties: { summary: { type: 'string', minLength: 1 }, addressed: { type: 'array', items: { type: 'string' } },
     /** ADR 0014 `test-dispute`: a frozen test judged wrong is reported, never edited around. */ testDispute: { type: 'object', additionalProperties: false, required: ['path', 'reason'], properties: { path: { type: 'string', minLength: 1 }, reason: { type: 'string', minLength: 1 } } } } } as const;
-export interface ReworkRecord { v: 1; item: number; started: number; log: Array<{ at: string; event: string; detail?: string }> }
+/** ADR 0035 d5: one entry per model session a Rework attempt opened, with the provenance it ran under (see `SessionProvenance` in implement/slice.ts): written when the session ends, so a rejected session still has its entry. */
+export interface ReworkSession { cycle: number; at: string; provenance: Provenance }
+export interface ReworkRecord { v: 1; item: number; started: number; /** Absent on records written before skills could be assigned to Rework. */ sessions?: ReworkSession[]; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ReworkKV { read(item: number): ReworkRecord | null; write(item: number, r: ReworkRecord): void }
 export interface ReworkOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig & { reworkCycles: number }; runner: AgentRunner; kv: ReworkKV; reviews: ReviewKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number }
 export type ReworkKind = 'reworked' | 'no-progress' | 'blocked' | 'rejected' | 'interrupted';
@@ -75,7 +82,8 @@ export async function runRework(o: ReworkOpts): Promise<ReworkOutcome> {
     const fcopy = snapshotFrozen(ws, fz, join(work, 'frozen'));   // the executor's own copy of the frozen tests, taken before the session can write anything
     const deny = [...new Set([...fz.files.map((f) => f.path), ...git(ws, ['ls-files']).split('\n').filter((p) => p && isGuardedPath(p, globs))])];
     writeFileSync(join(packet, 'prompt.txt'), buildReworkPrompt(pull, findings, fz.files.map((f) => f.path)));
-    const res = await runValidated(o.runner, { task: 'rework', item: o.item, packetDir: packet, workspace: { dir: ws, writable: true, denyWrite: deny }, tools: { allow: IMPL_TOOLS }, resultSchema: reworkResultSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
+    const res = await runValidated(o.runner, { task: 'rework', item: o.item, packetDir: packet, workspace: { dir: ws, writable: true, denyWrite: deny }, tools: { allow: IMPL_TOOLS }, ...(c.skills?.rework?.length ? { skills: c.skills.rework } : {}), resultSchema: reworkResultSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
+    if (res.result) { rec.sessions = [...(rec.sessions ?? []), { cycle: l.attempts.reworkCycles + 1, at: iso(now()), provenance: provenanceOf(pf as PreflightReport, c.harness, undefined, recordSurface(IMPL_TOOLS), undefined, skillRecords(c.skills?.rework), res.result.skillsLoaded) }]; o.kv.write(o.item, rec); }
     if (!res.accepted) { if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return { kind: 'interrupted', notice: 'The rework session was cancelled and checkpointed; nothing was pushed.', reason: res.reason }; }
       await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'no-progress', notice: `The session did not complete (${res.reason}); this consumes a rework cycle.`, reason: res.reason, open: findings.length }; }
     const out = res.output as { summary: string; addressed: string[]; testDispute?: { path: string; reason: string } }; const ch = changes(ws, pull.head);

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUILTIN_SKILLS_DIR, REPO_SKILLS_DIR, SKILL_TASKS, materializeSkills, parseSkill, resolveAssignments, resolveSkill, skillDigest, skillFile, skillPermissions, skillRecords, skillSetDigest } from '../src/skills/skills.ts';
+import { BUILTIN_SKILLS_DIR, REPO_SKILLS_DIR, SKILL_TASKS, loadedSkillIds, materializeSkills, parseSkill, resolveAssignments, resolveSkill, skillDigest, skillFile, skillPermissions, skillRecords, skillSetDigest } from '../src/skills/skills.ts';
 import type { SkillOffer } from '../src/skills/skills.ts';
 import { loadWarden } from '../src/config/load.ts';
 import type { ConfigSource } from '../src/config/load.ts';
@@ -19,7 +19,7 @@ import { runTriage } from '../src/triage/slice.ts';
 import type { TriageKV, TriageRecord } from '../src/triage/slice.ts';
 import { runReview } from '../src/review/slice.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
-import { skillsOffered } from '../src/replay/replay.ts';
+import { loadedOf, skillsOffered } from '../src/replay/replay.ts';
 import { FakeWorld } from '../src/github/fake.ts';
 import type { AgentRunner, PreflightReport, SessionRequest } from '../src/runner/agent-runner.ts';
 
@@ -89,7 +89,8 @@ test('runtime.skills: valid assignments resolve; an id that names no skill, an u
   const err = (yaml: string, files2: Record<string, string> = {}) => { const r = loadWarden(mem({ '.github/warden.yml': `${BASE}runtime:\n  skills:\n${yaml}`, ...files2 })); assert.equal(r.ok, false); return r.errors.join('\n'); };
   assert.match(err('    triage: [no-such-skill]\n'), /\/runtime\/skills\/triage: "no-such-skill" names no skill/);
   assert.match(err('    triage: [triage-citation-form, triage-citation-form]\n'), /lists "triage-citation-form" twice/);
-  assert.match(err('    implement: [triage-citation-form]\n'), /task "implement", which does not carry skills/);
+  assert.match(err('    retro: [triage-citation-form]\n'), /task "retro", which does not carry skills/);
+  const wired = loadWarden(mem({ '.github/warden.yml': `${BASE}runtime:\n  skills:\n    implement: [triage-citation-form]\n    rework: [triage-citation-form]\n` })); assert.ok(wired.ok, wired.errors.join('; ')); assert.deepEqual(Object.keys(wired.skills!).sort(), ['implement', 'rework'], 'Implement and Rework carry skills (ADR 0035 d3)');
   assert.match(err('    triage: [Bad_Id]\n'), /warden\.yml/, 'the schema refuses a malformed id');
   assert.match(err('    triage: [broken]\n', repoSkill('broken', md('different'))), /skill "broken": its frontmatter name "different"/);
   assert.match(err('    triage: not-a-list\n'), /warden\.yml/);
@@ -97,7 +98,7 @@ test('runtime.skills: valid assignments resolve; an id that names no skill, an u
 
 test('resolveAssignments reports every problem at once and keeps only what resolved', () => {
   const r = resolveAssignments({ triage: ['a-skill', 'missing-one'], review: ['also-missing'], retro: ['a-skill'] }, mem(repoSkill('a-skill')), none);
-  assert.equal(r.errors.length, 3); assert.deepEqual(Object.keys(r.offers), ['triage']); assert.deepEqual(SKILL_TASKS, ['triage', 'review']);
+  assert.equal(r.errors.length, 3); assert.deepEqual(Object.keys(r.offers), ['triage']); assert.deepEqual(SKILL_TASKS, ['triage', 'review', 'implement', 'rework']);
 });
 
 test('the governed repository skills path is a mandatory human-gate path: a pull request that edits a skill needs the maintainer', () => {
@@ -179,8 +180,52 @@ test('a triage and a review give the session exactly the assigned skills, record
   assert.equal(r.kind, 'accepted'); assert.deepEqual(seen.at(-1), { task: 'review', skills: ['review-only'] }); assert.deepEqual(r.marker?.provenance?.skills, [{ id: 'review-only', digest: revOnly.digest }]);
 });
 
-test('the replay record of a case lists the skills offered, never skill text, and says nothing about loading', () => {
+test('the replay record of a case lists the skills offered, never skill text, and the ids loaded only when the session observed loads', () => {
   const a = offer('alpha'); const rec = skillsOffered({ triage: [a], review: [] }, 'triage');
   assert.deepEqual(rec, { skillsOffered: [{ id: 'alpha', digest: a.digest }] }); assert.deepEqual(skillsOffered({ triage: [a] }, 'review'), {}); assert.deepEqual(skillsOffered(undefined, 'triage'), {});
   assert.equal('skillsLoaded' in rec, false);
+  assert.deepEqual(loadedOf({ skillsLoaded: ['alpha'] }), { skillsLoaded: ['alpha'] }); assert.deepEqual(loadedOf({ skillsLoaded: [] }), { skillsLoaded: [] }); assert.deepEqual(loadedOf({}), {}); assert.deepEqual(loadedOf(undefined), {});
+});
+
+/** The `skill` tool part as recorded by OpenCode 2.4.1 in a live Qwen4 session through Warden's own runner (ids and statuses are the measured ones; the text is placeholder). */
+const skillPart = (id: string, status: 'completed' | 'error', error?: { type: string; message: string }) => status === 'completed'
+  ? { type: 'tool', id: 'call_x', name: 'skill', executed: false, state: { status, input: { id }, content: [{ type: 'text', text: `<skill_content name="${id}">…</skill_content>` }], metadata: { name: id, directory: '/scratch', truncated: false } } }
+  : { type: 'tool', id: 'call_y', name: 'skill', executed: false, state: { status, input: { id }, error } };
+
+test('loaded-skill detection reads the completed skill tool part: a refusal, a missing id, another tool, an unoffered skill and a user or idle message are not loads', () => {
+  const msgs = [
+    { type: 'user', content: [{ type: 'text', text: 'x' }] },
+    { type: 'assistant', content: [{ type: 'reasoning', text: 'r' }, skillPart('beta', 'completed'), skillPart('alpha', 'completed'), skillPart('alpha', 'completed')] },
+    { type: 'assistant', content: [skillPart('gamma', 'error', { type: 'permission.rejected', message: 'Permission denied: skill' }), skillPart('ghost', 'error', { type: 'tool.execution', message: 'Unable to load skill ghost' }), skillPart('browser', 'completed'), { type: 'tool', name: 'read', state: { status: 'completed', input: { id: 'delta' } } }, { type: 'text', text: 'done' }] },
+    { type: 'idle', outcome: 'succeeded' },
+  ];
+  assert.deepEqual(loadedSkillIds(msgs, ['alpha', 'beta', 'gamma', 'delta']), ['alpha', 'beta'], 'sorted, once each; denied, missing, non-skill and unoffered (OpenCode\'s own "browser") never appear');
+  assert.deepEqual(loadedSkillIds(msgs, ['gamma']), [], 'an offered skill whose call was refused is not loaded');
+  assert.deepEqual(loadedSkillIds([], ['alpha']), []); assert.deepEqual(loadedSkillIds([{ type: 'assistant' }, null, { type: 'assistant', content: [null, {}, { type: 'tool', name: 'skill' }] }] as unknown[], ['alpha']), [], 'a malformed message never throws or counts');
+});
+
+test('provenance records which offered skills the session loaded, only among the offered ones; the key does not change with loading; a payload list is validated', () => {
+  const a = offer('alpha'); const b = offer('beta'); const prof = { reasoning: { effort: 'high' as const, sentVia: 'reasoning_effort' as const } };
+  const none = provenanceOf(P, 'opencode', prof, undefined, undefined, skillRecords([a, b])); const p = provenanceOf(P, 'opencode', prof, undefined, undefined, skillRecords([a, b]), ['beta', 'beta', 'stranger']);
+  assert.deepEqual(p.skillsLoaded, ['beta'], 'a loaded id that was not offered is dropped'); assert.equal('skillsLoaded' in none, false, 'not observed: no field'); assert.equal(p.profile!.key, none.profile!.key, 'loading is behaviour, not configuration');
+  assert.deepEqual(provenanceOf(P, 'opencode', undefined, undefined, undefined, skillRecords([a]), []).skillsLoaded, [], 'observed and none loaded is kept');
+  assert.equal('skillsLoaded' in provenanceOf(P, 'opencode', undefined, undefined, undefined, [], ['alpha']), false, 'nothing offered: nothing loaded');
+  assert.deepEqual(cleanProvenance(p)?.skillsLoaded, ['beta']); assert.deepEqual(cleanProvenance({ ...p, skillsLoaded: [] })?.skillsLoaded, []);
+  for (const bad of [['stranger'], 'beta', [1], null]) assert.equal(cleanProvenance({ ...p, skillsLoaded: bad })?.skillsLoaded, undefined);
+  assert.equal(cleanProvenance({ ...p, skills: undefined })?.skillsLoaded, undefined, 'no offered list: no loaded list');
+});
+
+test('a triage and a review record skillsLoaded on the verdict when the runner reports loads', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'skills-loaded-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cite = offer('cite-it'); const revOnly = offer('review-only');
+  const mk = (out: unknown, loaded: string[]): AgentRunner => ({ name: 'opencode', pinnedVersion: '0', preflight: async () => P, run: async () => ({ outcome: 'completed', structuredOutput: out, skillsLoaded: loaded, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } }) });
+  const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir };
+  const BUG = { kind: 'bug', outcome: 'likely-bug', summary: 'Crash on save', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'App exits with code 1 when saving an empty document.' }] };
+  const w = new FakeWorld(); const m = w.addIssue({ title: 'Saving crashes', body: 'Steps: open, save, crash.', author: 'reporter' }); let trec: TriageRecord | null = null; const tkv: TriageKV = { read: () => (trec ? JSON.parse(JSON.stringify(trec)) : null), write: (_i, r) => { trec = JSON.parse(JSON.stringify(r)); } };
+  assert.equal((await runTriage({ store: w.view('operator'), item: m, runner: mk(BUG, ['cite-it']), kv: tkv, cfg: { ...cfg, skills: { triage: [cite] } }, stopped: () => false })).kind, 'accepted'); assert.deepEqual((trec as TriageRecord | null)!.marker!.provenance!.skillsLoaded, ['cite-it']);
+  const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });
+  world.issues.get(n)!.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [{ path: 'src/a.ts', status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b' }] };
+  let s: string | null = null; const rkv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
+  const r = await runReview({ store: world.view('operator'), item: n, runner: mk({ verdict: 'no findings', findings: [] }, []), kv: rkv, cfg: { ...cfg, skills: { review: [revOnly] } }, stopped: () => false });
+  assert.equal(r.kind, 'accepted'); assert.deepEqual(r.marker?.provenance?.skillsLoaded, [], 'offered, observed, none loaded');
 });
