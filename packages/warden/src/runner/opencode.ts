@@ -265,7 +265,7 @@ export class OpenCodeRunner implements AgentRunner {
     }
   }
 
-  async preflight(): Promise<PreflightReport> {
+  async preflight(signal?: AbortSignal): Promise<PreflightReport> {
     const failures: string[] = []; const rep: PreflightReport = { ok: false, failures };
     try { rep.harnessVersion = parseVersion(execFileSync(this.o.bin, ['--version'], { encoding: 'utf8', timeout: 10_000 })); } catch { failures.push(`opencode not runnable at ${this.o.bin}`); }
     this.observedVersion = rep.harnessVersion;
@@ -280,9 +280,10 @@ export class OpenCodeRunner implements AgentRunner {
     else {
       rep.tier = this.o.replayBroker ? 'unknown' : 'local-unverified'; try { rep.endpoint = new URL(this.o.replayBroker?.endpoint ?? this.o.baseURL).host; } catch { /* unparsable: recorded as unknown */ }   // loopback, but the server's own egress is not enforced
       try {
-        const r = await fetch(this.o.baseURL.replace(/\/$/, '') + '/models', { signal: AbortSignal.timeout(3000) }); const j: any = await r.json().catch(() => ({}));
+        // No timeout of its own: the 3 seconds this had were never measured (2026-11-29 limits ruling). A server that never answers ends with the caller's signal.
+        const r = await fetch(this.o.baseURL.replace(/\/$/, '') + '/models', { signal }); const j: any = await r.json().catch(() => ({}));
         if (r.status !== 200 || !(Array.isArray(j.data) && j.data.some((m: any) => m.id === this.o.modelId))) failures.push(`local endpoint unhealthy or model "${this.o.modelId}" not served (status ${r.status})`);
-      } catch (e) { failures.push(`local endpoint unreachable: ${(e as Error).name}`); }
+      } catch (e) { failures.push(signal?.aborted ? `local endpoint health check ended before the endpoint answered: ${signal.reason instanceof Error ? signal.reason.message : String(signal.reason)}` : `local endpoint unreachable: ${(e as Error).name}`); }
     }
     if (failures.length === 0) {
       const ws = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-pf-')));
