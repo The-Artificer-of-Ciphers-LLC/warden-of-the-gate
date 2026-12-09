@@ -46,23 +46,25 @@ export interface ConfigurationKey {
   effort: { word: string | null; sentVia: string | null; kwarg: string | null }; sampling: Sampling | null;
   structuredOutput: { mode: string; target: string | null; withTools: string | null; tasks: string[] | null };
   /** Digest of the tool-surface descriptor (`recordSurface`), or null when no surface was recorded. */ toolSurface: string | null;
+  /** ADR 0035 d5: digest of the skill set offered (ids and sha256 digests, `skillSetDigest`). Left out of the key when no skill was offered, so every key written before skills existed keeps its digest. */ skills?: string;
   digest: string;
 }
-export function configurationKey(i: { model: string; harnessName?: string; harnessVersion?: string; profile?: EffectiveProfile | null; toolSurface?: string }): ConfigurationKey {
+export function configurationKey(i: { model: string; harnessName?: string; harnessVersion?: string; profile?: EffectiveProfile | null; toolSurface?: string; skills?: string | null }): ConfigurationKey {
   const p = i.profile ?? {}; const r = p.reasoning; const s = p.structuredOutput; const m = i.harnessVersion?.match(/^(\d+)\./);
   const fields = {
     model: i.model, harness: { name: i.harnessName?.split(' ')[0] || null, major: m ? Number(m[1]) : null },
     effort: { word: r?.effort ?? null, sentVia: r?.sentVia ?? null, kwarg: r?.kwarg ?? null }, sampling: p.sampling && Object.keys(p.sampling).length ? { ...p.sampling } : null,
     structuredOutput: { mode: s?.mode ?? 'prompt-only', target: s?.target ?? null, withTools: s?.withTools ?? null, tasks: s?.tasks ? [...s.tasks] : null },
     toolSurface: i.toolSurface ?? null,
+    ...(i.skills ? { skills: i.skills } : {}),
   };
   return { ...fields, digest: digest(fields) };
 }
 /** One line, the same wherever a key is shown. */
-export function configurationKeyText(k: Pick<ConfigurationKey, 'model' | 'harness' | 'effort' | 'sampling' | 'structuredOutput'> & { toolSurface?: string | null }): string {
+export function configurationKeyText(k: Pick<ConfigurationKey, 'model' | 'harness' | 'effort' | 'sampling' | 'structuredOutput'> & { toolSurface?: string | null; skills?: string | null }): string {
   const h = k.harness.name === null ? 'harness unknown' : k.harness.major === null ? `${k.harness.name} (version not observed)` : `${k.harness.name} ${k.harness.major}.x`;
   const e = k.effort.word === null ? 'unset' : `${k.effort.word}${k.effort.sentVia && k.effort.sentVia !== 'none' ? ` via ${k.effort.sentVia}` : ''}`;
   const sm = k.sampling ? Object.entries(k.sampling).sort(([a], [b]) => (a < b ? -1 : 1)).map(([n, v]) => `${n}=${v}`).join(' ') : 'unset';
   const so = k.structuredOutput; const sx = `${so.mode}${so.target ? ` (${so.target})` : ''}${so.withTools ? `, with tools ${so.withTools}` : ''}${so.tasks ? `, tasks ${so.tasks.join('/')}` : ''}`;
-  return `${k.model} | ${h} | effort ${e} | sampling ${sm} | structured-output ${sx}${k.toolSurface ? ` | tools ${k.toolSurface.slice(0, 12)}` : ''}`;
+  return `${k.model} | ${h} | effort ${e} | sampling ${sm} | structured-output ${sx}${k.toolSurface ? ` | tools ${k.toolSurface.slice(0, 12)}` : ''}${k.skills ? ` | skills ${k.skills.slice(0, 12)}` : ''}`;
 }

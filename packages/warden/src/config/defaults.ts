@@ -62,6 +62,8 @@ export const DEFAULT_WARDEN = {
     sampling: {} as Record<string, Sampling>,
     /** ADR 0033 per-model interaction profile, keyed by a modelPool id. None by default: no profile means no override, and a window limit left unset or null stays unbounded (owner ruling 2026-11-29). */
     profiles: {} as Record<string, ModelProfile>,
+    /** ADR 0035: skills assigned per task, by exact id (`{ triage: ['triage-citation-form'] }`). A task with no list gets none; an id that names no skill is a configuration error (config/load.ts). */
+    skills: {} as Record<string, string[]>,
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,

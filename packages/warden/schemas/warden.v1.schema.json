@@ -287,6 +287,17 @@
             }
           }
         },
+        "skills": {
+          "type": "object",
+          "description": "Skills assigned per task, by exact id (ADR 0035): { triage: [triage-citation-form] }. A skill is a SKILL.md read from the trusted base (the repository's .github/warden/skills/<id>/SKILL.md, or one Warden ships). A task with no list gets none; an id that names no skill is a configuration error. A skill adds guidance, never a tool or a permission.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            }
+          }
+        },
         "profiles": {
           "type": "object",
           "description": "Per-model interaction profile (ADR 0033, Proposed), keyed by a modelPool id. Every key is optional and an unset key sends nothing, so the server's own defaults apply; a null window limit means unbounded. Sampling stays in runtime.sampling. Reasoning effort, structured-output method and sampling are the qualification identity (ADR 0022); window and notes are not.",
