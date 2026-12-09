@@ -21,3 +21,16 @@ What the run showed (the numbers are in the results file):
    outbound on any port, `mach-lookup` of `com.apple.system.opendirectoryd.libinfo`, read of `/etc/hosts`). With it the
    contained run above is `ok` and matches the uncontained one. Stryker's own exit code is not trusted either way:
    Warden judges the report (a teardown `kill` can still make the tool exit 1 with a complete report).
+
+## Dependency overrides (2026-12-09)
+
+Owner ruling 2026-12-09 (MVP plan, decision D5): fix the Dependabot alerts on this proof's lock file (#274 to #279) with npm
+`overrides` and rerun the proof, rather than dismiss them. Stryker 10.1.1 pins the vulnerable ranges (`minimatch ~10.2.4` in
+core, `glob ~13.0.0` in tap-runner, `qs` 6.15.1 through `typed-rest-client`), so `package.json` overrides them to `glob`
+14.0.6, `minimatch` 11.0.12 and `qs` 6.16.1. `npm audit` then reports 0 vulnerabilities (`minimatch` 11.0.8, the first
+patch for #275 and #277, is itself inside a later advisory, GHSA-3924-r96c-gp9w, hence 11.0.12).
+
+Rerun with the overrides, Linux and Node 22, uncontained half only (the contained half needs macOS Seatbelt): all four
+scenarios give the same mutant totals, kills and survivors (same mutators and lines) as `results/stryker-run.json`. The
+contained half on macOS is still to be rerun with `npm install && node run.ts` here; until then `results/stryker-run.json`
+is the run before the overrides.
