@@ -539,9 +539,16 @@ and triage matches 2/4. Settings changed and the broker alias did not identify
 the underlying model, so this is not a controlled model comparison. In the
 traced missed review, source inspection alone did not find the defect;
 separately supplied executor observations yielded a correct finding on the
-second attempt. That assisted diagnostic is not blind replay recall. Compare
-source-only and trusted-observation handoffs on controlled cases, then test
-dependency-aware parallel workers separately; neither is implemented today.
+second attempt. That assisted diagnostic is not blind replay recall. The
+source-only versus trusted-observation handoff comparison is implemented as the
+opt-in [paired review command](../replay-reference.md#paired-investigation-handoff).
+Its first real-model A/B/C development trial (2026-12-03, `pr-482` and
+`pr-1546`, three repetitions per arm) showed no improvement: `pr-482` matched
+its expected location 0/3 in every arm and `pr-1546` returned empty reviews 3/3
+in every arm. Both cases had been examined before, so this is development
+evidence, not a holdout. Independently adjudicated unseen cases and clean
+controls come before repeating the comparison. Dependency-aware parallel
+workers are tested separately after that and are not implemented.
 See the [research synthesis](../research/AGENT-HARNESS-EVALUATION.md).
 
 **[S]** Replay also includes a change that special-cases a test input and passes every test (expected: a Review finding; this case was decided 2026-11-26 with the Review check), a behavior-preserving change with one behavior difference (expected: a differential finding where enabled), and a session that cites a rule that does not exist (expected: an unresolved-citation finding).
