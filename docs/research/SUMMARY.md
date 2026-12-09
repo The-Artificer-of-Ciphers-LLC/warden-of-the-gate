@@ -470,7 +470,7 @@ Post supplied by the owner on 2026-12-09; its mechanisms checked against Anthrop
 - **Already in Warden:** deterministic final checks, review once per head, effort raised on a detected loop instead of prompt text, no mandatory delegation, no unmeasured limits, requalification per model and settings, replay with intervals.
 - **Proposed:** ADR 0036 (every limit that applies is stated to the session, any cut stated, one optional environment-problem report routed as an outage or decision); always send an explicit effort and raise it before adding text (ADR 0033); prompt text without emphasis on enforced rules, with each method scaffold replayed with and without on the pool model (ADR 0028); skill descriptions that offer rather than mandate (ADR 0035); stale "default 3" and 4,000-character tail text corrected (ADRs 0005, 0014, 0016, PRD §5).
 - **Not adopted:** the post's numbers as targets; deleting structure on frontier evidence; a model-judged completion check as a gate; a stronger model as verifier.
-- **For the owner:** the post keeps hard limits as backstops and limits retries, against the 2026-11-29, 2026-12-05 and 2026-12-07 rulings; and the §5 three-round and three-cycle escalations are unset in code. Listed in PRD §12, not changed.
+- **For the owner:** the post keeps hard limits as backstops and limits retries, against the 2026-11-29, 2026-12-05 and 2026-12-07 rulings; listed in PRD §12, not changed. The §5 three-round and three-cycle escalations, unset in code, were decided 2026-12-09 (@trek-e): "Keep them at three"; the code defaults follow in a later change.
 
 ## Implications for Roadmap
 
