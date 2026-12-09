@@ -56,6 +56,7 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0032](docs/adr/0032-repeated-review-comments-become-owned-checks.md) | Repeated review comments become owned repository checks, promoted to deterministic only by agreement | Open |
 | [ADR 0033](docs/adr/0033-per-model-interaction-profile.md) | Per-model interaction profile: how each approved model is addressed, recorded in provenance | Open |
 | [ADR 0034](docs/adr/0034-every-ai-function-gets-the-tools-it-needs.md) | Every AI-facing function gets the tools, MCP servers and skills it needs; replay matches live | Decided |
+| [ADR 0035](docs/adr/0035-skills-are-trusted-base-guidance-loaded-by-task.md) | Skills are guidance read from the trusted base, assigned to a task by name, and judged by replay | Open |
 
 There is no ADR 0031: the number is unused (a gap between 0030 and 0032), whether it was reserved for something is unknown. Statuses are those in each ADR's status line. Under the alpha rule (owner, 2026-12-05) "Proposed" means a working draft that is implemented and under test where built; no ADR waits for a formal accept, and the ADRs marked Accepted are unchanged.
 
