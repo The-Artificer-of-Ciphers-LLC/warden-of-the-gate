@@ -20,7 +20,7 @@ export const harnessLabel = (harness: string, observed?: string) => observed ? `
 export type SessionOutcome = 'completed' | 'interrupted' | 'budget-exceeded' | 'failed';
 /** `usage`: what the session used. A harness that can see them adds the prompt's length in characters and the largest input and output token counts of any one turn, so the window and the output limit can be set from measured runs. */
 export interface SessionUsage { toolCalls: number; modelTurns: number; wallMs: number; promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number; /** The last assistant turn's finish reason as the harness reported it (e.g. `stop`, `length`), so an output-cap cut is distinguishable from a malformed reply. Never carries reply text. */ finishReason?: string; /** The last assistant turn's token counts, as reported. */ tokens?: { input: number; output: number; reasoning: number } }
-export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: SessionUsage; reason?: string }
+export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: SessionUsage; reason?: string; /** ADR 0035 d5: the ids of the offered skills the session loaded (a completed `skill` tool call in the harness's own record), sorted. Present only when skills were offered; an empty list means none was loaded. A runner that cannot observe a load leaves it out. */ skillsLoaded?: string[] }
 export interface AgentRunner {
   /** `pinnedVersion`: the harness version, or range of versions, the adapter accepts (OpenCode: `>=2.2.7 <3.0.0`, ADR 0004). */
   readonly name: string; readonly pinnedVersion: string;
