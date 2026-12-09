@@ -44,7 +44,7 @@ test('AC2: a push between the read and the write (pull head moves) blocks the ap
 });
 
 const gateSamples = ['.github/workflows/ci.yml', '.github/warden.yml', '.github/ORDERS.yaml', '.github/CODEOWNERS', 'CODEOWNERS', 'MAINTAINERS', 'MAINTAINERS.md', '.github/MAINTAINERS',
-  'AGENTS.md', 'sub/dir/AGENTS.md', 'CLAUDE.md', 'pkg/CLAUDE.md', 'GEMINI.md', 'x/GEMINI.md', '.opencode/agent/a.md', '.claude/settings.json', '.cursor/rules/r.mdc'];
+  'AGENTS.md', 'sub/dir/AGENTS.md', 'CLAUDE.md', 'pkg/CLAUDE.md', 'GEMINI.md', 'x/GEMINI.md', '.opencode/agent/a.md', '.claude/settings.json', '.cursor/rules/r.mdc', '.github/warden/skills/triage-citation-form/SKILL.md'];
 test('AC3: a pull request touching any human-gate path never gets a run approved (every gate path, incl. agent instruction files)', async () => {
   for (const g of gateSamples) {
     const { w, n } = setup([{ path: 'src/a.ts' }, { path: g }]); w.runs.push(run(20, H1));

@@ -6,6 +6,8 @@ import { ajvMessages, validateOrdersSchema, validateWardenSchema } from './schem
 import { ORDERS_SCHEMA_VERSION, WARDEN_SCHEMA_VERSION } from '../version.ts';
 import { digest } from '../util.ts';
 import { DEFAULT_ENDPOINT_ID, DEFAULT_ENDPOINT_URL, registryProblems } from './endpoints.ts';
+import { resolveAssignments } from '../skills/skills.ts';
+import type { SkillOffers } from '../skills/skills.ts';
 
 export type WardenConfig = typeof DEFAULT_WARDEN & { repository: string; maintainers: string[]; inbox: typeof DEFAULT_WARDEN.inbox & { globalControl?: { repository: string; issue: number } } };
 export interface Program {
@@ -17,7 +19,7 @@ export interface Program {
 export interface AttentionClassCfg { name: string; description?: string; mode: 'read-before' | 'read-after' | 'evidence-only'; paths: string[] }
 export interface Orders { schemaVersion: 1; programs: Program[]; attention?: AttentionClassCfg[] }
 
-export interface Loaded<T> { ok: boolean; value?: T; raw?: unknown; errors: string[]; file: string; present: boolean }
+export interface Loaded<T> { ok: boolean; value?: T; raw?: unknown; errors: string[]; file: string; present: boolean; /** warden.yml only: the skills each task is assigned, resolved from the same trusted source (ADR 0035). */ skills?: SkillOffers }
 export const WARDEN_FILE = '.github/warden.yml';
 export const ORDERS_FILE = '.github/ORDERS.yaml';
 
@@ -59,7 +61,10 @@ export function loadWarden(root: string | ConfigSource): Loaded<WardenConfig> {
   if (w.runtime.endpoints.length === 0) { w.runtime.endpoints = [{ id: DEFAULT_ENDPOINT_ID, apiStyle: 'openai-chat-completions', baseUrl: DEFAULT_ENDPOINT_URL, tier: 'local', models: [...w.runtime.modelPool] }]; w.runtime.defaultEndpoint = DEFAULT_ENDPOINT_ID; }
   const reg = registryProblems(w.runtime);
   if (reg.length) return { ok: false, errors: reg.map((m) => `${WARDEN_FILE}: /runtime/endpoints ${m}`), file, present: true, raw: y.raw };
-  return { ok: true, value: w, raw: y.raw, errors: [], file, present: true };
+  // ADR 0035 d3: every assigned skill id must name a skill on the trusted base (the repository's own, or one Warden ships); the offers travel with the load, so the sessions get exactly what was validated.
+  const sk = resolveAssignments(w.runtime.skills, src);
+  if (sk.errors.length) return { ok: false, errors: sk.errors.map((m) => `${WARDEN_FILE}: ${m}`), file, present: true, raw: y.raw };
+  return { ok: true, value: w, raw: y.raw, errors: [], file, present: true, skills: sk.offers };
 }
 export function loadOrders(root: string | ConfigSource): Loaded<Orders> {
   const src = sourceOf(root); const file = src.describe(ORDERS_FILE); const y = readYaml(src, ORDERS_FILE);

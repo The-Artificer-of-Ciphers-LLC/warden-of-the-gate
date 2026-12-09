@@ -6,6 +6,7 @@ import { effectiveProfile } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
 import { trustedSource, workingTreeDrift } from '../config/trusted.ts';
 import type { Orders, WardenConfig } from '../config/load.ts';
+import type { SkillOffers } from '../skills/skills.ts';
 import { InstanceStorage, wardenHome } from '../storage/instance.ts';
 import { openSim } from '../github/filesim.ts';
 import type { Store } from '../github/store.ts';
@@ -59,7 +60,7 @@ export const SUBMIT_LOGIN = 'warden-submit'; export const WRITER_LOGIN = 'warden
 export const repoDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'repo-dir') ?? '.');
 export const homeDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'home') ?? wardenHome(c.env));
 
-export interface Loaded { warden: WardenConfig; orders: Orders | null; errors: string[];
+export interface Loaded { warden: WardenConfig; orders: Orders | null; errors: string[]; /** ADR 0035: the skills each task is assigned, read from the same trusted base as the config. */ skills: SkillOffers;
   /** Where the policy in force was read from (PRD §3 trusted base), and which policy files in the working tree differ from it (not in force). */
   trusted: { kind: 'revision' | 'directory'; ref?: string; revision?: string; note: string; drift: string[] } }
 /** The policy that acts: read from the trusted base revision when `--repo-dir` is a git checkout (`--trusted-ref` / WARDEN_TRUSTED_REF, else
@@ -75,7 +76,7 @@ export function loadConfigs(c: Ctx, opts: { stopping?: boolean } = {}): Loaded |
   const errors = [...w.errors, ...(o.present ? o.errors : [])];
   if (!w.ok || (o.present && !o.ok)) return { errors };
   const v = t.value;
-  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]) } };
+  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], skills: w.skills ?? {}, trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]) } };
 }
 
 export type Role = 'operator' | 'submit' | 'writer';
