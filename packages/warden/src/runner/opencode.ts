@@ -11,7 +11,7 @@ import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRe
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
-import { materializeSkills, skillPermissions } from '../skills/skills.ts';
+import { loadedSkillIds, materializeSkills, skillPermissions } from '../skills/skills.ts';
 
 /** The OpenCode adapter (ADR 0006), lifted from the P0 runtime proof. One fresh serial session per call: a contained headless server
  *  on a random loopback port, hardened environment and isolated XDG state, a deny-all tool surface, local-only provider. The packet is inlined
@@ -300,7 +300,13 @@ export class OpenCodeRunner implements AgentRunner {
     return this.o.maxPromptChars !== undefined && text.length > this.o.maxPromptChars ? { error: `packet is ${text.length} characters, over the ${this.o.maxPromptChars}-character configured prompt limit` } : { text };
   }
 
+  /** The session, plus which of its offered skills it loaded (ADR 0035 d5), read from the messages OpenCode recorded; the result carries `skillsLoaded` only when skills were offered. */
   async run(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor): Promise<SessionResult> {
+    const sink = { loaded: [] as string[] }; const r = await this.runSession(req, signal, monitor, sink);
+    return req.skills?.length ? { ...r, skillsLoaded: sink.loaded } : r;
+  }
+
+  private async runSession(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor, sink: { loaded: string[] }): Promise<SessionResult> {
     const t0 = Date.now(); let promptChars: number | undefined; let maxIn = 0; let maxOut = 0; let lastFinish: string | undefined; let lastTokens: { input: number; output: number; reasoning: number } | undefined;
     const usage = () => ({ toolCalls: monitor.toolCalls, modelTurns: monitor.modelTurns, wallMs: Date.now() - t0, ...(promptChars !== undefined ? { promptChars } : {}), ...(maxIn ? { maxInputTokens: maxIn } : {}), ...(maxOut ? { maxOutputTokens: maxOut } : {}), ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
     const built = this.buildPrompt(req); if ('error' in built) return { outcome: 'failed', reason: built.error, usage: usage() };
@@ -332,6 +338,7 @@ export class OpenCodeRunner implements AgentRunner {
         while (!idle) {
           const r = await s.api('GET', `/api/session/${sid}/message`); msgs = (r.body?.data ?? []) as any[];
           if (this.trace) { const current = JSON.stringify(msgs); if (current !== lastTrace) { this.trace({ kind: 'messages', messages: msgs }); lastTrace = current; } }
+          if (req.skills?.length) sink.loaded = loadedSkillIds(msgs, req.skills.map((k) => k.id));
           const asst = msgs.filter((m) => m.type === 'assistant'); const tools = asst.flatMap((m) => (m.content ?? []).filter((c: any) => c.type !== 'text' && c.type !== 'reasoning')).length;
           monitor.observe({ toolCalls: Math.max(0, tools - monitor.toolCalls), modelTurns: Math.max(0, asst.length - monitor.modelTurns) });
           // Window guard: with compaction off nothing trims the conversation, so once the last turn's prompt passes a share of the loaded window the session is told, once, to stop reading and answer.

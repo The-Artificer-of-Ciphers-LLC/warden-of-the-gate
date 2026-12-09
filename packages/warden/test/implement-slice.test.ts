@@ -22,6 +22,8 @@ import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from
 import type { Orders } from '../src/config/load.ts';
 import type { PauseRequest } from '../src/merge/model-pause.ts';
 import { replayLoops } from '../src/replay/loop.ts';
+import { parseSkill, skillRecords } from '../src/skills/skills.ts';
+import type { SkillOffer } from '../src/skills/skills.ts';
 
 /** Factory Implement against REAL git (a local bare remote), the REAL trusted executor in the REAL Seatbelt boundary, and the REAL writer. Only the model
  *  and GitHub PR creation are faked: the fake model edits files in the writable workspace exactly as the OpenCode session would. */
@@ -38,13 +40,15 @@ type Phase = 'test' | 'fix' | 'holdout' | 'other';
 const phaseOf = (req: SessionRequest): Phase => { const p = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return /HIDDEN ACCEPTANCE CHECKS/.test(p) ? 'holdout' : /ACCEPTANCE TESTS for ONE change/.test(p) ? 'test' : /are FROZEN/.test(p) ? 'fix' : 'other'; };
 class Model implements AgentRunner {
   readonly name = 'fake'; readonly pinnedVersion = '0'; supportsEffortOverride = false; efforts: Array<string | undefined> = []; calls = 0; pf: PreflightReport; edit: (ws: string, phase: Phase) => void | Promise<void>; result: unknown;
-  sessions: Array<{ phase: Phase; deny?: string[]; prompt: string }> = []; fixQueue: unknown[] = [];
+  sessions: Array<{ phase: Phase; deny?: string[]; prompt: string }> = []; fixQueue: unknown[] = []; skillsSeen: Array<string[] | undefined> = []; loaded?: string[];
   constructor(edit: (ws: string, phase: Phase) => void | Promise<void>, pf: PreflightReport = GOOD, result: unknown = RESULT) { this.edit = edit; this.pf = pf; this.result = result; }
   async preflight() { return this.pf; }
   async run(req: SessionRequest, signal: AbortSignal): Promise<SessionResult> {
     this.calls++; this.efforts.push(req.effort); assert.equal(req.workspace?.writable, true); assert.ok(req.tools.allow.includes('edit') && !req.tools.allow.includes('shell'), 'no shell for the model'); assert.ok(!signal.aborted || true);
     const phase = phaseOf(req); this.sessions.push({ phase, deny: req.workspace?.denyWrite, prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') });
-    await this.edit(req.workspace!.dir, phase); return done(phase === 'test' || phase === 'holdout' ? { summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] } : phase === 'fix' && this.fixQueue.length ? this.fixQueue.shift() : this.result);
+    this.skillsSeen.push(req.skills?.map((k) => k.id));
+    await this.edit(req.workspace!.dir, phase); const r = done(phase === 'test' || phase === 'holdout' ? { summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] } : phase === 'fix' && this.fixQueue.length ? this.fixQueue.shift() : this.result);
+    return req.skills?.length && this.loaded ? { ...r, skillsLoaded: this.loaded } : r;
   }
 }
 const goodEdit = (ws: string, phase: Phase = 'other') => { if (phase === 'holdout') return; if (phase !== 'fix') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), TEST); } if (phase !== 'test') writeFileSync(join(ws, 'sum.js'), FIXED); };
@@ -385,7 +389,7 @@ async function openedPr(t: { after: (f: () => void) => void }) {
   await s.r.send({ kind: 'review-record', item: pr.number, itemKind: 'pr', origin: 'ai', actor: 'warden-reviewer', payload: { head: pr.sha, base: s.cfg.baseSha, verdict: 'changes needed', severities: ['blocker'], policyDigest: s.r.policy.digest } });
   await s.r.writer({ assignable: () => true }).drain();
   const rw = (runner: AgentRunner, over: Record<string, unknown> = {}) => runRework({ store: s.r.world.view('operator'), item: pr.number, policy: s.r.policy, cfg: { ...s.cfg, reworkCycles: 3 }, runner, kv, reviews, publisher: (s as unknown as { publisherRef: PrPublisher }).publisherRef ?? publisherOf(s), intents: intentsOf(s), stopped: () => false, ...over } as Parameters<typeof runRework>[0]);
-  return { s, pr, rw, reviews, finding };
+  return { s, pr, rw, reviews, finding, wrec: () => wrec };
 }
 const publisherOf = (s: Awaited<ReturnType<typeof setup>>): PrPublisher => ({ async update(p) { pushBranch(p.workspace, s.bare, p.branch); const pu = s.r.world.issues.get(p.prNumber)!.pull!; pu.head = p.sha; pu.ci = 'passing'; }, async open() { throw new Error('not used'); } });
 const intentsOf = (s: Awaited<ReturnType<typeof setup>>): IntentSink => ({ async submit(i) { await s.r.send({ kind: i.kind, item: i.item, itemKind: i.itemKind, origin: i.origin, actor: i.actor, payload: i.payload, source: i.source }); await s.r.writer({ assignable: () => true }).drain(); return { opid: '' }; }, async confirmClaim() { return true; } });
@@ -561,4 +565,45 @@ test('W-27 trial: every dispute path leaves a test-dispute event in the Implemen
   // An attempt with no dispute is in the denominator and not in the numerator.
   const c = await setup(); t.after(c.cleanup); assert.equal((await c.run(new Model(goodEdit))).kind, 'opened');
   assert.deepEqual(disputeTrial({ implement: [a.rec()!, b.rec()!, c.rec()!], rework: [] }).implement, { records: 3, attempts: 3, frozenAttempts: 3, disputedAttempts: 2, disputes: 3 });
+});
+
+/** ADR 0035: Implement and Rework carry skills and keep a per-session provenance record. */
+const skill = (id: string): SkillOffer => { const p = parseSkill(id, `---\nname: ${id}\ndescription: Use when testing ${id}.\n---\nGuidance for ${id}.\n`, 'repository'); assert.ok(p.ok); return p.offer; };
+
+test('ADR 0035: every Implement session (test, fix, and the loop\'s later fix turns) is offered exactly the implement skills and leaves a provenance record with their ids, digests and the ids it loaded; the rework list is not offered', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const a = skill('impl-guide'); const other = skill('rework-only'); s.cfg.skills = { implement: [a], rework: [other], triage: [skill('triage-only')] };
+  const model = new Model(goodEdit, { ...GOOD, tier: 'local-unverified', endpoint: '127.0.0.1:11234', harnessVersion: '2.4.1' }); model.loaded = ['impl-guide'];
+  const o = await s.run(model); assert.equal(o.kind, 'opened', JSON.stringify(o));
+  assert.deepEqual(model.skillsSeen, [['impl-guide'], ['impl-guide']], 'both sessions get the implement list and nothing else');
+  const rec = s.rec()!; assert.deepEqual(rec.sessions!.map((x) => [x.attempt, x.phase]), [[1, 'test'], [1, 'fix']]);
+  for (const x of rec.sessions!) {
+    assert.deepEqual(x.provenance.skills, [{ id: 'impl-guide', digest: a.digest }]); assert.deepEqual(x.provenance.skillsLoaded, ['impl-guide']);
+    assert.equal(x.provenance.model, 'local-default'); assert.equal(x.provenance.tier, 'local-unverified'); assert.equal(x.provenance.endpoint, '127.0.0.1:11234'); assert.equal(x.provenance.harness, 'opencode 2.4.1');
+    assert.deepEqual(x.provenance.surface!.tools, ['apply_patch', 'edit', 'glob', 'grep', 'read', 'write']); assert.equal(JSON.stringify(x).includes('Guidance for'), false, 'ids and digests only, never skill text');
+  }
+});
+
+test('ADR 0035: with no implement list nothing is offered, and each session still records its provenance with no skills fields; a session that was offered skills and loaded none records an empty list', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const model = new Model(goodEdit);
+  const o = await s.run(model); assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.deepEqual(model.skillsSeen, [undefined, undefined]);
+  for (const x of s.rec()!.sessions!) { assert.equal(x.provenance.skills, undefined); assert.equal('skillsLoaded' in x.provenance, false); assert.equal(x.provenance.model, 'local-default'); }
+  const s2 = await setup(); t.after(s2.cleanup); s2.cfg.skills = { implement: [skill('impl-guide')] }; const m2 = new Model(goodEdit); m2.loaded = [];
+  assert.equal((await s2.run(m2)).kind, 'opened'); assert.deepEqual(s2.rec()!.sessions!.map((x) => x.provenance.skillsLoaded), [[], []], 'observed and none loaded is not the same as not observed');
+  const s3 = await setup(); t.after(s3.cleanup); s3.cfg.skills = { implement: [skill('impl-guide')] }; assert.equal((await s3.run(new Model(goodEdit))).kind, 'opened'); assert.equal(s3.rec()!.sessions![0].provenance.skillsLoaded, undefined, 'a runner that cannot observe loads leaves the field out');
+});
+
+test('ADR 0035: a rejected session still has its provenance entry, and the skill set is part of the configuration key the profile records', async (t) => {
+  const s = await setup(); t.after(s.cleanup); const a = skill('impl-guide'); s.cfg.skills = { implement: [a] };
+  const prof = { reasoning: { effort: 'high' as const, sentVia: 'reasoning_effort' as const } };
+  const first = await s.run(new Model((ws, ph) => { if (ph === 'test') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), PASSING_ON_BASE); } }, { ...GOOD, profile: prof }));
+  assert.equal(first.kind, 'rejected'); assert.equal(s.rec()!.sessions!.length, 1, 'the test session ran and was rejected: it has its entry'); assert.equal(s.rec()!.sessions![0].phase, 'test');
+  const keyWith = s.rec()!.sessions![0].provenance.profile!.key; assert.ok(keyWith);
+  const s2 = await setup(); t.after(s2.cleanup); await s2.run(new Model((ws, ph) => { if (ph === 'test') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), PASSING_ON_BASE); } }, { ...GOOD, profile: prof }));
+  assert.notEqual(s2.rec()!.sessions![0].provenance.profile!.key, keyWith, 'offering a skill is a different configuration'); assert.deepEqual(skillRecords([a]), [{ id: 'impl-guide', digest: a.digest }]);
+});
+
+test('ADR 0035: a Rework session is offered the rework skills only and records its provenance per cycle', async (t) => {
+  const { s, rw, wrec } = await openedPr(t); const a = skill('rework-guide'); s.cfg.skills = { rework: [a], implement: [skill('impl-guide')] };
+  const m = reworkModel(REWORK_FIX, ['f1']); m.loaded = ['rework-guide']; const o = await rw(m); assert.equal(o.kind, 'reworked', JSON.stringify(o)); assert.deepEqual(m.skillsSeen, [['rework-guide']]);
+  const ses = wrec()!.sessions!; assert.equal(ses.length, 1); assert.equal(ses[0].cycle, 1); assert.deepEqual(ses[0].provenance.skills, [{ id: 'rework-guide', digest: a.digest }]); assert.deepEqual(ses[0].provenance.skillsLoaded, ['rework-guide']); assert.equal(ses[0].provenance.model, 'local-default');
 });

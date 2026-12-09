@@ -10,9 +10,8 @@ import type { ConfigSource } from '../config/load.ts';
  *  through the same ConfigSource as `.github/warden.yml` (config/trusted.ts), never from a pull request head or a working tree. Only the SKILL.md file of a skill is read and delivered. */
 export const REPO_SKILLS_DIR = '.github/warden/skills';
 export const BUILTIN_SKILLS_DIR = fileURLToPath(new URL('../../skills/', import.meta.url));
-/** The tasks whose sessions carry skills today: the ones whose slices pass the assignment into the session request AND record the offered skills on the verdict's provenance (triage, review). Implement, Rework and Retro open sessions too, but
- *  none of them is wired (Implement and Rework keep no per-session provenance record, and their workspace is the checkout, where upward skill discovery is unmeasured), so naming one is refused rather than silently ignored. */
-export const SKILL_TASKS = ['triage', 'review'] as const;
+/** The tasks whose sessions carry skills today: the ones whose slices pass the assignment into the session request AND record the offered skills in a provenance (triage and review on the verdict; implement and rework on the per-session record in their own state file). Retro opens sessions too but is not wired, so naming it is refused rather than silently ignored. */
+export const SKILL_TASKS = ['triage', 'review', 'implement', 'rework'] as const;
 /** The Agent Skills name form (lowercase letters, digits, single hyphens). It is also what keeps an id from naming a path. */
 export const SKILL_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -79,4 +78,19 @@ export function materializeSkills(configHome: string, skills: readonly SkillOffe
   const written: string[] = [];
   for (const s of skills ?? []) { const f = skillFile(configHome, s.id); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, s.text); written.push(f); }
   return written;
+}
+
+/** Which offered skills a session actually loaded, read from OpenCode's own recorded messages. Measured shape (OpenCode 2.4.1, live, Qwen4): an assistant message holds a content part
+ *  `{ type: 'tool', name: 'skill', state: { status: 'completed' | 'error', input: { id }, ... } }`. `completed` is a load; a refused call (`error`, `permission.rejected`) or an id that names nothing
+ *  (`error`, `tool.execution`) is not. Only ids that were offered count, so a built-in OpenCode skill never appears in the record. Sorted, no repeats. */
+export function loadedSkillIds(messages: readonly unknown[], offered: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const m of messages as Array<{ type?: string; content?: unknown }>) {
+    if (m?.type !== 'assistant' || !Array.isArray(m.content)) continue;
+    for (const c of m.content as Array<{ type?: string; name?: string; state?: { status?: string; input?: { id?: unknown } } }>) {
+      const id = c?.state?.input?.id;
+      if (c?.type === 'tool' && c.name === 'skill' && c.state?.status === 'completed' && typeof id === 'string' && offered.includes(id)) out.add(id);
+    }
+  }
+  return [...out].sort();
 }
