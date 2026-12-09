@@ -15,6 +15,7 @@ The original constraint was "no API-key calls" (a subscription agent). The open-
 - Per-token endpoints require the approved standing grant, monthly and per-task caps. Unknown cost does not become an unlimited free grant. A model must pass endpoint capability checks and the ADR 0022 qualification before its verdicts can enable auto-merge.
 - Preflight the actual resolved endpoint/provider/model, not only defaults. Reject unapproved routing or substitution, preserve pending work and report service failure. OpenAI-compatible API syntax does not imply use of OpenAI's hosted service. Never fail over between mlx-serve and the gateway implicitly.
 - An orchestrator/worker split (a strong model used lightly to plan, route and verify; local models do the token-heavy work) is v1.x, gated by benchmark replay of Warden's own past tasks.
+  - *Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic reports mandatory delegation and fixed sub-agent roles cost more for no gain on frontier Claude, and recommends offering delegation rather than mandating it; Cognition found a fast sub-frontier model not good enough to lead. Both support keeping the split optional and gated by replay.
 
 ## Implementation status and LiteLLM gateway option (2026-11-30)
 

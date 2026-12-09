@@ -36,6 +36,8 @@ The owner answered "Yes, open the PR" to this proposal:
 2. Agreement may serve as the confidence measure for "drop below confidence" only once replay shows that dropping by agreement drops no true finding. Blocking findings never drop, whatever the count. Basis: strong models often make the same mistakes, even across providers, so agreement is evidence only after it is measured ([Kim et al., ICML 2025](https://arxiv.org/abs/2506.07962)).
 3. The round bound stands: no re-review of an unchanged head except by maintainer command.
 
+*Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance reports a reviewer on every tool call as costly for little gain and recommends one check on the finished work (its own benchmark, frontier Claude). That matches this ADR: review runs once per head, and the panel is opt-in and measured before it is used.
+
 On the related question of the default reviewer, the owner decided the same day: "new context makes same model a new reviewer". A preregistered replay of 183 reviews found a fresh session of the same model caught as many escaped bugs as a reviewer from another family, or more ([Stephens, 2026](https://stephens.page/blog/fresh-eyes-beat-a-second-family/paper/)), so the replay comparison for a panel should include a fresh same-model session as its control.
 
 ## Related

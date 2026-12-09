@@ -29,6 +29,17 @@ One run's evidence is not a design. This ADR is justified by the gap between ADR
 3. **Provenance records the effective profile.** Each run and each verdict records the profile digest and the values actually sent (and, where the server reports it, the effort it applied), next to the harness version in `runner/provenance.ts`. A verdict made under a profile that differs from the qualified one stays out of auto-merge, the same as any unqualified configuration.
 4. **Structured output is chosen by replay, not preference.** The A/B below runs before `json-schema` becomes a qualified setting for any model. A grammar-constrained reply is validated by Ajv exactly as a prompt-only reply is; the grammar never replaces the check (the server lists only part of JSON Schema and opens its mask on a dead state).
 
+## Proposed amendment (2026-12-09): effort is always named, and is the first lever
+
+Research: [Martin, "Unhobbling agent harnesses"](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md), checked against Anthropic's [effort](https://platform.claude.com/docs/en/build-with-claude/effort) and [Opus 5.5 migration](https://platform.claude.com/docs/en/models/opus-5-5/migration-guide) docs.
+
+5. **Always send a recorded effort; never rely on a server or API default.** Defaults differ by model and move between releases: Qwen3.8 on mlx-serve applied `low` and Qwen4 `high` (Context above); on Anthropic's API the default is `medium` for Opus 5.5 and `high` for the models before it, and Opus 4.8 and earlier run without thinking unless asked. A profile whose effort is `default` cannot be stepped up by the loop monitor either: it stops for the owner instead (`implement/slice.ts`). A pool model that runs without a named effort is reported in `warden status` as running on an unknown effort.
+6. **Shallow work: raise effort before adding text.** When replay shows a task's replies are shallow or stop early, the first arm is a higher effort on the same prompt, then a stop named in the prompt ("do not stop at the first finding"), and only then other prompt text. The loop monitor already does the first of these for repeated state.
+7. **A model whose thinking cannot be turned off refuses an `off` profile at load.** Opus 5.5 refuses a request that disables thinking.
+8. **Per-task starting effort is a profile field chosen by replay** (owner question 4 below), so Triage, Review and Implement can start at different words. A pace line (finish quickly, or use the resources available) is a prompt-text arm, replayed like any other (ADR 0028 amendment).
+
+The words and channels stay the model's own (decision 1); nothing here maps Claude's levels onto another model's.
+
 ## A/B by replay (ADR 0018)
 
 - **Arms:** `prompt-only` and `json-schema` on the same replay set, model, harness version, effort and sampling; one variable changes.

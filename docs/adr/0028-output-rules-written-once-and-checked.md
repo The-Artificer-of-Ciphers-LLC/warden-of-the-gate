@@ -114,17 +114,30 @@ Research: [Coyle's AI Engineer upload](../research/TALK-COYLE-ONTOLOGIES-AS-GUAR
 The rule table validates task outputs. It does not by itself prevent an unsafe tool call made earlier in the session. Use the existing adapter, containment and writer boundaries for that enforcement:
 
 - Check required tool/resource preconditions before execution. A denied call never reaches the tool implementation. If a required guard errors or is unavailable, block that operation with a recorded reason; an after-the-fact log is not equivalent enforcement.
-- Validate the returned structure and applicable semantic constraints before accepting it as evidence or handing it to downstream work as a successful result. Report invalid data explicitly; validation failure does not authorize inventing missing evidence or broadening the existing one-round structural-repair policy.
+- Validate the returned structure and applicable semantic constraints before accepting it as evidence or handing it to downstream work as a successful result. Report invalid data explicitly; validation failure does not authorize inventing missing evidence or broadening the existing structural-repair policy (since the owner's 2026-12-07 ruling, the repair loop has no round limit; PRD §9).
 - A post-call check cannot prevent or roll back an already-applied effect. When an external outcome is uncertain, preserve it for the serialized writer's reconciliation path (ADR 0012), not an automatic repeat of the call.
 - Harness-specific hooks are one possible interception mechanism, not the policy authority. Capability tests must prove the supported OpenCode adapter's behavior; Claude Code's documented hooks do not establish OpenCode compatibility. Keep OS containment, protected verification and writer revalidation in place.
 
 Acceptance evidence: a controlled tool spy observes zero invocations for an otherwise valid forbidden call and for a required guard failure; invalid returned data cannot become accepted evidence or an unmarked successful downstream result; an uncertain effect takes the reconciliation path. No new hook framework, ontology stack, rule-language copy or unmeasured resource limit is proposed.
+
+## Proposed amendment (2026-12-09): how the prompt text itself is written
+
+Research: [Martin, "Unhobbling agent harnesses"](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md), checked against Anthropic's prompting docs and the self-correction literature. The post's evidence is frontier Claude on an internal toy benchmark, so nothing below removes text on its word; each removal is a replay arm on the pool model.
+
+- **Goal, reason and completion criteria first.** A prompt states what the task is for, why each kept rule exists and when it applies, and what a finished reply is. It does not prescribe a method where the order of steps does not matter.
+- **No emphasis on a rule a control enforces.** A rule held by the OS profile, the digest check, the tool surface or the writer is stated once, plainly, without capitals. No prompt contains IMPORTANT, MUST or CRITICAL today; one-word capitals on enforced rules remain in `implement/slice.ts`, `implement/rework.ts`, `triage/rules.ts`, `retro/slice.ts` and `review/prompt.ts`. Capitals that mark a fact a replay miss taught (for example the new-file line number) are judgment rules like any other.
+- **Method scaffolds are judgment rules, tested by a trimmed arm.** The diagnostic method in `triage/slice.ts`, the review `method` rule in `review/rules.ts`, the debugging method in `implement/slice.ts` and the claim-investigation lines in `implement/rework.ts` are each replayed with and without, one at a time, on the pool model (ADR 0018, ADR 0022). Removed only when the trimmed arm is not worse on agreement and costs no more in turns, tool calls or tokens. On small open models a self-check without an outside signal can hurt (Huang et al., ICLR 2024; Zhang et al., ACL 2024), but a check against the code and tests is an outside signal, so the review rule's instruction to confirm each finding against the code stays until replay says otherwise.
+- **No prompt asks a model to write out its reasoning.** A short rationale per finding (`rationale` in the review schema) is an answer field and stays. Models that think natively do so without being asked, and Anthropic's Opus 5.5 refuses requests to reproduce its reasoning (`reasoning_extraction`).
+- **Shallow work is fixed with effort before text** (ADR 0033).
+- **The fix is still a check, not more prompt text**, when a miss has a deterministic form (this ADR, Decision 2).
 
 ## Owner decision
 
 No owner accept is pending. Proposals 1, 2 and 3 are implemented and under test as a proposed working draft; merging PRs is review, not ratification (alpha rule, owner 2026-12-05). Each is amended or dropped by the replay result that tests it.
 
 The 2026-11-30 tool-boundary amendment is a separate proposal and is not implemented.
+
+The 2026-12-09 prompt-text amendment is a proposal; its trimmed-prompt arms have not run.
 
 ## Related
 

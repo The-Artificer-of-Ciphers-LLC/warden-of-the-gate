@@ -8,10 +8,11 @@
 ## Context
 
 **Implementation update:** the first fix session now receives trusted failing-base
-check commands, revisions, exits and captured output tails in addition to frozen
-paths. The test session's diagnostic summary is not explicitly forwarded. The
-current executor retains a 4,000-character tail of captured check output and
-hashes the capture, which can itself be truncated. A failed check alone does not
+check commands, revisions, exits and captured check output in addition to frozen
+paths. The test session's diagnostic summary is not explicitly forwarded. Since
+PR #229 (2026-12-05, owner ruling 2026-11-29) the executor keeps the whole
+captured output and hashes it; the earlier 4,000-character tail is gone, and a
+cut happens only if a caller sets a byte limit. A failed check alone does not
 prove that the reported symptom was reproduced; this remains a validation gap. See
 [handoff research](../research/AGENT-HARNESS-EVALUATION.md).
 
@@ -54,3 +55,4 @@ Agents also cheat when they can. ImpossibleBench found Claude models cheated mos
 - [ADR 0008](0008-tiered-autonomy-and-merge-gates.md): review only on contributor PRs
 - [ADR 0015](0015-contract-review-human-gate.md): the frozen tests are the contract a human reviews
 - [ADR 0016](0016-verification-loop-and-test-quality-evidence.md): the verification loop is safe only because these tests are frozen
+- [ADR 0036](0036-sessions-see-their-limits-and-can-report-a-broken-environment.md): `test-dispute` is the first case of a general rule, that an unattended session can report a broken task or environment instead of working around it; ADR 0036 adds an outlet for the environment and keeps this exit and its routing as they are
