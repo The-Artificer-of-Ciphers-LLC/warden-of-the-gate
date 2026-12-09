@@ -42,7 +42,7 @@ test('an accepted review records its provenance in the marker; an unreporting ru
   const mk = () => { let s: string | null = null; const kv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } }; return kv; };
   const cfg = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: [PF.resolvedModel!], expectedModel: PF.resolvedModel!, packetRoot: dir };
   const o = await runReview({ store: world.view('operator'), item: n, runner: runner(PF, { verdict: 'no findings', findings: [] }), kv: mk(), cfg, stopped: () => false });
-  assert.equal(o.kind, 'accepted'); assert.deepEqual(o.marker?.provenance, { tier: 'local-unverified', endpoint: '127.0.0.1:11234', model: PF.resolvedModel, harness: 'opencode 2.2.7', surface: recordSurface(['read']) });   // WP-10: the surface the session had is recorded too
+  assert.equal(o.kind, 'accepted'); assert.deepEqual(o.marker?.provenance, { tier: 'local-unverified', endpoint: '127.0.0.1:11234', model: PF.resolvedModel, harness: 'opencode 2.2.7', surface: recordSurface(['read', 'glob', 'grep']) });   // WP-10: the surface the session had is recorded too
   const bare = await runReview({ store: world.view('operator'), item: n, runner: runner({ ok: true, resolvedModel: PF.resolvedModel, isolation: 'seatbelt', failures: [] }, { verdict: 'no findings', findings: [] }), kv: mk(), cfg, stopped: () => false });
   assert.equal(bare.marker?.provenance?.tier, 'unknown'); assert.equal(bare.marker?.provenance?.endpoint, 'unknown'); assert.equal(bare.marker?.provenance?.model, PF.resolvedModel);
 });

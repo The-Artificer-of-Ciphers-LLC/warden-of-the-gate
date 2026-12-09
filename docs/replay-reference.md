@@ -9,9 +9,10 @@ authorize live operation or describe the full planned evaluation system.
 |---|---|
 | `--set FILE` | Required JSON replay set. `--validate-only` checks structural rules and per-case scorer canaries without running a model. Supply `--lookup-clone` to verify named commits. It does not establish that labels or historical inputs are correct. |
 | `--runner opencode` | Runs model-backed cases with OpenCode. `--context-limit` must match the operator-confirmed model context window. |
-| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot. |
-| `--require-repo-context` | Requires a lookup clone and the necessary review head or issue base revisions; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
-| `--file-input inline\|reference` | Defaults to `inline`. `reference` supplies patches and whole-file paths rather than inlining whole changed files. It requires `--lookup-clone` and `--require-repo-context`. |
+| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot, and Triage gets a read-only snapshot at the issue base. Sessions have the `read`, `glob` and `grep` tools by default, as live runs do. |
+| `--require-repo-context` | Implied whenever `--lookup-clone` is given (and not `--patch-only`), so it is no longer needed: the necessary review head or issue base revisions must exist; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
+| `--patch-only` | Explicit opt-out, for comparison with the old mode only: no checkout, Review has `read` on its packet and Triage has no tools. Contradicts `--require-repo-context`, `--orientation` and `--file-input reference`. Recorded in the report's `execution.patchOnly`. |
+| `--file-input inline\|reference` | Defaults to `inline`. `reference` supplies patches and whole-file paths rather than inlining whole changed files. It requires `--lookup-clone` and cannot be combined with `--patch-only`. |
 | `--context-pack` | Enables the separate prefetched lookup pack; off by default. `--context-chars` sets its maximum size. |
 | `--compaction auto\|off` | Defaults to `auto`; `off` disables automatic compaction for the run. |
 | `--split dev\|holdout` | Selects a deterministic half by case ID for tuning or comparison. A previously observed split is not an untouched holdout. |
@@ -21,6 +22,23 @@ Case IDs must be unique, nonempty path-segment names, not `.` or `..`.
 Review cases require file paths, statuses and patches, and either `clean: true`
 or a nonempty `mustFind` list with valid positive line ranges. Alternative and
 verified-real citations also require valid ranges.
+
+Prior decisions (W-48, [#108](https://github.com/The-Artificer-of-Ciphers-LLC/warden-of-the-gate/issues/108)). A Triage or Review case may carry `decisions`,
+a list of maintainer decisions already recorded on its item (`decision`, `action`, `at`, optional `reason` and `by`). They get the ids `d1`, `d2`, ... in list order,
+the same ids a live run takes from the instance decision log, and the session sees them inside a block labelled as data, never instructions. `expect.cites` names the
+ids the session must cite: a Triage cites one as an evidence item of kind `prior-decision` whose detail starts with the id, a Review in its `priorDecisions` array.
+A case that expects a citation it does not get is a miss (a Triage mismatch, or a missed critical Review). A cited id the session was not shown rejects the whole
+result. Live runs retrieve every decision recorded on the item itself and nothing else: only this repository's log, no store, no index, nothing written.
+
+A review case may also carry `scanMustTrip`, a nonempty list of test-diff scan
+check ids (`assertions`, `tolerances-timeouts`, `retries`, `snapshots`,
+`skip-focus-todo`, `runner-config`, `moved-out`, `own-output`; ADR 0015). The case
+passes that expectation when Review's own output (`marker.testScan`) shows each
+listed check as a finding. It measures Warden's deterministic scan, not the model:
+scan findings are never counted as model findings, the result is reported per case
+(`scan`) and as `metrics.scanCaught` beside the gate, and a miss adds a
+qualification reason because it means the scan regressed. `fixtures/replay/test-weakening.json`
+holds the synthetic cases (a weakened test, a weakened harness and an intact change).
 
 Review and repository-enabled Triage use `read`, `glob` and `grep` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
@@ -46,8 +64,30 @@ Saved reports include:
   sampling and structured-output method, with a digest. The same function builds it for
   verdict provenance and `warden status` prints it; a report written before it existed
   shows "not recorded".
+- Per-case trace links (#112): with `--runner opencode`, `results[].trace` names the case's
+  file in `trace-<timestamp>/` beside the report (`traceDir`) and lists each attempt's
+  outcome (`accepted`, `rejected`, ...), and for a rejected attempt its reason
+  (`unparseable` JSON, `schema` with the validator's error, `empty`, or `other` with the
+  pipeline's own reason), the error and the finish reasons. The case file holds every
+  attempt's prompts (the first prompt and each repair prompt), the session's whole message
+  list, every final reply and, for a rejected reply, its raw text, finish reason, token
+  counts and reason, plus `finalReply`. These files hold prompts built from the replay set
+  and raw replies, so they stay in the instance's replay directory, outside the repository;
+  the report's own summary has labels and numbers only, and `warden replay` prints
+  "attempts per case" from it. Recording changes nothing the replay sends, retries or
+  accepts, and adds no limit. A report written before this has no `trace` and reads as
+  before.
 - Per-case outcomes, attempts, available usage and review findings; accepted
   Triage results retain the complete structured decision in `results[].triage`.
+- `implementTrial` (ADR 0014 trial, W-27): how often a session disputed a frozen test
+  (`test-dispute`), counted from the Implement and Rework records in the instance
+  (`implement/` and `rework/`) at the time the report is written. For Implement it gives
+  the attempts started, the attempts that froze tests, the attempts that ended in a
+  dispute and the disputes in all (an attempt can dispute twice: the first goes back to
+  the test session, the second to a maintainer); for Rework, the attempts and the
+  disputes. The replay set holds no Implement cases, so these counts come from recorded
+  runs, not from the replay itself; `warden metrics` shows the same line. No threshold
+  is applied: the owner judges the number.
 - `validation` lists each case's expected-answer, no-op, wrong-answer and
   determinism checks as pass, fail or not applicable. `rejected` retains failed
   cases and reasons; rejected cases are not run or counted. A rejected critical
@@ -60,6 +100,21 @@ In the manifest, a null output or prompt limit means no finite client limit;
 null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
+
+### Mutation cases (W-32, ADR 0016)
+
+A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the
+mutation-testing-elements JSON that Stryker writes, and must then set `expect.mutation` to
+`fails` or `passes`. Warden judges the report with the same function the live check uses
+(`evaluateReport` in `src/verify/mutation.ts`) on the case's changed lines, with no model and no tool
+run. `fails` means a mutant survives on a changed line: a `Survived` or `NoCoverage` mutant, or an
+`Ignored` one (an inline `// Stryker disable` comment counts as weakening). `cleared` lists the mutant
+ids a maintainer cleared; an id includes the text of the mutated line, so a clearance for an
+older line does not apply once that line changes. A case whose judged result differs from its
+expectation is rejected by validation before any run; results carry `mutation` with the survivors
+and `metrics.mutationAgreement`. [`fixtures/replay/mutation.json`](../packages/warden/fixtures/replay/mutation.json)
+holds five synthetic cases whose reports are real Stryker 10.1.1 output
+([proof](../proof/mutation-stryker/README.md)).
 
 A curator may add `alsoAt` ranges to a known review defect for alternative
 citations of that **same** verified defect. These ranges do not add another
@@ -75,6 +130,25 @@ qualify. Older reports without case-validation evidence are not treated as
 qualified by `warden status`. The public-set builder preserves the complete
 current issue body, but does not reconstruct issue-time discussion or verify
 labels.
+
+### Unconfirmed findings (`review.uncertainFindings`)
+
+Replay applies the `review.uncertainFindings` and `review.minConfidence` settings
+from `warden.yml` to every accepted review, through the same function live
+posting uses, and records both in the report's `execution` block. A finding
+counts as affected only when the model reported a confidence below the minimum;
+a finding with no confidence, or one exactly at the minimum, is never affected.
+
+- `maintainer-decides`: every finding is scored; each affected one carries an
+  `uncertain` mark in its case's `items`, and the case's `uncertain.flagged`
+  counts them.
+- `drop-below-confidence`: affected findings are not scored (they would not be
+  posted), and the case's `uncertain.dropped` names each with its fingerprint
+  and confidence. The live ledger still keeps them.
+
+Replay does not ask the model for a confidence: the review prompt does not
+request one yet, so with a model that never reports one neither option changes
+a replayed finding.
 
 For interpretation of the observed runs and the proposed next experiments, see
 [evidence-led debugging research](research/AGENT-HARNESS-EVALUATION.md).

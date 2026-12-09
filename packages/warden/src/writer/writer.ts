@@ -1,7 +1,7 @@
 import { voiced } from './voice.ts';
 import { authorActivity, type SweepObs } from '../sweep/derive.ts';
 import type { Comment, Store } from '../github/store.ts';
-import { Anomaly, Crash, Faults, Fenced, NetworkError, Stopped, canonical, sleep } from '../util.ts';
+import { Anomaly, Crash, Faults, Fenced, NetworkError, Stopped, canonical, iso, sleep } from '../util.ts';
 import { Lease } from './lease.ts';
 import { readControls } from './control.ts';
 import type { GlobalControl } from './control.ts';
@@ -354,6 +354,7 @@ export class Writer {
       const got = await this.store.getPull(i.item);
       if (!got.merged) throw new Error('cannot record merged: GitHub does not show it merged');
       l.state = 'merged';
+      if (e.record) l.merged = { at: iso(this.store.now()), head: got.head, origin: e.record.origin, attention: e.record.attention };   // W-59: what the weekly digest is built from; nothing decides anything from it
       // W-47 (PRD section 5 P4): linked issues are resolved only after GitHub confirms what merged, and only if it is the head the merge was bound to. A linked pull request (a replaced one) is not an issue and is left alone.
       // A change split across pull requests is partly merged until its other pull requests are done: the issue's own ledger lists every pull request linked to it, and one still open keeps the issue open (linkedIssueResolution).
       const siblings = new Map<number, number[]>();

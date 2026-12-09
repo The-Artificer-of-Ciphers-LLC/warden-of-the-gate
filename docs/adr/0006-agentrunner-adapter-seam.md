@@ -18,7 +18,10 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 
 ## Consequences
 
-- **Current adapter update:** the shared output contract describes the granted
+- **Current adapter update** ([ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md)): sessions are not tool-less by default: Triage and
+  Review get `read`, `glob` and `grep` (a named allow each; everything else stays
+  denied), with the lookup clone checkout under `./repo` whenever one is
+  available. The shared output contract describes the granted
   tools even for writable sessions. OpenCode extracts the latest assistant
   message rather than joining progress messages into the final answer. With
   repository context, the verified OpenCode 2.4.3 tools are `read`, `glob` and
@@ -33,6 +36,8 @@ Warden must run on open harnesses (opencode, pi; Bionic interactive), and each d
 - Effective tool permissions, actual local provider resolution, cancellation, isolation and protected verification results require capability tests against the pinned harness. Adapter availability alone does not establish safety.
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
+
+> Historical record. The proofs below ran when LM Studio was the model server; Warden no longer uses it (owner, 2026-11-28). The preflight bullet below states what the runner actually checks.
 
 Evidence: [`proof/p0-runtime`](../../proof/p0-runtime/README.md) (`results/runtime.json`). The accepted harness versions (OpenCode 2.x from 2.2.7) and isolation backend are recorded in [ADR 0004](0004-local-first-open-harness-runtime.md).
 

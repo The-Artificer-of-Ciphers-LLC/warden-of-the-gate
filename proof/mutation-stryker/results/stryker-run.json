@@ -1,0 +1,193 @@
+{
+  "tool": "@stryker-mutator/core 10.1.1 + tap-runner",
+  "node": "v26.13.1",
+  "platform": "darwin",
+  "results": [
+    {
+      "name": "weak-tests-survivors",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-7",
+        "toolExit": 0,
+        "wallMs": 1240,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 1,
+          "invalid": 0,
+          "score": 33.3,
+          "survivors": [
+            {
+              "id": "695d914d51fc",
+              "path": "src/sum.ts",
+              "line": 3,
+              "mutator": "BlockStatement",
+              "replacement": "{}",
+              "status": "NoCoverage"
+            },
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 4,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "NoCoverage"
+            }
+          ],
+          "cleared": [],
+          "note": "1 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "ok",
+        "total": 3,
+        "killed": 1,
+        "invalid": 0,
+        "score": 33.3,
+        "survivors": [
+          {
+            "id": "695d914d51fc",
+            "path": "src/sum.ts",
+            "line": 3,
+            "mutator": "BlockStatement",
+            "replacement": "{}",
+            "status": "NoCoverage"
+          },
+          {
+            "id": "125feb8a40e8",
+            "path": "src/sum.ts",
+            "line": 4,
+            "mutator": "AssignmentOperator",
+            "replacement": "t -= x",
+            "status": "NoCoverage"
+          }
+        ],
+        "cleared": [],
+        "note": "1 of 3 mutant(s) on changed lines detected, run time 1.3s",
+        "durationMs": 1341
+      }
+    },
+    {
+      "name": "strong-tests-no-survivors",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-7",
+        "toolExit": 0,
+        "wallMs": 1273,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 3,
+          "invalid": 0,
+          "score": 100,
+          "survivors": [],
+          "cleared": [],
+          "note": "3 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "ok",
+        "total": 3,
+        "killed": 3,
+        "invalid": 0,
+        "score": 100,
+        "survivors": [],
+        "cleared": [],
+        "note": "3 of 3 mutant(s) on changed lines detected, run time 1.1s",
+        "durationMs": 1127
+      }
+    },
+    {
+      "name": "inline-disable-counts-as-weakening",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:1-8",
+        "toolExit": 0,
+        "wallMs": 1277,
+        "judged": {
+          "status": "ok",
+          "total": 3,
+          "killed": 2,
+          "invalid": 0,
+          "score": 66.7,
+          "survivors": [
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 5,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "Ignored"
+            }
+          ],
+          "cleared": [],
+          "note": "2 of 3 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "ok",
+        "total": 3,
+        "killed": 2,
+        "invalid": 0,
+        "score": 66.7,
+        "survivors": [
+          {
+            "id": "125feb8a40e8",
+            "path": "src/sum.ts",
+            "line": 5,
+            "mutator": "AssignmentOperator",
+            "replacement": "t -= x",
+            "status": "Ignored"
+          }
+        ],
+        "cleared": [],
+        "note": "2 of 3 mutant(s) on changed lines detected, run time 1.1s",
+        "durationMs": 1116
+      }
+    },
+    {
+      "name": "one-changed-line-is-mutated",
+      "uncontained": {
+        "mutateArg": "src/sum.ts:4-4",
+        "toolExit": 0,
+        "wallMs": 895,
+        "judged": {
+          "status": "ok",
+          "total": 1,
+          "killed": 0,
+          "invalid": 0,
+          "score": 0,
+          "survivors": [
+            {
+              "id": "125feb8a40e8",
+              "path": "src/sum.ts",
+              "line": 4,
+              "mutator": "AssignmentOperator",
+              "replacement": "t -= x",
+              "status": "NoCoverage"
+            }
+          ],
+          "cleared": [],
+          "note": "0 of 1 mutant(s) on changed lines detected"
+        }
+      },
+      "contained": {
+        "status": "ok",
+        "total": 1,
+        "killed": 0,
+        "invalid": 0,
+        "score": 0,
+        "survivors": [
+          {
+            "id": "125feb8a40e8",
+            "path": "src/sum.ts",
+            "line": 4,
+            "mutator": "AssignmentOperator",
+            "replacement": "t -= x",
+            "status": "NoCoverage"
+          }
+        ],
+        "cleared": [],
+        "note": "0 of 1 mutant(s) on changed lines detected, run time 0.9s",
+        "durationMs": 902
+      }
+    }
+  ]
+}

@@ -6,18 +6,20 @@
 
 ## Context
 
-**Current implementation:** the original tool-less, patch-only description
-below is historical. Review can access a read-only head snapshot using `read`,
-`glob` and `grep`; the prefetched pack is separately opt-in. The default inline
+**Current implementation:** the original patch-only description
+below is historical. Sessions have tools by default (`read`, `glob`, `grep`), and
+Review gets a read-only head snapshot whenever a lookup clone is available; the
+old patch-only mode remains only as the explicit `--patch-only` opt-out of replay
+for comparison. The prefetched pack is separately opt-in. See [ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md). The default inline
 mode and experimental reference mode are described in the
 [replay reference](../replay-reference.md). Findings on affected readable files
 may be kept off-diff; scope and citation rules are not limited to changed lines.
 
-The P7 holdout after tuning found 0 of 8 expected defects across 14 PR reviews. The reviewer saw only patch hunks with three lines of context and had no tools, so it could not see a caller, a definition, a lint rule or a file the change names. The PRD requires robust, revision-bound code lookup with precise and heuristic answers labeled; the P0 lookup proof (ADR 0004 proof record) showed the TypeScript 6.0.3 LanguageService answers definitions and references exactly within a program. ADR 0004 left code intelligence without an owning ADR; this is it for the baseline. The graph-provider comparison (Atlas, SCIP or CodeGraphContext) stays open.
+The P7 holdout after tuning found 0 of 8 expected defects across 14 PR reviews. The reviewer saw only patch hunks with three lines of context and was run without tools in that experiment, so it could not see a caller, a definition, a lint rule or a file the change names. The PRD requires robust, revision-bound code lookup with precise and heuristic answers labeled; the P0 lookup proof (ADR 0004 proof record) showed the TypeScript 6.0.3 LanguageService answers definitions and references exactly within a program. ADR 0004 left code intelligence without an owning ADR; this is it for the baseline. The graph-provider comparison (Atlas, SCIP or CodeGraphContext) stays open.
 
 ## Decision
 
-- **Prefetched lookup.** When `--context-pack` is selected, Warden builds a ranked, budgeted, cited pack from the PR head and inlines it after the patches. The original experiment was tool-less; current repository-enabled sessions also have read-only tools.
+- **Prefetched lookup.** When `--context-pack` is selected, Warden builds a ranked, budgeted, cited pack from the PR head and inlines it after the patches. The original experiment gave the session no tools; sessions now have the read-only tools by default alongside any pack.
 - **Three labeled tiers.** `precise`: the repository's own tsconfig program in the pinned TypeScript (7.0.2 since 2026-12-05; definitions and implementations rebuilt on its API, see `docs/research/TYPESCRIPT-7-MIGRATION-2026-12-05.md`). `inferred`: a Warden-built `allowJs` program over JavaScript outside the tsconfig (compiler-derived, treated as heuristic). `text`: bounded exact-token search for Markdown, YAML, JSON, shell and anything outside both programs. P0 refused files outside the program; here they get a labeled lower tier instead, because 914 of the pilot's files are `.cjs` outside its tsconfig.
 - **What a pack holds, in rank order:** declarations the change removes that code still uses; definitions of identifiers on added lines that live outside the hunk (one hop through a local's initializer and through require/import bindings); uses of named functions the change edits; files the change names; the whole enclosing function of changed lines; text uses of distinctive tokens from non-code changes, and files named after APIs that have no in-repository definition (lint rules, guards). Changelogs and `.changeset/` are excluded from text search because they echo the change's own wording.
 - **Budget:** 16,000 characters by default (`DEFAULT_CONTEXT_CHARS`, `--context-chars`). The former fixed 60,000-character prompt limit is gone (owner ruling 2026-11-29: no unmeasured limit); the pack is clamped to the room left only when an operator sets `--max-prompt-chars`, which has no default. A cut is stated in the pack.

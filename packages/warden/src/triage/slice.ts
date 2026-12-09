@@ -6,16 +6,17 @@ import { join } from 'node:path';
 import type { Comment, IssueState, Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
 import { runValidated } from '../runner/agent-runner.ts';
-import type { AgentRunner } from '../runner/agent-runner.ts';
+import type { AgentRunner, PreflightReport } from '../runner/agent-runner.ts';
 import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
 import type { ReviewConfig } from '../review/slice.ts';
 import { INTENT_MARK, LEDGER_MARK, RECEIPT_MARK } from '../writer/protocol.ts';
 import { iso, sha256 } from '../util.ts';
-import { incomplete, triageResultSchema } from './schema.ts';
+import { incomplete, triageSchemaFor } from './schema.ts';
 import { renderRules, stated } from '../rules/table.ts';
 import { CITATION_RULE_TEXT, TRIAGE_RULES } from './rules.ts';
 import { buildOrientation, snapshotIndex } from './snapshot.ts';
+import { priorPrompt } from '../retro/prior.ts';
 import type { TriageOutput } from './schema.ts';
 
 /** P3 Triage (shadow): one local, read-only triage of ONE issue. Same discipline as the review slice: persisted attempts before the session,
@@ -84,16 +85,19 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const snapshot = o.context ? snapshotIndex(join(packetDir, 'repo')) : undefined;   // what a citation may name (ADR 0028)
   writeFileSync(join(packetDir, 'prompt.txt'), [buildTriagePrompt(it, comments), ...(o.context ? ['A read-only snapshot of the repository at the time of this issue is under ./repo. Use read (files and directories), glob and grep as needed, starting with the paths and behavior named in the report and following relevant dependencies. Your task is triage, not implementation or a repository-wide audit: distinguish the requested behavior, the evidence supplied and information genuinely missing. Do not treat inability to execute a reproduction in this read-only session as missing information from the reporter.'] : [])].join('\n'));
   if (snapshot) appendFileSync(join(packetDir, 'prompt.txt'), `\n${CITATION_RULE_TEXT}${o.orientation ? `\n${buildOrientation(join(packetDir, 'repo'))}` : ''}`);
-  const triageTools = o.context ? REVIEW_REPO_TOOLS : [];
-  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, repoContext: !!o.context, resultSchema: triageResultSchema, budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock });
+  const priorRul = o.cfg.prior?.(o.item) ?? []; const priorBlock = priorPrompt(priorRul, 'as an evidence item of kind "prior-decision" whose detail starts with the id');
+  if (priorBlock) appendFileSync(join(packetDir, 'prompt.txt'), `\n${priorBlock}`);
+  const triageTools = o.cfg.patchOnly ? [] : REVIEW_REPO_TOOLS;
+  const ctx = { snapshot, prior: new Set(priorRul.map((x) => x.id)) };
+  const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, repoContext: !!o.context, resultSchema: triageSchemaFor(priorRul.length > 0), budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock, semantic: (v) => incomplete(v as TriageOutput, ctx) });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running triage was cancelled and checkpointed: its attempt stays counted and the accepted triage (if any) is unchanged.', { reason: res.reason }); }
     return fail(`The triage did not complete: ${res.reason}.`, res.reason);
   }
-  const output = res.output as TriageOutput; const why = incomplete(output, { snapshot }); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
+  const output = res.output as TriageOutput; const why = incomplete(output, ctx); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
   let again: IssueState; let c2: Comment[]; try { again = await store.getIssue(o.item); c2 = await store.listComments(o.item); } catch { return fail('The issue could not be re-read to confirm its revision. Rejected.', 'revision-unconfirmed'); }
   if (revisionOf(again, c2) !== revision || again.state !== 'open') return fail('The issue changed while the triage ran. A triage is bound to the revision it saw, so it is rejected as stale.', 'revision-moved');
-  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools)) };
+  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? '')) };
   const cardText = ((): string => { switch (output.outcome) {
     case 'likely-bug': return `Recommend: treat as a likely ${output.severity} bug (risk ${output.risk}); needs trusted reproduction before it is confirmed.`;
     case 'needs-info': return `Recommend: ask the reporter ${output.questions!.length} precise question(s).`;

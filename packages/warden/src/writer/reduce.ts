@@ -1,4 +1,5 @@
 import { DEFAULT_BOUNDARY_CLASSES } from '../verify/boundary.ts';
+import { attentionFor, groupByClass } from '../verify/attention.ts';
 import { cleanFrozen } from '../verify/frozen.ts';
 import { cleanProvenance, provenanceText } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
@@ -9,6 +10,7 @@ import type { Intent } from './protocol.ts';
 import { decideApproval, requestApproval, revisionUpdate } from '../approvals/approvals.ts';
 import type { Decision } from '../approvals/approvals.ts';
 import { iso } from '../util.ts';
+import { isInlineable } from '../review/findings.ts';
 import { evaluateClock } from '../sweep/clocks.ts';
 import type { IssueState, PullInfo } from '../github/store.ts';
 import { bindingFor, evaluateMerge, readBranchRules } from '../merge/gates.ts';
@@ -318,6 +320,10 @@ function reviewRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const pl = i.payload as { head?: string; base?: string; verdict?: string; severities?: unknown; fingerprints?: unknown; policyDigest?: string; provenance?: unknown };
   const prov = cleanProvenance(pl.provenance);
   const sev = Array.isArray(pl.severities) ? (pl.severities as unknown[]) : null;
+  // W-29: both identities ride on the verdict. Families come from the trusted config's profile for the model, never from the intent (a family in the payload is dropped); the writer is the ledger's own `writerModel`, set when the factory linked the pull request, so it is not the reviewer's to claim.
+  const familyOf = familyFromConfig(c.policy.config); const withFamily = <T extends { model: string }>(x: T): T => { const { family: _claimed, ...bare } = x as T & { family?: string }; const f = familyOf(x.model); return (f ? { ...bare, family: f } : bare) as T; };
+  const provenance = prov ? withFamily(prov) : null;
+  const writer = l.writerModel ? withFamily({ model: l.writerModel }) : l.owner?.kind === 'factory' ? { model: 'unknown' } : null;
   if (!pl.head || !pl.base || !pl.verdict || !sev || sev.some((s) => !['blocker', 'major', 'minor', 'nit'].includes(String(s)))) return silent('review-record-malformed');
   if (c.item?.isPr !== true) return silent('review-record-unobserved');
   // Findings a maintainer already dismissed (same fingerprint, so the same unchanged code) neither gate a merge nor are recorded again.
@@ -326,7 +332,7 @@ function reviewRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const sevs = keepIdx.map((k) => sev[k]) as Array<'blocker' | 'major' | 'minor' | 'nit'>; const fpsKept = fpsIn ? keepIdx.map((k) => fpsIn[k]) : undefined; const gates = c.policy.merge?.gates; const gated = sevs.some((s) => s === 'blocker' || (gates ? gates[s] : true));
   const from = l.state; const to: WorkflowState | null = !['needs-review', 'waiting-checks'].includes(from) ? null : gated ? (l.owner?.kind === 'factory' ? 'needs-rework' : null) : 'merge-ready';
   const move = to && canTransition('pr', from, to).ok ? to : null;
-  return { accept: true, plan: move ? [...project(c.policy, from, move), ...(move === 'needs-rework' ? [note(`Review found ${sevs.filter((s) => s === 'blocker' || (gates ? gates[s] : true)).length} blocking finding(s); this factory pull request returns to rework (cycle accounting is persisted).`)] : [])] : [], apply: (led) => { if (move) moveTo(led, move, undefined, c.now); led.review = { head: pl.head!, base: pl.base!, verdict: pl.verdict!, severities: sevs, ...(fpsKept ? { fingerprints: fpsKept } : {}), policyDigest: pl.policyDigest, ...(prov ? { provenance: prov } : {}), acceptedAt: iso(c.now) }; if (led.forceReview && Date.parse(i.source.observedAt) >= Date.parse(led.forceReview.at)) delete led.forceReview; } };
+  return { accept: true, plan: move ? [...project(c.policy, from, move), ...(move === 'needs-rework' ? [note(`Review found ${sevs.filter((s) => s === 'blocker' || (gates ? gates[s] : true)).length} blocking finding(s); this factory pull request returns to rework (cycle accounting is persisted).`)] : [])] : [], apply: (led) => { if (move) moveTo(led, move, undefined, c.now); led.review = { head: pl.head!, base: pl.base!, verdict: pl.verdict!, severities: sevs, ...(fpsKept ? { fingerprints: fpsKept } : {}), policyDigest: pl.policyDigest, ...(provenance ? { provenance } : {}), ...(writer ? { writer } : {}), acceptedAt: iso(c.now) }; if (led.forceReview && Date.parse(i.source.observedAt) >= Date.parse(led.forceReview.at)) delete led.forceReview; } };
 }
 
 /** `/warden review`: a maintainer asks for a full review of this pull request even though the head is unchanged. The writer only records the request; the next review run on the Mac sees it in the ledger
@@ -403,10 +409,14 @@ function reviewPost(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const gates = c.policy.merge?.gates; const sevs = fs.map((f) => String(f.severity));
   const gated = (s: string) => s === 'blocker' || (gates ? gates[s as 'major' | 'minor' | 'nit'] : true);   // same gates the merge decision uses
   const conclusion = !fs.length ? 'success' as const : sevs.some(gated) ? 'action_required' as const : 'neutral' as const;
-  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; return u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number' ? `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it. ` : ''; };
+  const unconfirmed = (f: Record<string, unknown>) => { const u = f.uncertain as { option?: unknown; confidence?: unknown; minConfidence?: unknown } | undefined; if (!(u?.option === 'maintainer-decides' && typeof u.confidence === 'number' && typeof u.minConfidence === 'number')) return ''; const fp = typeof f.fingerprint === 'string' && /^[0-9a-f]{8,16}$/.test(f.fingerprint) ? f.fingerprint : null;
+    // The maintainer's go/no-go (W-23): acting on the finding is the go; `/warden dismiss` is the no-go the dismiss command already provides, so the comment names it.
+    return `Unconfirmed (confidence ${u.confidence}, below ${u.minConfidence}): a maintainer decides whether to act on it${fp ? `; to decide no-go, comment \`/warden dismiss ${fp}\`` : ''}. `; };
   const line = (f: Record<string, unknown>) => `**${String(f.severity)}**: ${unconfirmed(f)}${String(f.rationale)}\n\nSuggested correction: ${String(f.correction)}`;
-  const inline = fs.filter((f) => f.inline === true).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
-  const rest = fs.filter((f) => f.inline !== true).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
+  // W-21: an inline position is checked against the diff of the commit this review is bound to as the writer observed it now (not the flag the review carried): a line the diff does not show is never posted inline, it goes into the body.
+  const placeable = (f: Record<string, unknown>) => f.inline === true && isInlineable({ path: String(f.path), line: Number(f.line) }, c.pull!.files);
+  const inline = fs.filter(placeable).map((f) => ({ path: String(f.path), line: Number(f.line), body: line(f) }));
+  const rest = fs.filter((f) => !placeable(f)).map((f) => `- \`${String(f.path)}:${String(f.line)}\` ${line(f)}`);
   const omitted = Number.isInteger(pl.omitted) && Number(pl.omitted) > 0 ? Number(pl.omitted) : 0;
   const body = [`AI-assisted review (Warden) of \`${pl.head.slice(0, 8)}\`: ${fs.length ? `${fs.length} finding(s)` : 'no findings'}${omitted ? `, ${omitted} lower-ranked finding(s) are kept in the record and not shown here` : ''}. This is a comment, not an approval or a request for changes; a maintainer decides.`, ...(rest.length ? ['', 'Findings outside the lines this diff shows:', ...rest] : [])].join('\n');
   const summary = fs.length ? `${fs.length} finding(s): ${['blocker', 'major', 'minor', 'nit'].map((s) => [s, sevs.filter((x) => x === s).length] as const).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(', ')}.` : 'No findings.';
@@ -438,7 +448,7 @@ function mergeRequest(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   const v = evaluateMerge(input);
   if (v.action !== 'merge') return silent(`merge-${v.action}:${v.reasons.join('; ')}`);
   const b = bindingFor(input, v);
-  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead }] };
+  return { accept: true, plan: [note(`Merge requested for head ${b.expectedHead.slice(0, 8)} (${v.via}${v.approvalId ? ' ' + v.approvalId : ''}). The merge is bound to that head and recorded only after GitHub confirms it. The review it rests on came from ${l.review?.provenance ? provenanceText(l.review.provenance as Provenance) : 'a session with no recorded provenance'}.`), { t: 'merge', expectedHead: b.expectedHead }, ...project(c.policy, 'merge-ready', 'merged'), { t: 'mark-merged', expectedHead: b.expectedHead, record: { origin: v.origin, attention: groupByClass(attentionFor(pull.files, c.policy.orders.attention, c.policy.boundaries, { origin: v.origin, author: pull.author, maintainers: c.policy.maintainers }).after) } }] };
 }
 
 /** #100: record a per-model auto-merge pause on the control issue's ledger, so every writer reads it. Deterministic origin only; recording is idempotent (the first record is kept). The breaching model's family comes from the trusted config's profile for it, never from the intent: a model with a family pauses that family, one without pauses its exact id. Silent: the control issue gets no comment. */

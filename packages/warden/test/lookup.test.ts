@@ -147,7 +147,7 @@ test('review: an unavailable lookup costs no attempt, is labeled on the record a
     const { store: s3, n: n3 } = pr('e'.repeat(40)); const pull3 = await s3.getPull(n3); await runReview({ store: s3, item: n3, runner: run, kv: kv(), cfg: sizer, stopped: () => false });
     const numbered = pull3.files.reduce((a, f) => a + (f.patch ? numberPatch(f.patch).length : 0), 0); const raw = pull3.files.reduce((a, f) => a + (f.patch?.length ?? 0), 0);
     const sent = run.prompts[run.prompts.length - 1]; const withoutPack = sent.slice(0, sent.indexOf('\n\nREPOSITORY CONTEXT'));
-    const contract = outputContract({ repoContext: false, tools: { allow: ['read'] }, resultSchema: reviewResultSchema }).length + 1;
+    const contract = outputContract({ repoContext: false, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: reviewResultSchema }).length + 1;
     assert.ok(numbered > raw); assert.ok(withoutPack.includes(numberPatch(pull3.files[0].patch)), 'the prompt carries the numbered patch');
     assert.equal(asked, 30_000 - contract - withoutPack.length, 'the context budget is what the measured prompt and the output contract leave of the window');
   } finally { rmSync(root, { recursive: true, force: true }); fx.cleanup(); }

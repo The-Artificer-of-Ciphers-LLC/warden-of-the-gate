@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundaryClassesOf, boundaryHits, dependencyChanges, pathMatches } from '../src/verify/boundary.ts';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadWarden } from '../src/config/load.ts';
+import { renderDecisionCard } from '../src/factory/decision-card.ts';
+import { newLedger } from '../src/state/model.ts';
+import { DEFAULT_BOUNDARY_CLASSES, boundaryClassesOf, boundaryHits, dependencyChanges, pathMatches } from '../src/verify/boundary.ts';
 
 /** ADR 0015: boundary classes decide the door; detection is path globs plus two patch-aware detectors. */
 const f = (path: string, status = 'modified', patch = '') => ({ path, status, patch });
@@ -50,4 +56,16 @@ test('other ecosystems: go.mod, requirements.txt, Cargo.toml and Gemfile new and
   assert.deepEqual(dependencyChanges(p(["gem 'rails', '~> 6.1'"], ["gem 'rails', '~> 7.0'"]), 'Gemfile'), ['major-version change of rails: 6.1 -> 7.0']);
   assert.deepEqual(classes([f('services/core/go.mod', 'modified', p([], ['\tgithub.com/x/y v1.2.3']))]), ['dependency']); assert.deepEqual(classes([f('go.sum', 'modified', p([], ['x']))]), []);
   assert.deepEqual(classes([f('pyproject.toml', 'modified', p([], ['x']))], { dependency: ['pyproject.toml'] }), ['dependency'], 'a configured manifest that is not parsed counts on any change');
+});
+
+/** W-30 acceptance: classes are configurable in `.github/warden.yml` with the defaults shipped; a repository names its shared components there, and a change to one then produces a card. */
+const wardenYml = (extra: string) => { const d = mkdtempSync(join(tmpdir(), 'warden-bnd-')); mkdirSync(join(d, '.github')); writeFileSync(join(d, '.github/warden.yml'), `schemaVersion: 1\nrepository: acme/widgets\nmaintainers: [m1]\n${extra}`); return loadWarden(d); };
+test('W-30: warden.yml ships the default classes with no setting, and a configured shared-component class makes a change to it produce a one-way-door card', () => {
+  const none = wardenYml(''); assert.ok(none.ok, none.errors.join()); assert.deepEqual(none.value!.boundaries.classes, DEFAULT_BOUNDARY_CLASSES, 'no setting: the defaults ship');
+  const cfg = wardenYml('boundaries:\n  classes:\n    shared-component: ["src/shared/"]\n'); assert.ok(cfg.ok, cfg.errors.join()); const classes = cfg.value!.boundaries.classes;
+  assert.deepEqual(classes['shared-component'], ['src/shared/']); assert.deepEqual(classes['database-schema'], DEFAULT_BOUNDARY_CLASSES['database-schema'], 'the other defaults stay');
+  const pull = { number: 7, head: 'h'.repeat(12), base: 'b'.repeat(12), title: 'Restyle Button', author: 'c', draft: false, state: 'open' as const, merged: false, approvals: [], ci: 'passing' as const, files: [{ path: 'src/shared/ui/Button.tsx', status: 'modified', patch: '@@ -1 +1 @@\n+x' }] };
+  const ledger = newLedger('acme/widgets', 7, 'pr');
+  assert.match(renderDecisionCard({ repo: 'acme/widgets', pr: pull, ledger, boundaries: DEFAULT_BOUNDARY_CLASSES }), /Two-way door/, 'by default the class names nothing, so it cannot trigger');
+  assert.match(renderDecisionCard({ repo: 'acme/widgets', pr: pull, ledger, boundaries: classes }), /One-way door\.[^\n]*shared-component/);
 });

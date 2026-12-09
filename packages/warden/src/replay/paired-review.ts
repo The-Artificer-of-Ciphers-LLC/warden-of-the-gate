@@ -54,7 +54,7 @@ export async function runPairedReview(o: {
   mkdirSync(o.output, { mode: 0o700 });
   save(join(o.output, 'schedule.json'), { order: o.order, caseId: id, base, head, caseSha256: hash(o.review), investigationSha256: hash(investigation),
     executionSha256: hash(o.execution), model: o.model, runner: o.runner.name, acceptedRunnerVersions: o.runner.pinnedVersion,
-    budgets: o.budgets, configuration: o.configuration, maxAttempts: 'live default', schemaRepairRounds: 1 });
+    budgets: o.budgets, configuration: o.configuration, maxAttempts: 'live default', schemaRepairRounds: null });
   save(join(o.output, 'investigation.json'), investigation);
   save(join(o.output, 'execution.json'), o.execution);
   save(join(o.output, 'status.json'), { state: 'running', completed: 0 });

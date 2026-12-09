@@ -7,7 +7,7 @@ import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
 import { outputContract, repairPrompt } from './agent-runner.ts';
-import type { AgentRunner, BudgetMonitor, PreflightReport, SessionRequest, SessionResult } from './agent-runner.ts';
+import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
@@ -24,17 +24,20 @@ const HARDEN_ENV: Record<string, string> = {
 };
 const DENY_ALL = { action: '*', resource: '*', effect: 'deny' as const };
 /** The id Warden registers its one configured model server under. It must not be an id OpenCode already knows: OpenCode merges a config provider into a
- *  built-in one of the same id, so the old id `lmstudio` pulled OpenCode's LM Studio catalogue models in beside the configured one. mlx-serve is the MVP
+ *  built-in one of the same id, so Warden's former provider id (the one OpenCode itself ships for a local model server) pulled OpenCode's catalogue models for that server in beside the configured one. mlx-serve is the MVP
  *  server (owner, 2026-11-28: "we are only using mlx-serve"), but the provider is the plain OpenAI-compatible endpoint at `baseURL`, whatever serves it. */
 export const LOCAL_PROVIDER_ID = 'mlx-serve';
 export const LOCAL_PROVIDER_NAME = 'mlx-serve (local)';
-/** OpenCode's built-in local providers, which discover models on their own default ports. Denied by policy so the configured model is the only one registered. */
-export const BUILTIN_LOCAL_PROVIDERS = ['lmstudio', 'ollama'] as const;
+/** OpenCode's built-in local provider that Warden denies by policy. The allowlist is the real containment: `judgeRouting` refuses any enabled provider other than the configured one, so
+ *  no further built-in id is named here. Live check (OpenCode 2.4.1, mlx-serve on :11234, a stand-in server on OpenCode's default LM Studio port): with no deny entry for that provider
+ *  OpenCode registered only the configured provider, so the entry was dropped. */
+export const BUILTIN_LOCAL_PROVIDERS = ['ollama'] as const;
 
 /** `reply-rejected`: a final reply that failed to parse or to fit the schema, kept for diagnosis. Emitted only to an opt-in trace sink (never to reports): `text` is the reply
  *  whole, `error` the parse or schema problem handed to the repair prompt. */
 export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages'; messages: unknown[] }
-  | { kind: 'reply-rejected'; round: number; error: string; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
+  | { kind: 'reply'; round: number; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } }
+  | { kind: 'reply-rejected'; round: number; /** `empty`: no text at all; `unparseable`: text with no parseable JSON object; `schema`: JSON the validator rejected (`error` is the validator's message). */ reason: 'empty' | 'unparseable' | 'schema'; error: string; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
 /** `prompt-only` (default): the schema is only in the prompt. `json-schema`: tool-less tasks also send `response_format` json_schema (server-side grammar); Ajv stays the gate. */
 export type StructuredOutputMode = 'prompt-only' | 'json-schema';
 export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** ADR 0033: the effective interaction profile (config/profile.ts). It fills what an explicit option leaves unset: window, sampling, structured-output mode (with its target, task list and withTools rule) and the reasoning effort sent to the server. An explicit option wins (a `--context-limit` flag is recorded as an override in the profile itself). Reported in the preflight for provenance. */ profile?: EffectiveProfile | null; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
@@ -104,12 +107,21 @@ export function nestingProblem(s: string): string | undefined {
   return stack.length ? `unclosed ${stack.length}, missing ${stack.toReversed().map((x) => `'${x}'`).join(' ')} at end of ${s.length} chars` : undefined;
 }
 
-export function extractJson(text: string): { value?: unknown; error?: string } {
-  const t = text.trim(); const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)` };
+/** Tool-call markup a model writes as text when its tool call is not one the session can run (`<tool_call><function=...>`): its braces are arguments, never the answer. */
+const MARKUP_BLOCK = /<tool_call>[\s\S]*?(?:<\/tool_call>|$)|<function=[\s\S]*?(?:<\/function>|$)/g;
+export function extractJson(text: string): { value?: unknown; error?: string; fault?: ReplyFault } {
+  let t = text.trim();
+  const markupAt = t.search(/<tool_call>|<function=/); const firstBrace = t.indexOf('{');
+  const stripped = markupAt >= 0 && (firstBrace < 0 || markupAt < firstBrace) ? t.replace(MARKUP_BLOCK, '').trim() : t;   // markup inside a JSON string (after the first brace) is the answer's own text
+  if (stripped !== t) {   // an object that follows the markup is still read; braces inside the markup never are
+    if (stripped.indexOf('{') < 0) return { error: `the reply is tool-call markup, not a JSON object (${t.length} chars)`, fault: 'markup' };
+    t = stripped;
+  }
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)`, fault: 'prose' };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
-  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}` }; }
+  try { return { value: JSON.parse(candidate) }; } catch (e) { const nesting = nestingProblem(fence ? candidate : t.slice(t.indexOf('{'))); return { error: `${(e as Error).message}${nesting ? `; ${nesting}` : ''}`, ...(nesting?.startsWith('unclosed') || nesting?.startsWith('unterminated') ? { fault: 'truncated' as const } : {}) }; }
 }
 
 /** What a session's assistant turns held, in one short line, for a rejection reason: a model-turn budget hit in a session with no tools says nothing by itself,
@@ -142,6 +154,7 @@ export function judgeRouting(prov: ApiReply, def: ApiReply, expectedModel: strin
   const reasons: string[] = []; const providers = (Array.isArray(prov.body?.data) ? prov.body.data : []) as any[];
   for (const p of providers.filter((x) => x.activation === 'enabled')) {
     const c = classifyBaseURL(String(p.settings?.baseURL ?? '')); if (!c.local) reasons.push(`enabled provider "${p.id}" is non-local (${c.reason})`);
+    if (p.id !== expectedProvider) reasons.push(`enabled provider "${p.id}" is not Warden's "${expectedProvider}" (only the configured provider may be enabled)`);
   }
   if (def.status !== 200 || !def.body?.data) {
     const loading = prov.status === 200 && def.status === 200 && reasons.length === 0;   // providers or models may still be loading
@@ -304,11 +317,13 @@ export class OpenCodeRunner implements AgentRunner {
       const onAbort = () => { interrupted = true; void s!.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); };
       if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
       const seen = new Set<string>(); const key = (m: any) => String(m.id ?? JSON.stringify(m));   // messages of earlier rounds, by id (the API's ordering is not relied on)
-      // One bounded REPAIR round: a model may end its turn with prose or a tool call that cannot run here (this session has no such tool) instead of the JSON object.
-      // It is told once, in the same session, to answer with the object only; the second reply is judged exactly like the first.
+      // REPAIR rounds: a model may end its turn with prose, tool-call markup or a reply the check rejects instead of a conforming JSON object.
+      // Each is told in the same session exactly what was wrong (repairPrompt); every repaired reply is judged like the first. No round count is set (the evidence: 9 of 48 rejected
+      // replies were second replies, 8 of them citation or parse faults that a second repair could name): the session ends as its turns do (budgets, abort), or when a reply repeats the previous
+      // rejected one word for word, since a further identical prompt would tell the model nothing new.
       const dbg = (round: number, ms: any[]) => { if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug ${JSON.stringify({ wallMs: Date.now() - t0, round, messages: ms.map((m) => { const { content, ...rest } = m; return { ...rest, parts: (content ?? []).map((c: any) => ({ type: c.type, chars: JSON.stringify(c).length, ...(c.type === 'tool' ? { head: JSON.stringify(c) } : {}), ...(process.env.WARDEN_RUNNER_DEBUG === 'full' && (c.type === 'reasoning' || c.type === 'text') ? { text: String(c.text ?? '') } : {}) })) }; }) })}\n`); };
-      let nudged = false; let selfInterrupt = false; let lastTrace = '';
-      for (let round = 0; round < 2; round++) {
+      let nudged = false; let selfInterrupt = false; let lastTrace = ''; let lastRejected: string | undefined;
+      for (let round = 0; ; round++) {
         let msgs: any[] = []; let idle: any;
         while (!idle) {
           const r = await s.api('GET', `/api/session/${sid}/message`); msgs = (r.body?.data ?? []) as any[];
@@ -341,23 +356,26 @@ export class OpenCodeRunner implements AgentRunner {
         lastFinish = typeof final?.finish === 'string' ? final.finish : undefined;
         lastTokens = final?.tokens && typeof final.tokens === 'object' ? { input: Number(final.tokens.input ?? 0), output: Number(final.tokens.output ?? 0), reasoning: Number(final.tokens.reasoning ?? 0) } : undefined;
         const j = extractJson(text); const misfit = !j.error && req.check ? req.check(j.value) : null;
-        if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, error: (j.error ?? misfit)!, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
-        if (!j.error && (!misfit || round > 0)) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit after the repair round goes to the caller's validator, which rejects it with its own message
-        if (round === 0) {
+        this.trace?.({ kind: 'reply', round, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
+        if (j.error || misfit) this.trace?.({ kind: 'reply-rejected', round, reason: misfit ? 'schema' : text.length === 0 ? 'empty' : 'unparseable', error: (j.error ?? misfit)!, chars: text.length, text, ...(lastFinish ? { finishReason: lastFinish } : {}), ...(lastTokens ? { tokens: lastTokens } : {}) });
+        if (!j.error && !misfit) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };
+        const repeated = lastRejected === text;   // the same reply again: another identical prompt would add nothing, so the caller's validator judges it (a misfit) or the attempt fails (unparseable)
+        if (!repeated) {
+          lastRejected = text;
           for (const m of msgs) seen.add(key(m));
-          const text = repairPrompt(misfit ?? undefined, j.error);
-          this.trace?.({ kind: 'prompt', text });
-          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text });
+          const ask = repairPrompt(misfit ?? undefined, j.error, j.fault);
+          this.trace?.({ kind: 'prompt', text: ask });
+          const rp = await s.api('POST', `/api/session/${sid}/prompt`, { text: ask });
           if (rp.status !== 200) return { outcome: 'failed', reason: `repair prompt ${rp.status}`, usage: usage() };
           created = (rp.body.data.time?.created ?? 0) - 1; if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true });
           continue;
         }
+        if (!j.error) return { outcome: 'completed', structuredOutput: j.value, usage: usage() };   // a misfit that repeats goes to the caller's validator, which rejects it with its own message
         // Say what the reply actually contained: an empty final text next to reasoning parts is a different failure from malformed JSON.
         const parts = mine.flatMap((m) => (m.content ?? []) as Array<{ type: string }>); const kinds = new Map<string, number>(); for (const c of parts) kinds.set(c.type, (kinds.get(c.type) ?? 0) + 1);
-        const shape = `after one repair round; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
+        const shape = `after ${round} repair round${round === 1 ? '' : 's'}, the last reply identical to the one before it; assistant parts: ${[...kinds].map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}; text chars ${text.length}`;
         return { outcome: 'failed', reason: `reply was not JSON: ${j.error} (${shape})`, usage: usage() };
       }
-      return { outcome: 'failed', reason: 'no reply', usage: usage() };
     } catch (e) { return { outcome: signal.aborted ? 'interrupted' : 'failed', reason: String((e as Error).message), usage: usage() }; }
     finally { await s?.stop(); }
   }

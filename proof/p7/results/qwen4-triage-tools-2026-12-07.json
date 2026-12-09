@@ -1,0 +1,4325 @@
+{
+ "run": "2026-12-07",
+ "issue": 112,
+ "what": "triage-only replay, 30 cases, leak-free issue-time packets (labels plus comments that do not state the outcome); three runs with the default tools (read, glob, grep over a read-only snapshot at the repository state when the issue was created) and one run with --patch-only, same day, same set, same policy copy",
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "ownerReviewed": false,
+ "setFileSha256": "d897b47ab784f51afa6f8e128a9208a2bf582b0515b0c314085b3e142e615056",
+ "baseRule": "base = the newest commit on origin/next of the lookup clone whose commit time is at or before the issue created_at (git rev-list -1 --before=created_at origin/next)",
+ "harness": "origin/main f98802c (PR 295 merged)",
+ "concurrency": "the runs overlapped: tools1 with patch and tools2 and tools3 for most of its time, and all with another worker's two review replays on the same server: wall times are not comparable",
+ "agreement": {
+  "tools1": 20,
+  "tools2": 20,
+  "tools3": 21,
+  "patch": 21
+ },
+ "den": 30,
+ "priorAgreementSameSet": {
+  "leakFree": [
+   18,
+   18
+  ],
+  "contextFree1207": 19,
+  "contextFreeEarlier": [
+   18,
+   18,
+   18
+  ]
+ },
+ "measured": {
+  "tools1": {
+   "sessions": 34,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 16,
+    "p95": 32,
+    "max": 49
+   },
+   "toolCalls": {
+    "median": 28,
+    "p95": 45,
+    "max": 69
+   },
+   "wallMs": {
+    "median": 637534,
+    "p95": 1514261,
+    "max": 1632450
+   },
+   "promptChars": {
+    "median": 8457,
+    "p95": 11414,
+    "max": 11755
+   },
+   "inputTokens": {
+    "median": 10243,
+    "p95": 17419,
+    "max": 19020
+   },
+   "outputTokens": {
+    "median": 6048,
+    "p95": 11007,
+    "max": 11216
+   }
+  },
+  "tools2": {
+   "sessions": 33,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 17,
+    "p95": 29,
+    "max": 40
+   },
+   "toolCalls": {
+    "median": 29,
+    "p95": 48,
+    "max": 62
+   },
+   "wallMs": {
+    "median": 603791,
+    "p95": 1195671,
+    "max": 1220391
+   },
+   "promptChars": {
+    "median": 8315,
+    "p95": 11414,
+    "max": 11755
+   },
+   "inputTokens": {
+    "median": 12898,
+    "p95": 25495,
+    "max": 72053
+   },
+   "outputTokens": {
+    "median": 6139,
+    "p95": 12410,
+    "max": 14257
+   }
+  },
+  "tools3": {
+   "sessions": 32,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 17,
+    "p95": 29,
+    "max": 37
+   },
+   "toolCalls": {
+    "median": 27,
+    "p95": 49,
+    "max": 58
+   },
+   "wallMs": {
+    "median": 633947,
+    "p95": 1568635,
+    "max": 2072061
+   },
+   "promptChars": {
+    "median": 8315,
+    "p95": 11414,
+    "max": 11755
+   },
+   "inputTokens": {
+    "median": 11963,
+    "p95": 23086,
+    "max": 39208
+   },
+   "outputTokens": {
+    "median": 6740,
+    "p95": 19439,
+    "max": 23932
+   }
+  },
+  "patch": {
+   "sessions": 30,
+   "budgetHit": 0,
+   "modelTurns": {
+    "median": 1,
+    "p95": 2,
+    "max": 2
+   },
+   "toolCalls": {
+    "median": 0,
+    "p95": 0,
+    "max": 0
+   },
+   "wallMs": {
+    "median": 98374,
+    "p95": 194566,
+    "max": 631704
+   },
+   "promptChars": {
+    "median": 7003,
+    "p95": 10154,
+    "max": 10495
+   },
+   "inputTokens": {
+    "median": 2302,
+    "p95": 3037,
+    "max": 3198
+   },
+   "outputTokens": {
+    "median": 3047,
+    "p95": 7600,
+    "max": 19813
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "issue-4869",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 2,
+    "sessions": 2,
+    "toolCalls": 26,
+    "toolsByName": {
+     "read": 10,
+     "grep": 14,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 26
+    },
+    "toolCallsPerAttempt": [
+     14,
+     12
+    ],
+    "modelTurns": 16,
+    "wallS": 565,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 14,
+    "toolsByName": {
+     "read": 6,
+     "grep": 7,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 14
+    },
+    "toolCallsPerAttempt": [
+     14
+    ],
+    "modelTurns": 9,
+    "wallS": 343,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "toolsByName": {
+     "grep": 13,
+     "read": 12,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 27
+    },
+    "toolCallsPerAttempt": [
+     27
+    ],
+    "modelTurns": 17,
+    "wallS": 702,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 2,
+    "wallS": 139,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "unparseable"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "63edc777e67a1021dbfa59628534d6d2b104f160",
+   "issueCreatedAt": "2026-09-19T05:41:13Z"
+  },
+  {
+   "id": "issue-5004",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 36,
+    "toolsByName": {
+     "grep": 22,
+     "read": 10,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 36
+    },
+    "toolCallsPerAttempt": [
+     36
+    ],
+    "modelTurns": 21,
+    "wallS": 1143,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 3,
+    "sessions": 3,
+    "toolCalls": 122,
+    "toolsByName": {
+     "read": 55,
+     "grep": 56,
+     "glob": 11
+    },
+    "toolStatus": {
+     "completed": 121,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     45,
+     37,
+     40
+    ],
+    "modelTurns": 75,
+    "wallS": 3429,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation names no path"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation names no path"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation names no path"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation names no path"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     },
+     {
+      "attempt": 2,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "toolsByName": {
+     "grep": 14,
+     "read": 11,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 28
+    },
+    "toolCallsPerAttempt": [
+     28
+    ],
+    "modelTurns": 18,
+    "wallS": 570,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 130,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "b3a055c07d6577f5bcbce8d360653ddd6979d1c5",
+   "issueCreatedAt": "2026-09-26T11:13:29Z"
+  },
+  {
+   "id": "issue-5061",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "toolsByName": {
+     "grep": 13,
+     "read": 8,
+     "glob": 7
+    },
+    "toolStatus": {
+     "completed": 27,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     28
+    ],
+    "modelTurns": 13,
+    "wallS": 535,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "toolsByName": {
+     "read": 13,
+     "grep": 11,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 27,
+     "error: path/file not found": 2
+    },
+    "toolCallsPerAttempt": [
+     29
+    ],
+    "modelTurns": 17,
+    "wallS": 437,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "toolsByName": {
+     "read": 11,
+     "grep": 10,
+     "glob": 6
+    },
+    "toolStatus": {
+     "completed": 26,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     27
+    ],
+    "modelTurns": 14,
+    "wallS": 701,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 195,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "0eef30b4950252675fafa6333c74730273d68be1",
+   "issueCreatedAt": "2026-09-27T23:09:15Z"
+  },
+  {
+   "id": "issue-5189",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "toolsByName": {
+     "grep": 3,
+     "read": 10,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 18
+    },
+    "toolCallsPerAttempt": [
+     18
+    ],
+    "modelTurns": 10,
+    "wallS": 347,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 15,
+    "toolsByName": {
+     "grep": 8,
+     "read": 6,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 14,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     15
+    ],
+    "modelTurns": 9,
+    "wallS": 229,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 16,
+    "toolsByName": {
+     "read": 7,
+     "grep": 6,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 16
+    },
+    "toolCallsPerAttempt": [
+     16
+    ],
+    "modelTurns": 9,
+    "wallS": 355,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 94,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "af464656e9e71e0912121f46cd15596708ab6872",
+   "issueCreatedAt": "2026-10-03T01:55:55Z"
+  },
+  {
+   "id": "issue-5321",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 21,
+    "toolsByName": {
+     "grep": 10,
+     "read": 10,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 21
+    },
+    "toolCallsPerAttempt": [
+     21
+    ],
+    "modelTurns": 13,
+    "wallS": 923,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "toolsByName": {
+     "read": 12,
+     "grep": 9,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 23
+    },
+    "toolCallsPerAttempt": [
+     23
+    ],
+    "modelTurns": 14,
+    "wallS": 979,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 20,
+    "toolsByName": {
+     "read": 11,
+     "grep": 7,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 20
+    },
+    "toolCallsPerAttempt": [
+     20
+    ],
+    "modelTurns": 12,
+    "wallS": 869,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 101,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "needs-info",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": false,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "b747aca5b1dcff699c36d90c5b9fca0ec6354c1c",
+   "issueCreatedAt": "2026-10-11T14:57:45Z"
+  },
+  {
+   "id": "issue-5451",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 3,
+    "sessions": 3,
+    "toolCalls": 64,
+    "toolsByName": {
+     "read": 37,
+     "grep": 24,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 64
+    },
+    "toolCallsPerAttempt": [
+     25,
+     19,
+     20
+    ],
+    "modelTurns": 39,
+    "wallS": 1576,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "unparseable"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 2,
+      "reason": "unparseable"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     },
+     {
+      "attempt": 2,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "toolsByName": {
+     "grep": 13,
+     "read": 13,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 28
+    },
+    "toolCallsPerAttempt": [
+     28
+    ],
+    "modelTurns": 19,
+    "wallS": 578,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 2,
+    "sessions": 2,
+    "toolCalls": 47,
+    "toolsByName": {
+     "grep": 19,
+     "read": 23,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 47
+    },
+    "toolCallsPerAttempt": [
+     27,
+     20
+    ],
+    "modelTurns": 32,
+    "wallS": 1181,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 99,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "00784ae9664780d1f3e654bfdaf20df054c96073",
+   "issueCreatedAt": "2026-10-15T19:48:17Z"
+  },
+  {
+   "id": "issue-5553",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "toolsByName": {
+     "grep": 10,
+     "read": 13,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 24
+    },
+    "toolCallsPerAttempt": [
+     24
+    ],
+    "modelTurns": 16,
+    "wallS": 797,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 25,
+    "toolsByName": {
+     "read": 13,
+     "grep": 11,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 25
+    },
+    "toolCallsPerAttempt": [
+     25
+    ],
+    "modelTurns": 16,
+    "wallS": 606,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "toolsByName": {
+     "grep": 12,
+     "read": 17,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 30
+    },
+    "toolCallsPerAttempt": [
+     30
+    ],
+    "modelTurns": 18,
+    "wallS": 1154,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 92,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "184255fbc02267ed8e5642f0a1f45968f1d98a0a",
+   "issueCreatedAt": "2026-10-19T21:46:25Z"
+  },
+  {
+   "id": "issue-5726",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "not-actionable",
+    "kind": "other",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "toolsByName": {
+     "read": 14,
+     "grep": 12,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 29
+    },
+    "toolCallsPerAttempt": [
+     29
+    ],
+    "modelTurns": 16,
+    "wallS": 853,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 48,
+    "toolsByName": {
+     "read": 27,
+     "grep": 19,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 48
+    },
+    "toolCallsPerAttempt": [
+     48
+    ],
+    "modelTurns": 26,
+    "wallS": 906,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "toolsByName": {
+     "grep": 20,
+     "read": 19,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 41
+    },
+    "toolCallsPerAttempt": [
+     41
+    ],
+    "modelTurns": 25,
+    "wallS": 1212,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 142,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "not-actionable",
+     "likely-bug",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": false,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "2d8af6509b67f64e97c5923130c1a0f4c686f143",
+   "issueCreatedAt": "2026-10-26T00:21:08Z"
+  },
+  {
+   "id": "issue-5857",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 7,
+    "toolsByName": {
+     "read": 4,
+     "grep": 2,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 7
+    },
+    "toolCallsPerAttempt": [
+     7
+    ],
+    "modelTurns": 5,
+    "wallS": 409,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 2,
+    "sessions": 2,
+    "toolCalls": 23,
+    "toolsByName": {
+     "grep": 9,
+     "read": 11,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 23
+    },
+    "toolCallsPerAttempt": [
+     13,
+     10
+    ],
+    "modelTurns": 16,
+    "wallS": 783,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 8,
+    "toolsByName": {
+     "read": 4,
+     "grep": 3,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 8
+    },
+    "toolCallsPerAttempt": [
+     8
+    ],
+    "modelTurns": 5,
+    "wallS": 249,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 64,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "3730c670477f644eeac1377b6dfc50ee4f99bad0",
+   "issueCreatedAt": "2026-11-03T08:27:17Z"
+  },
+  {
+   "id": "issue-5960",
+   "expect": "likely-bug",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 45,
+    "toolsByName": {
+     "grep": 19,
+     "read": 19,
+     "glob": 7
+    },
+    "toolStatus": {
+     "completed": 45
+    },
+    "toolCallsPerAttempt": [
+     45
+    ],
+    "modelTurns": 32,
+    "wallS": 1326,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "toolsByName": {
+     "read": 12,
+     "grep": 16,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 30
+    },
+    "toolCallsPerAttempt": [
+     30
+    ],
+    "modelTurns": 17,
+    "wallS": 1059,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 2,
+    "sessions": 2,
+    "toolCalls": 90,
+    "toolsByName": {
+     "grep": 36,
+     "read": 39,
+     "glob": 15
+    },
+    "toolStatus": {
+     "completed": 90
+    },
+    "toolCallsPerAttempt": [
+     41,
+     49
+    ],
+    "modelTurns": 49,
+    "wallS": 2705,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: other"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 62,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "53f596cb2b700c7248532f621baf146a0a99a966",
+   "issueCreatedAt": "2026-11-06T19:03:56Z"
+  },
+  {
+   "id": "issue-2856",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 25,
+    "toolsByName": {
+     "read": 12,
+     "grep": 10,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 25
+    },
+    "toolCallsPerAttempt": [
+     25
+    ],
+    "modelTurns": 14,
+    "wallS": 672,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 19,
+    "toolsByName": {
+     "read": 10,
+     "grep": 6,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 19
+    },
+    "toolCallsPerAttempt": [
+     19
+    ],
+    "modelTurns": 10,
+    "wallS": 828,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "toolsByName": {
+     "grep": 11,
+     "read": 14,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 27
+    },
+    "toolCallsPerAttempt": [
+     27
+    ],
+    "modelTurns": 17,
+    "wallS": 813,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "unparseable"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 83,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "0408276791e62f70d98ee81e189a114c199278a9",
+   "issueCreatedAt": "2026-07-30T13:56:41Z"
+  },
+  {
+   "id": "issue-3241",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "toolsByName": {
+     "grep": 19,
+     "read": 14,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 38
+    },
+    "toolCallsPerAttempt": [
+     38
+    ],
+    "modelTurns": 19,
+    "wallS": 1282,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 26,
+    "toolsByName": {
+     "read": 9,
+     "grep": 12,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 26
+    },
+    "toolCallsPerAttempt": [
+     26
+    ],
+    "modelTurns": 13,
+    "wallS": 531,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "toolsByName": {
+     "read": 11,
+     "grep": 16,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 30
+    },
+    "toolCallsPerAttempt": [
+     30
+    ],
+    "modelTurns": 17,
+    "wallS": 867,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 126,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "c75ce93be9d37132cdf710341d8a0baeb586c6d5",
+   "issueCreatedAt": "2026-08-09T15:04:48Z"
+  },
+  {
+   "id": "issue-3534",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "toolsByName": {
+     "grep": 22,
+     "glob": 5,
+     "read": 14
+    },
+    "toolStatus": {
+     "completed": 40,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     41
+    ],
+    "modelTurns": 26,
+    "wallS": 629,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 41,
+    "toolsByName": {
+     "grep": 24,
+     "read": 13,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 41
+    },
+    "toolCallsPerAttempt": [
+     41
+    ],
+    "modelTurns": 25,
+    "wallS": 714,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "toolsByName": {
+     "read": 13,
+     "glob": 2,
+     "grep": 18
+    },
+    "toolStatus": {
+     "completed": 33
+    },
+    "toolCallsPerAttempt": [
+     33
+    ],
+    "modelTurns": 22,
+    "wallS": 620,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 98,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal",
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "8fc88f663dcb3461587a6681db7d5962f9b57dca",
+   "issueCreatedAt": "2026-08-15T03:24:11Z"
+  },
+  {
+   "id": "issue-4039",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": [
+      "schema"
+     ]
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 19,
+    "toolsByName": {
+     "grep": 11,
+     "read": 5,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 19
+    },
+    "toolCallsPerAttempt": [
+     19
+    ],
+    "modelTurns": 10,
+    "wallS": 356,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: other"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 37,
+    "toolsByName": {
+     "grep": 17,
+     "read": 13,
+     "glob": 7
+    },
+    "toolStatus": {
+     "completed": 37
+    },
+    "toolCallsPerAttempt": [
+     37
+    ],
+    "modelTurns": 21,
+    "wallS": 543,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 26,
+    "toolsByName": {
+     "read": 10,
+     "grep": 10,
+     "glob": 6
+    },
+    "toolStatus": {
+     "completed": 26
+    },
+    "toolCallsPerAttempt": [
+     26
+    ],
+    "modelTurns": 14,
+    "wallS": 408,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 93,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "3c08315a5e1bc8eabda740fe746c384741587d0a",
+   "issueCreatedAt": "2026-08-29T13:48:26Z"
+  },
+  {
+   "id": "issue-4521",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "not-actionable",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "not-actionable",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "toolsByName": {
+     "grep": 15,
+     "read": 13,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 33
+    },
+    "toolCallsPerAttempt": [
+     33
+    ],
+    "modelTurns": 15,
+    "wallS": 656,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 33,
+    "toolsByName": {
+     "grep": 17,
+     "read": 11,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 33
+    },
+    "toolCallsPerAttempt": [
+     33
+    ],
+    "modelTurns": 15,
+    "wallS": 531,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "toolsByName": {
+     "grep": 11,
+     "read": 9,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 22
+    },
+    "toolCallsPerAttempt": [
+     22
+    ],
+    "modelTurns": 10,
+    "wallS": 547,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 111,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal",
+     "not-actionable"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "423f38e655195cddfd4288a098a31d0f86df5502",
+   "issueCreatedAt": "2026-09-08T01:52:50Z"
+  },
+  {
+   "id": "issue-5560",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "toolsByName": {
+     "grep": 4,
+     "glob": 4,
+     "read": 10
+    },
+    "toolStatus": {
+     "completed": 18
+    },
+    "toolCallsPerAttempt": [
+     18
+    ],
+    "modelTurns": 9,
+    "wallS": 449,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 34,
+    "toolsByName": {
+     "grep": 10,
+     "read": 15,
+     "glob": 9
+    },
+    "toolStatus": {
+     "completed": 33,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     34
+    ],
+    "modelTurns": 18,
+    "wallS": 440,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 16,
+    "toolsByName": {
+     "grep": 6,
+     "read": 8,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 16
+    },
+    "toolCallsPerAttempt": [
+     16
+    ],
+    "modelTurns": 10,
+    "wallS": 407,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 154,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "184255fbc02267ed8e5642f0a1f45968f1d98a0a",
+   "issueCreatedAt": "2026-10-20T00:47:29Z"
+  },
+  {
+   "id": "issue-73",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "not-actionable",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "not-actionable",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "not-actionable",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "not-actionable",
+    "kind": "other",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 12,
+    "toolsByName": {
+     "read": 4,
+     "grep": 6,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 12
+    },
+    "toolCallsPerAttempt": [
+     12
+    ],
+    "modelTurns": 8,
+    "wallS": 271,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "not-actionable",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 13,
+    "toolsByName": {
+     "read": 7,
+     "grep": 4,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 13
+    },
+    "toolCallsPerAttempt": [
+     13
+    ],
+    "modelTurns": 9,
+    "wallS": 259,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "not-actionable",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 12,
+    "toolsByName": {
+     "read": 4,
+     "grep": 4,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 12
+    },
+    "toolCallsPerAttempt": [
+     12
+    ],
+    "modelTurns": 7,
+    "wallS": 1204,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "not-actionable",
+    "kind": "other",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 54,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "not-actionable"
+    ],
+    "toolsAnswers": [
+     "not-actionable",
+     "not-actionable",
+     "not-actionable"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "e1582a5f1bdc015db1840c27a70cb409fb87d877",
+   "issueCreatedAt": "2026-05-22T12:08:53Z"
+  },
+  {
+   "id": "issue-1451",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 2,
+    "sessions": 2,
+    "toolCalls": 63,
+    "toolsByName": {
+     "grep": 35,
+     "glob": 11,
+     "read": 17
+    },
+    "toolStatus": {
+     "completed": 63
+    },
+    "toolCallsPerAttempt": [
+     29,
+     34
+    ],
+    "modelTurns": 36,
+    "wallS": 1078,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     },
+     {
+      "attempt": 2,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [
+     {
+      "attempt": 1,
+      "outcome": "rejected"
+     }
+    ],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "toolsByName": {
+     "grep": 15,
+     "read": 11,
+     "glob": 6
+    },
+    "toolStatus": {
+     "completed": 32
+    },
+    "toolCallsPerAttempt": [
+     32
+    ],
+    "modelTurns": 17,
+    "wallS": 607,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 39,
+    "toolsByName": {
+     "read": 15,
+     "grep": 13,
+     "glob": 11
+    },
+    "toolStatus": {
+     "completed": 39
+    },
+    "toolCallsPerAttempt": [
+     39
+    ],
+    "modelTurns": 19,
+    "wallS": 621,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 118,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "1abebbf4fd5698555b1fd74c1e20c54600185da5",
+   "issueCreatedAt": "2026-06-19T04:02:31Z"
+  },
+  {
+   "id": "issue-2613",
+   "expect": "feature-proposal",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "toolsByName": {
+     "grep": 18,
+     "read": 7,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 28,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     29
+    ],
+    "modelTurns": 14,
+    "wallS": 424,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "toolsByName": {
+     "grep": 21,
+     "glob": 5,
+     "read": 9
+    },
+    "toolStatus": {
+     "completed": 35
+    },
+    "toolCallsPerAttempt": [
+     35
+    ],
+    "modelTurns": 19,
+    "wallS": 486,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 19,
+    "toolsByName": {
+     "grep": 11,
+     "read": 6,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 19
+    },
+    "toolCallsPerAttempt": [
+     19
+    ],
+    "modelTurns": 11,
+    "wallS": 458,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 118,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "7e1c736a3e743326ba27f359c8b75bc3db803a1f",
+   "issueCreatedAt": "2026-07-24T17:39:02Z"
+  },
+  {
+   "id": "issue-2696",
+   "expect": "not-actionable",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 59,
+    "toolsByName": {
+     "grep": 36,
+     "read": 20,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 58,
+     "error: binary file": 1
+    },
+    "toolCallsPerAttempt": [
+     59
+    ],
+    "modelTurns": 49,
+    "wallS": 1518,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 62,
+    "toolsByName": {
+     "read": 25,
+     "grep": 35,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 62
+    },
+    "toolCallsPerAttempt": [
+     62
+    ],
+    "modelTurns": 40,
+    "wallS": 971,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 58,
+    "toolsByName": {
+     "read": 21,
+     "grep": 35,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 58
+    },
+    "toolCallsPerAttempt": [
+     58
+    ],
+    "modelTurns": 37,
+    "wallS": 2077,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 2,
+    "wallS": 164,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: other"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal",
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "likely-bug"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "28e486faf79211050b850590fa33d8c539d8f28b",
+   "issueCreatedAt": "2026-07-27T10:58:03Z"
+  },
+  {
+   "id": "issue-3340",
+   "expect": "not-actionable",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "toolsByName": {
+     "glob": 3,
+     "grep": 18,
+     "read": 6
+    },
+    "toolStatus": {
+     "completed": 25,
+     "error: path/file not found": 2
+    },
+    "toolCallsPerAttempt": [
+     27
+    ],
+    "modelTurns": 16,
+    "wallS": 458,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "toolsByName": {
+     "glob": 4,
+     "read": 11,
+     "grep": 15
+    },
+    "toolStatus": {
+     "completed": 29,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     30
+    ],
+    "modelTurns": 18,
+    "wallS": 524,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 23,
+    "toolsByName": {
+     "read": 8,
+     "grep": 13,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 23
+    },
+    "toolCallsPerAttempt": [
+     23
+    ],
+    "modelTurns": 13,
+    "wallS": 702,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 130,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "needs-info"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": true,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "7a7bf19fc113312ec55dc6c3018560566a87ba64",
+   "issueCreatedAt": "2026-08-10T22:07:09Z"
+  },
+  {
+   "id": "issue-4027",
+   "expect": "not-actionable",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 34,
+    "toolsByName": {
+     "read": 20,
+     "grep": 11,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 34
+    },
+    "toolCallsPerAttempt": [
+     34
+    ],
+    "modelTurns": 15,
+    "wallS": 720,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 37,
+    "toolsByName": {
+     "glob": 7,
+     "read": 15,
+     "grep": 15
+    },
+    "toolStatus": {
+     "completed": 37
+    },
+    "toolCallsPerAttempt": [
+     37
+    ],
+    "modelTurns": 21,
+    "wallS": 895,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "toolsByName": {
+     "grep": 8,
+     "read": 23,
+     "glob": 7
+    },
+    "toolStatus": {
+     "completed": 38
+    },
+    "toolCallsPerAttempt": [
+     38
+    ],
+    "modelTurns": 20,
+    "wallS": 687,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "feature",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 75,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "needs-info",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": false,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "f4fefb0beff2ebb74a28c08913132c26d50a9d1d",
+   "issueCreatedAt": "2026-08-29T06:38:12Z"
+  },
+  {
+   "id": "issue-4884",
+   "expect": "not-actionable",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": [
+      "unparseable"
+     ]
+    }
+   },
+   "tools1": {
+    "got": "not-actionable",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 29,
+    "toolsByName": {
+     "grep": 14,
+     "read": 12,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 29
+    },
+    "toolCallsPerAttempt": [
+     29
+    ],
+    "modelTurns": 17,
+    "wallS": 690,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "not-actionable",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 32,
+    "toolsByName": {
+     "read": 17,
+     "grep": 12,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 32
+    },
+    "toolCallsPerAttempt": [
+     32
+    ],
+    "modelTurns": 19,
+    "wallS": 843,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "not-actionable",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "toolsByName": {
+     "glob": 5,
+     "read": 11,
+     "grep": 8
+    },
+    "toolStatus": {
+     "completed": 24
+    },
+    "toolCallsPerAttempt": [
+     24
+    ],
+    "modelTurns": 13,
+    "wallS": 514,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "not-actionable",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 635,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug",
+     "not-actionable"
+    ],
+    "toolsAnswers": [
+     "not-actionable",
+     "not-actionable",
+     "not-actionable"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "5906a24ede861e0f7ecb32c18b16e4801754b2e8",
+   "issueCreatedAt": "2026-09-20T02:43:24Z"
+  },
+  {
+   "id": "issue-5494",
+   "expect": "not-actionable",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "toolsByName": {
+     "read": 17,
+     "grep": 16,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 35
+    },
+    "toolCallsPerAttempt": [
+     35
+    ],
+    "modelTurns": 22,
+    "wallS": 1638,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "unparseable"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "toolsByName": {
+     "read": 14,
+     "grep": 18,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 34,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     35
+    ],
+    "modelTurns": 20,
+    "wallS": 1134,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "not-actionable",
+    "kind": "question",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 38,
+    "toolsByName": {
+     "read": 16,
+     "grep": 17,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 37,
+     "error: path/file not found": 1
+    },
+    "toolCallsPerAttempt": [
+     38
+    ],
+    "modelTurns": 19,
+    "wallS": 554,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 126,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "not-actionable"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": false,
+    "toolsAllOutsideNoTools": true,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "b995cf0e40243d15688f1d6af83a622510423237",
+   "issueCreatedAt": "2026-10-17T01:21:51Z"
+  },
+  {
+   "id": "issue-1650",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "needs-info",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 43,
+    "toolsByName": {
+     "grep": 19,
+     "read": 22,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 43
+    },
+    "toolCallsPerAttempt": [
+     43
+    ],
+    "modelTurns": 32,
+    "wallS": 863,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "toolsByName": {
+     "grep": 11,
+     "read": 15,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 28
+    },
+    "toolCallsPerAttempt": [
+     28
+    ],
+    "modelTurns": 15,
+    "wallS": 449,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 34,
+    "toolsByName": {
+     "grep": 18,
+     "read": 13,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 34
+    },
+    "toolCallsPerAttempt": [
+     34
+    ],
+    "modelTurns": 26,
+    "wallS": 336,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 77,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "needs-info"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "needs-info"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "eef8f9b8c382ed41afae09472970a06be61b527f",
+   "issueCreatedAt": "2026-06-24T07:46:15Z"
+  },
+  {
+   "id": "issue-2167",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "needs-info",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 30,
+    "toolsByName": {
+     "grep": 16,
+     "read": 9,
+     "glob": 5
+    },
+    "toolStatus": {
+     "completed": 29,
+     "error: invalid regex": 1
+    },
+    "toolCallsPerAttempt": [
+     30
+    ],
+    "modelTurns": 17,
+    "wallS": 642,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 14,
+    "toolsByName": {
+     "grep": 7,
+     "read": 5,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 14
+    },
+    "toolCallsPerAttempt": [
+     14
+    ],
+    "modelTurns": 9,
+    "wallS": 683,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 19,
+    "toolsByName": {
+     "grep": 11,
+     "read": 7,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 19
+    },
+    "toolCallsPerAttempt": [
+     19
+    ],
+    "modelTurns": 11,
+    "wallS": 638,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 64,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal",
+     "needs-info"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "needs-info"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "2cf00705c3a7347ec9eaed6db03f869a3c5c8a6c",
+   "issueCreatedAt": "2026-07-11T11:09:38Z"
+  },
+  {
+   "id": "issue-2052",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "needs-info",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 28,
+    "toolsByName": {
+     "read": 8,
+     "grep": 15,
+     "malformed-name": 1,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 27,
+     "error: malformed tool name": 1
+    },
+    "toolCallsPerAttempt": [
+     28
+    ],
+    "modelTurns": 17,
+    "wallS": 386,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 24,
+    "toolsByName": {
+     "read": 7,
+     "grep": 15,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 24
+    },
+    "toolCallsPerAttempt": [
+     24
+    ],
+    "modelTurns": 15,
+    "wallS": 539,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "toolsByName": {
+     "grep": 19,
+     "read": 12,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 35
+    },
+    "toolCallsPerAttempt": [
+     35
+    ],
+    "modelTurns": 20,
+    "wallS": 334,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 102,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "needs-info"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "needs-info"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "ed2afd620456405ab9f3bbc46738408b68ac5791",
+   "issueCreatedAt": "2026-07-07T05:50:12Z"
+  },
+  {
+   "id": "issue-3553",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "feature-proposal",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "feature-proposal",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 18,
+    "toolsByName": {
+     "grep": 6,
+     "read": 10,
+     "glob": 2
+    },
+    "toolStatus": {
+     "completed": 18
+    },
+    "toolCallsPerAttempt": [
+     18
+    ],
+    "modelTurns": 12,
+    "wallS": 798,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 15,
+    "toolsByName": {
+     "read": 7,
+     "grep": 7,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 15
+    },
+    "toolCallsPerAttempt": [
+     15
+    ],
+    "modelTurns": 9,
+    "wallS": 1011,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 21,
+    "toolsByName": {
+     "read": 12,
+     "grep": 6,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 21
+    },
+    "toolCallsPerAttempt": [
+     21
+    ],
+    "modelTurns": 13,
+    "wallS": 506,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "feature-proposal",
+    "kind": "enhancement",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 77,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "feature-proposal"
+    ],
+    "toolsAnswers": [
+     "feature-proposal",
+     "feature-proposal",
+     "feature-proposal"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "fd2b97a52a1ec83d6d9cfec2f0cc5269902b8739",
+   "issueCreatedAt": "2026-08-15T15:01:17Z"
+  },
+  {
+   "id": "issue-3580",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "needs-info",
+     "matched": true
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "needs-info",
+     "matched": true,
+     "attempts": 1,
+     "firstReplyRejections": [
+      "unparseable"
+     ]
+    }
+   },
+   "tools1": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 27,
+    "toolsByName": {
+     "read": 12,
+     "grep": 11,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 27
+    },
+    "toolCallsPerAttempt": [
+     27
+    ],
+    "modelTurns": 16,
+    "wallS": 844,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 25,
+    "toolsByName": {
+     "read": 10,
+     "grep": 11,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 25
+    },
+    "toolCallsPerAttempt": [
+     25
+    ],
+    "modelTurns": 16,
+    "wallS": 713,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 22,
+    "toolsByName": {
+     "read": 11,
+     "grep": 10,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 22
+    },
+    "toolCallsPerAttempt": [
+     22
+    ],
+    "modelTurns": 15,
+    "wallS": 756,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "needs-info",
+    "kind": "bug",
+    "matched": true,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 84,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug",
+     "needs-info"
+    ],
+    "toolsAnswers": [
+     "needs-info",
+     "needs-info",
+     "needs-info"
+    ],
+    "noToolsUnanimous": false,
+    "toolsUnanimous": true,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": false
+   },
+   "base": "8a565957006366ed5e5e231effb7641409a3c654",
+   "issueCreatedAt": "2026-08-17T04:06:07Z"
+  },
+  {
+   "id": "issue-47",
+   "expect": "needs-info",
+   "baseline": {
+    "contextFree1207": {
+     "got": "likely-bug",
+     "matched": false
+    },
+    "leakFree1": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    },
+    "leakFree2": {
+     "got": "likely-bug",
+     "matched": false,
+     "attempts": 1,
+     "firstReplyRejections": []
+    }
+   },
+   "tools1": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 35,
+    "toolsByName": {
+     "grep": 13,
+     "read": 18,
+     "glob": 4
+    },
+    "toolStatus": {
+     "completed": 35
+    },
+    "toolCallsPerAttempt": [
+     35
+    ],
+    "modelTurns": 23,
+    "wallS": 826,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools2": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 20,
+    "toolsByName": {
+     "read": 7,
+     "grep": 12,
+     "glob": 1
+    },
+    "toolStatus": {
+     "completed": 20
+    },
+    "toolCallsPerAttempt": [
+     20
+    ],
+    "modelTurns": 12,
+    "wallS": 723,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "tools3": {
+    "got": "not-actionable",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 31,
+    "toolsByName": {
+     "grep": 16,
+     "read": 12,
+     "glob": 3
+    },
+    "toolStatus": {
+     "completed": 31
+    },
+    "toolCallsPerAttempt": [
+     31
+    ],
+    "modelTurns": 21,
+    "wallS": 775,
+    "rejectedReplies": [
+     {
+      "attempt": 1,
+      "reason": "schema: citation not in snapshot"
+     }
+    ],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "patch": {
+    "got": "likely-bug",
+    "kind": "bug",
+    "matched": false,
+    "attempts": 1,
+    "sessions": 1,
+    "toolCalls": 0,
+    "toolsByName": {},
+    "toolStatus": {},
+    "toolCallsPerAttempt": [
+     0
+    ],
+    "modelTurns": 1,
+    "wallS": 197,
+    "rejectedReplies": [],
+    "rejectedAttempts": [],
+    "outcome": "accepted"
+   },
+   "attribution": {
+    "noToolsAnswers": [
+     "likely-bug"
+    ],
+    "toolsAnswers": [
+     "likely-bug",
+     "likely-bug",
+     "not-actionable"
+    ],
+    "noToolsUnanimous": true,
+    "toolsUnanimous": false,
+    "toolsAllOutsideNoTools": false,
+    "toolsAnyOutsideNoTools": true
+   },
+   "base": "e1582a5f1bdc015db1840c27a70cb409fb87d877",
+   "issueCreatedAt": "2026-05-22T12:08:36Z"
+  }
+ ]
+}

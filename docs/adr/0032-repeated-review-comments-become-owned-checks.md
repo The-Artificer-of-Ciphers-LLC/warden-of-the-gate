@@ -1,8 +1,8 @@
 # Repeated review comments become owned repository checks, promoted to deterministic only by agreement
 
-- **Status:** Proposed (2026-12-04); awaiting owner review. Merging this research does not ratify the proposals. Nothing here changes behavior until accepted.
+- **Status:** Open, revised as evidence arrives (2026-12-04). Nothing here changes behavior until the code does.
 - **Date:** 2026-12-04
-- **Research:** [Jain, "Fighting Slop"](../research/TALK-JAIN-FIGHTING-SLOP.md) (Aviator, AI Engineer Code Summit 2026), with the speaker's article and the Aviator Verify documentation
+- **Research:** [Jain, "Fighting Slop"](../research/TALK-JAIN-FIGHTING-SLOP.md) (Aviator, AI Engineer Code Summit 2026), with the speaker's article and the Aviator Verify documentation; [Poehnelt, "Agent Migrations with ast-grep"](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md) (2026-12-07, for "Evidence from migration ratchets")
 - **Builds on:** [ADR 0010](0010-yaml-business-rules.md) (declarative policy, one home per setting), [ADR 0016](0016-verification-loop-and-test-quality-evidence.md) (promotion of a pilot check by counted evidence), [ADR 0018](0018-measured-not-estimated.md), [ADR 0023](0023-promise-checks.md) (per-repository checks), [ADR 0028](0028-output-rules-written-once-and-checked.md) (each rule is checked or marked as judgment)
 
 ## Context
@@ -55,15 +55,24 @@ The exact counts follow the shape of ADR 0016's pilot gate (confirmed catches, a
 - The evidence base is thin: one vendor's account. The first build should be Retro's candidate list alone (read-only, no activation), so the owner can judge from real candidates whether the yield justifies steps 2 and 3.
 - Dismissed-finding reasons are free text today. A closed set (Aviator's are false positive, does not apply, flaky, accepted risk, fix in follow-up) would make the counts in step 1 reliable; that is a separate small decision below.
 
+## Evidence from migration ratchets (added 2026-12-07)
+
+[Poehnelt](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md) runs the same mechanism on a migration: one mechanical rule per old pattern, with the existing violations on a per-rule `ignores` list that is the to-do list and only shrinks. His benchmark (212 runs, his own data on frontier Claude models, harness not found, so a speaker's claim) reports that agents stop when their own check is green (96 of 96 runs) and that without rules 0 of 8 real-code runs finished. Two details bear on a repository check here; neither changes the decision above.
+
+- **A check is tried against its cheapest evasion.** A rule says what fails, not what replaces it, so agents took the smallest edit that cleared it (`Effect.orDie`, `Effect.orElseSucceed(() => [])`: both documented to hide the failure from the type). A candidate's verifier should name that nearest evasion and be shown to catch it, in the same spirit as ADR 0017 ("checks must prove they can fail").
+- **A check that meets existing violations is a ratchet** (PRD section 7 **[R]**, **[G]**): the baseline lists paths, factory work may delete an entry and never add one, and the check and baseline sit outside what the agent edits. Inline exemption comments are not accepted: in his discarded round that allowed them, agents invented IDs 23 to 37 times per run.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
 2. Home for activated checks: `.github/warden.yml` (with promises) or `.github/ORDERS.yaml` (with other gates)?
 3. Should `/warden dismiss` take a closed reason (for example false positive, does not apply, accepted risk, fix in follow-up) plus optional text, so Retro can count overrides by cause? The names are Aviator's and untested here.
 4. Promotion counts for step 3: reuse ADR 0016's shape (a minimum number of confirmed disagreements resolved and runs with no wrong result), and at what numbers?
+5. Should a candidate's verifier name the nearest evasion it must also catch (for example the migrated form of the old pattern) before a maintainer activates it? One speaker's data supports it; Warden has not measured it.
 
 ## Related
 
 - [ADR 0015](0015-contract-review-human-gate.md) and [ADR 0020](0020-review-attention-and-maintainer-understanding.md): the talk's "stop reading the diff" is not adopted; boundary and attention classes keep a human on the code that matters
 - [ADR 0021](0021-cross-family-review-panel.md): the talk's "Argue" step is covered by the opt-in review panel
 - [TALK-SLOP](../research/TALK-SLOP.md): the same conclusion (a repeated correction belongs in an executable check), reached from the author side
+- [Poehnelt note](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md): a ratchet's ignore list as the to-do list and shortcut rules, from one speaker's migration benchmark

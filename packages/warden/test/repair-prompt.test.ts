@@ -23,8 +23,8 @@ test('the output contract describes granted tools even without a repository snap
 });
 
 test('the repair prompt names the validator\'s problem for a schema misfit and stays generic for unparseable text', () => {
-  assert.match(repairPrompt('/a must be string'), /did not conform to the schema: \/a must be string/);
-  assert.doesNotMatch(repairPrompt(), /did not conform/); assert.match(repairPrompt(), /did not contain the required JSON/);
+  assert.match(repairPrompt('/a must be string'), /was rejected: \/a must be string/);
+  assert.doesNotMatch(repairPrompt(), /was rejected/); assert.match(repairPrompt(), /did not contain the required JSON/);
   assert.ok(repairPrompt('x'.repeat(5000)).length > 5000, 'the validator message is carried whole');
 });
 

@@ -1,0 +1,201 @@
+{
+ "note": "Role tags for the 28 pre-decision comments in the 2026-12-07 context set. Ids, tags and rationales only; no comment text. basis: names = the comment names the predicted category or disposition; implies = it asks for or says information is missing, which implies the needs-info outcome; none = neither.",
+ "tags": [
+  {
+   "case": "issue-4869",
+   "commentIndex": 0,
+   "role": "diagnoses",
+   "basis": "none",
+   "rationale": "Reports a reproduction and a root cause in the code; names no category or disposition."
+  },
+  {
+   "case": "issue-4869",
+   "commentIndex": 1,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A brief headed by a category word that equals the predicted outcome."
+  },
+  {
+   "case": "issue-5004",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-5321",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-5451",
+   "commentIndex": 0,
+   "role": "diagnoses",
+   "basis": "none",
+   "rationale": "States a root cause for the report; names no category or disposition."
+  },
+  {
+   "case": "issue-5451",
+   "commentIndex": 1,
+   "role": "diagnoses",
+   "basis": "none",
+   "rationale": "A brief describing the intended change; names no category or disposition."
+  },
+  {
+   "case": "issue-5553",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-5726",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-5857",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-5960",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Reproduction and root cause, then a brief with the same category word as the predicted outcome."
+  },
+  {
+   "case": "issue-2856",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A disposition that accepts the request and lists the labels applied, including the predicted one."
+  },
+  {
+   "case": "issue-4039",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A decision line that approves the request."
+  },
+  {
+   "case": "issue-4521",
+   "commentIndex": 0,
+   "role": "other",
+   "basis": "none",
+   "rationale": "A duplicate check that keeps the issue open; says nothing about the predicted outcome."
+  },
+  {
+   "case": "issue-4521",
+   "commentIndex": 1,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Records that the request was approved and which label was added."
+  },
+  {
+   "case": "issue-2696",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A disposition that the report is already documented or fixed and is not a new defect."
+  },
+  {
+   "case": "issue-3340",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A disposition that the report is not a defect, with the closing label named."
+  },
+  {
+   "case": "issue-3340",
+   "commentIndex": 1,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A brief saying the issue is closed as not a defect."
+  },
+  {
+   "case": "issue-4027",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A review with a negative verdict and a redirect to another process."
+  },
+  {
+   "case": "issue-4027",
+   "commentIndex": 1,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "A verdict that the request is declined as filed."
+  },
+  {
+   "case": "issue-4884",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Could not reproduce; closes the issue as not planned."
+  },
+  {
+   "case": "issue-5494",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "States the behaviour is working as intended."
+  },
+  {
+   "case": "issue-1650",
+   "commentIndex": 0,
+   "role": "asks-a-question",
+   "basis": "implies",
+   "rationale": "Summarises findings and asks the reporter for configuration details; no label or disposition named."
+  },
+  {
+   "case": "issue-2167",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Summarises findings, asks for more evidence and names the information-needed disposition."
+  },
+  {
+   "case": "issue-2052",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "names",
+   "rationale": "Summarises findings and moves the issue to the information-needed state."
+  },
+  {
+   "case": "issue-3553",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "implies",
+   "rationale": "Titled as needing more detail before evaluation and lists the details wanted."
+  },
+  {
+   "case": "issue-3580",
+   "commentIndex": 0,
+   "role": "states-outcome",
+   "basis": "implies",
+   "rationale": "Could not reproduce; titled as needing version and invocation details."
+  },
+  {
+   "case": "issue-47",
+   "commentIndex": 0,
+   "role": "asks-a-question",
+   "basis": "implies",
+   "rationale": "Summarises findings and asks the reporter for debugging output; no label named."
+  },
+  {
+   "case": "issue-47",
+   "commentIndex": 1,
+   "role": "states-outcome",
+   "basis": "implies",
+   "rationale": "Could not reproduce; says the issue stays in an information-gathering state."
+  }
+ ]
+}

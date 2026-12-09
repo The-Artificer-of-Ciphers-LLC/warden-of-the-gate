@@ -16,10 +16,12 @@ import { runRework } from '../src/implement/rework.ts';
 import type { ReworkKV, ReworkRecord } from '../src/implement/rework.ts';
 import type { ReviewKV, ReviewRecord } from '../src/review/slice.ts';
 import { criteriaDigestOf } from '../src/approvals/criteria.ts';
+import { disputeTrial } from '../src/implement/dispute-trial.ts';
 import type { ImplConfig, ImplKV, ImplRecord, IntentSink, PrPublisher } from '../src/implement/slice.ts';
 import type { AgentRunner, PreflightReport, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 import type { Orders } from '../src/config/load.ts';
 import type { PauseRequest } from '../src/merge/model-pause.ts';
+import { replayLoops } from '../src/replay/loop.ts';
 
 /** Factory Implement against REAL git (a local bare remote), the REAL trusted executor in the REAL Seatbelt boundary, and the REAL writer. Only the model
  *  and GitHub PR creation are faked: the fake model edits files in the writable workspace exactly as the OpenCode session would. */
@@ -29,7 +31,7 @@ const BUGGY = 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i <= n; i++) 
 const FIXED = 'exports.sumTo = (n) => { let t = 0; for (let i = 1; i < n; i++) t += i; return t; };\n';
 const TEST = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(4) is 1+2+3', () => assert.strictEqual(sumTo(4), 6));\n";
 const RESULT = { summary: 'Fix off-by-one in sumTo', approach: 'Loop below n, with a test that failed before the fix', danger: { door: 'two-way', blastRadius: 'sumTo only', why: 'pure function, revertable' } };
-const done = (o: unknown = RESULT): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } });
+const done = (o: unknown = RESULT): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1, maxInputTokens: 123, maxOutputTokens: 45 } });
 
 /** ADR 0014: Implement runs a TEST session (tests only) and then a FIX session (frozen tests denied to it). Rework still runs one session ('other'). */
 type Phase = 'test' | 'fix' | 'holdout' | 'other';
@@ -79,7 +81,7 @@ test('a bug is fixed end to end: claim, trusted base checkout, model edits, exec
   assert.match(model.sessions[1].prompt, /check unit: .*--test test\/sum\.test\.js \(exit 1\)/);
   assert.match(model.sessions[1].prompt, /10 !== 6/, 'the observed expected/actual mismatch is handed to the fixer');
   const p = s.published[0]; assert.equal(p.branch, `warden/bug-${s.n}`); assert.equal(git(s.bare, ['rev-parse', `refs/heads/${p.branch}`]).trim(), p.sha, 'the branch really reached the remote');
-  assert.match(p.body, /Merge Danger:\*\* two-way door/); assert.match(p.body, /model local-default via opencode 2\.2\.7/); assert.match(p.body, /unit: base fail, candidate pass \(fixed\)/); assert.match(p.body, /nothing here claims a review or a merge/); assert.match(p.body, /Frozen acceptance tests\*\* \(written in a separate session[^\n]*\n- test\/sum\.test\.js/); assert.doesNotMatch(p.body, /Tests added by the fix session/);
+  assert.match(p.body, /Merge Danger:\*\* two-way door/); assert.match(p.body, /model local-default via opencode 2\.2\.7/); assert.match(p.body, /unit: base fail, candidate pass \(fixed\)/); assert.match(p.body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0 at candidate, output sha256 [0-9a-f]{12}/, 'ADR 0016: the proof lines are the executor record (command, exit, revision, output digest)'); assert.ok(!p.body.includes(RESULT.summary + ' passes'), 'no model claim is offered as proof'); assert.match(p.body, /nothing here claims a review or a merge/); assert.match(p.body, /Frozen acceptance tests\*\* \(written in a separate session[^\n]*\n- test\/sum\.test\.js/); assert.doesNotMatch(p.body, /Tests added by the fix session/);
   assert.deepEqual(s.rec()!.frozen!.files.map((f) => f.path), ['test/sum.test.js']); assert.equal(s.rec()!.frozen!.baseCommit, s.cfg.baseSha);
   const issue = await ledgerOf(s.r, s.n); assert.equal(issue.owner?.kind, 'factory'); assert.equal(issue.state, 'in-review'); assert.deepEqual(issue.linked, [p.number]);
   const prl = await ledgerOf(s.r, p.number); assert.equal(prl.state, 'needs-review'); assert.deepEqual(prl.linked, [s.n]); assert.equal(prl.review, undefined, 'Implement never advances or records a review');
@@ -200,6 +202,7 @@ test('with no loopTurns limit the fix loop keeps running until the checks pass (
   const o = await s.run(m, { cfg: { ...s.cfg, loopTurns: Infinity } });
   assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(fixes, 7, 'seven fix sessions, well past the former limit of 3'); assert.equal(m.calls, 8, 'one test session plus seven fix sessions');
   assert.match(s.published[0].body, /fix sessions used: 7 \(no limit set\)/);
+  assert.deepEqual(replayLoops(s.rec()!).map((r) => [r.fixSessions, r.limit, r.passed, r.stoppedAtLimit, r.outcome, r.consistent]), [[7, null, true, false, 'opened', true]], 'with no limit the replay shows none and never a stop at a limit');
 });
 
 /** Loop monitor (src/implement/loop-monitor.ts): repeated state is a loop; slow or long is not. */
@@ -263,11 +266,12 @@ test('ADR 0016 verify-and-continue: failing checks go back to a fresh fix sessio
   const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes === 1 ? WRONG : FIXED); } });
   const o = await s.run(m); assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(m.calls, 3, 'test, fix, fix again after the executor saw a failure');
   assert.match(m.sessions[2].prompt, /trusted executor observed these failing checks/); assert.match(m.sessions[2].prompt, /check unit: .*--test test\/sum\.test\.js \(exit 1\)/, 'the executor\'s own command and exit status, not model prose'); assert.deepEqual(m.sessions[2].deny, m.sessions[1].deny, 'the same frozen inputs and write denial on every turn');
-  assert.match(s.published[0].body, /fix sessions used: 2 of 3/); assert.match(s.published[0].body, /frozen tests on the unchanged base, check unit: exit 1/); assert.match(s.published[0].body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0/); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-turn/);
+  assert.deepEqual(replayLoops(s.rec()!).map((r) => [r.fixSessions, r.limit, r.passed, r.stoppedAtLimit, r.outcome, r.consistent]), [[2, 3, true, false, 'opened', true]], 'a pass on turn 2 replays as a pass'); assert.match(s.published[0].body, /fix sessions used: 2 of 3/); assert.match(s.published[0].body, /frozen tests on the unchanged base, check unit: exit 1/); assert.match(s.published[0].body, /executor unit: `[^`]*--test test\/sum\.test\.js` exit 0/); assert.match(s.rec()!.log.map((x) => x.event).join(','), /loop-turn/);
   const e = await setup(); t.after(e.cleanup); let k = 0; const stuck = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONGN(++k)); });
   const o2 = await e.run(stuck); assert.equal(o2.kind, 'insufficient-evidence'); assert.equal(stuck.calls, 4, 'one test session and exactly loopTurns (3) fix sessions'); assert.match(o2.notice, /loop limit is 3/); assert.equal(e.published.length, 0); assert.equal(e.rec()!.attempts.completed, 1, 'loop turns are part of one attempt');
+  assert.deepEqual(replayLoops(e.rec()!).map((r) => [r.attempt, r.fixSessions, r.limit, r.stoppedAtLimit, r.outcome, r.consistent]), [[1, 3, 3, true, 'insufficient-evidence', true]], 'replay of the recorded turns shows the stop at the limit and the named outcome'); assert.deepEqual(e.rec()!.turns!.map((x) => x.turn), [1, 2, 3], 'each turn is recorded');
   const one = await setup(); t.after(one.cleanup); const single = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), WRONG); });
-  const o3 = await one.run(single, { cfg: { ...one.cfg, loopTurns: 1 } }); assert.equal(o3.kind, 'insufficient-evidence'); assert.equal(single.calls, 2, 'loopTurns 1 is the old single-shot behaviour');
+  const o3 = await one.run(single, { cfg: { ...one.cfg, loopTurns: 1 } }); assert.equal(o3.kind, 'insufficient-evidence'); assert.equal(single.calls, 2, 'loopTurns 1 is the old single-shot behaviour'); assert.deepEqual(replayLoops(one.rec()!).map((r) => [r.fixSessions, r.limit, r.stoppedAtLimit, r.outcome]), [[1, 1, true, 'insufficient-evidence']]);
   const f = await setup(); t.after(f.cleanup); let n = 0; const cheat = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else if (++n === 1) writeFileSync(join(ws, 'sum.js'), WRONG); else writeFileSync(join(ws, 'test/sum.test.js'), "const { test } = require('node:test'); test('x', () => {});\n"); });
   const o4 = await f.run(cheat); assert.equal(o4.kind, 'rejected'); assert.equal(o4.reason, 'frozen-test-modified'); assert.equal(cheat.calls, 3, 'ended on the turn that changed the frozen test'); assert.equal(f.published.length, 0);
 });
@@ -310,13 +314,14 @@ test('ADR 0016 hidden checks pilot: a feature gets a holdout session that never 
   const hs = m.sessions.find((x) => x.phase === 'holdout')!; assert.ok(hs, 'a holdout session ran'); assert.doesNotMatch(hs.prompt, /FROZEN|test\/sum\.test\.js|exports\.sumTo/, 'it never sees the coding session or the frozen tests'); assert.match(hs.prompt, /sumTo\(4\) should be 6|sumTo includes n/, 'it reads the issue');
   const body = s1.published[0].body; assert.match(body, /hidden acceptance checks \(pilot, not a gate\): 1 run, 1 passed/); assert.doesNotMatch(body, /HIDDEN-SECRET|sumTo\(3\)|holdout_a/, 'no check content or name reaches the PR');
   assert.equal(statSync(dir).mode & 0o777, 0o700); const f = readdirSync(join(dir, String(s1.n))); assert.equal(f.length, 1); assert.equal(statSync(join(dir, String(s1.n), f[0])).mode & 0o777, 0o600);
-  const led = await ledgerOf(s1.r, s1.published[0].number); assert.deepEqual(led.holdout?.results, [{ id: f[0].replace('.json', ''), pass: true }]); assert.equal(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs.length, 1); assert.equal(typeof JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].ms, 'number', 'W-33: the executor run time of each pilot run is recorded');
+  const led = await ledgerOf(s1.r, s1.published[0].number); assert.deepEqual(led.holdout?.results, [{ id: f[0].replace('.json', ''), pass: true }]); assert.equal(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs.length, 1); assert.equal(typeof JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].ms, 'number', 'W-33: the executor run time of each pilot run is recorded'); assert.deepEqual(JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).runs[0].author, { toolCalls: 0, modelTurns: 1, wallMs: 1, maxInputTokens: 123, maxOutputTokens: 45 }, 'W-33: the checks-writing session usage, as the runner reported it, is recorded');
   const s2 = await setup(FEATURE); t.after(s2.cleanup); const dir2 = join(s2.root, 'holdouts'); const c2 = { ...s2.cfg, holdoutDir: dir2, holdouts: hcfg.holdouts };
   const o2 = await s2.run(holdModel(HOLD_FAIL), { cfg: c2 }); assert.equal(o2.kind, 'opened', 'a failed hidden check gates nothing'); const id = readdirSync(join(dir2, String(s2.n)))[0].replace('.json', ''); assert.match(s2.published[0].body, new RegExp(`FAILED ${id}: the maintainer judges each as a real defect or a wrong check`));
   const pr = s2.published[0].number; const say = async (as: string, kindWord: string, check = id) => { const cid = await s2.r.comment(as, pr, `/warden holdout ${check} ${kindWord} reason`); await s2.r.send({ kind: 'holdout-verdict', item: pr, itemKind: 'pr', origin: 'maintainer', actor: as, payload: { check, verdict: kindWord, reason: 'reason' }, source: { kind: 'gh-comment', id: String(cid), observedAt: new Date(s2.r.world.now()).toISOString() } }); await s2.r.writer({ assignable: () => true }).drain(); };
   await say('rando', 'defect'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts, undefined, 'a non-maintainer cannot judge');
   await say(OPERATOR, 'defect', 'aaaaaaaaaa'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts, undefined, 'an unknown check cannot be judged');
   await say(OPERATOR, 'defect'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts?.[id]?.verdict, 'defect'); await say(OPERATOR, 'wrong-check'); assert.equal((await ledgerOf(s2.r, pr)).holdout?.verdicts?.[id]?.verdict, 'defect', 'judged once');
+  const reach = await setup(FEATURE); t.after(reach.cleanup); const mr = new Model(goodEdit); const orr = await reach.run(mr, { cfg: { ...reach.cfg, holdoutDir: join(reach.root, 'holdouts'), readonlyPaths: [reach.root], holdouts: hcfg.holdouts } }); assert.equal(orr.kind, 'opened'); assert.ok(!mr.sessions.some((x) => x.phase === 'holdout'), 'a granted path that reaches the store stops the pilot before any session'); assert.match(reach.published[0].body, /hidden acceptance checks \(pilot\): not run: a path granted to sessions .* reaches the operator store/);
   const bug = await setup(); t.after(bug.cleanup); const mb = new Model(goodEdit); assert.equal((await bug.run(mb, { cfg: { ...bug.cfg, holdoutDir: join(bug.root, 'holdouts'), holdouts: hcfg.holdouts } })).kind, 'opened'); assert.ok(!mb.sessions.some((x) => x.phase === 'holdout'), 'features only'); assert.doesNotMatch(bug.published[0].body, /hidden acceptance checks/);
   const off = await setup(FEATURE); t.after(off.cleanup); const mo = new Model(goodEdit); await off.run(mo); assert.ok(!mo.sessions.some((x) => x.phase === 'holdout'), 'off unless enabled'); assert.doesNotMatch(off.published[0].body, /hidden acceptance checks/);
 });
@@ -331,6 +336,26 @@ test('ADR 0015 design card: work the issue says will cross a boundary class wait
   const on = await nar.run(mn); assert.equal(on.kind, 'rejected'); assert.equal(on.reason, 'narrowed-scope-violated'); assert.match(mn.sessions[0].prompt, /stay out of these boundary classes \(database-schema\)/); assert.equal(nar.published.length, 0);
   const nar2 = await ask('narrow'); assert.equal((await nar2.run(new Model(goodEdit))).kind, 'opened', 'narrowed and the change stays out of it');
   const go = await ask('proceed'); const og = await go.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/002_add.sql'), 'create table t (id int);\n'); } })); assert.equal(og.kind, 'opened', JSON.stringify(og)); assert.match(go.published[0].body, /one-way door/);
+});
+
+const effectsOn = async (r: Rig, item: number, title: string) => (await r.world.view('x').listComments(item)).filter((c) => c.body.startsWith('<!-- warden-effect') && c.body.includes(title));
+test('W-30: a design the maintainer must answer is sent to the maintainer on the issue, once: a second run does not post it again, and no session starts', async (t) => {
+  const s = await setup(); t.after(s.cleanup); s.r.world.issues.get(s.n)!.title = 'Add a table for @acme/db'; s.r.world.issues.get(s.n)!.body = 'Add a table. Put the migration in migrations/002_add.sql. sumTo(4) should be 6.'; const m = new Model(goodEdit);
+  assert.equal((await s.run(m)).reason, 'needs-design-decision'); const first = await effectsOn(s.r, s.n, '# Proposed design: issue #'); assert.equal(first.length, 1); assert.match(first[0].body, /\/warden design database-schema proceed/); assert.match(first[0].body, /Add a table for `@acme\/db`/, 'a name with an @ is shown as code, so the writer accepts the comment');
+  assert.equal((await s.run(m)).reason, 'needs-design-decision'); assert.equal((await effectsOn(s.r, s.n, '# Proposed design: issue #')).length, 1, 'posted once per distinct card'); assert.equal(m.calls, 0);
+  assert.equal((await effectsOn(s.r, s.n, '# Decision card')).length, 0);
+});
+test('W-30: a factory PR that touches a boundary class comes with its decision card on the PR, patches linked; a two-way PR gets no card', async (t) => {
+  const s = await setup(); t.after(s.cleanup);
+  const pub = (files: Array<{ path: string; status: string; patch: string }>): PrPublisher => ({ async update() { /* unused */ }, async open(p) { pushBranch(p.workspace, s.bare, p.branch); const num = s.r.world.addIssue({ isPr: true, title: p.title, body: p.body, author: 'warden-factory' }); s.r.world.issues.get(num)!.pull = { head: p.sha, headRef: p.branch, base: p.baseSha, ci: 'passing', files }; s.published.push({ branch: p.branch, sha: p.sha, body: p.body, number: num }); return { number: num, url: `https://example.test/pull/${num}` }; } });
+  const migrate = new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') { mkdirSync(join(ws, 'migrations'), { recursive: true }); writeFileSync(join(ws, 'migrations/001.sql'), 'select 1;\n'); } });
+  const o = await s.run(migrate, { publisher: pub([{ path: 'test/sum.test.js', status: 'added', patch: '@@ -0,0 +1 @@\n+test("sumTo(4) is 6")' }, { path: 'migrations/001.sql', status: 'added', patch: '@@ -0,0 +1 @@\n+select 1;' }, { path: 'package.json', status: 'modified', patch: '@@ -1 +1,2 @@\n+    "@types/node": "^26.0.0",' }]) }); assert.equal(o.kind, 'opened', JSON.stringify(o));
+  const cards = await effectsOn(s.r, s.published[0].number, '# Decision card: PR #'); assert.equal(cards.length, 1, 'the card reached the PR through the writer');
+  const body = cards[0].body; const n = s.published[0].number;
+  assert.match(body, /One-way door\.[^\n]*dependency[^\n]*|One-way door\.[^\n]*database-schema/); assert.match(body, /database-schema/); assert.match(body, /Issue #\d+: sumTo includes n/); assert.match(body, /unit exit 1/, 'the fail-on-base result of the frozen tests is on the card');
+  assert.match(body, new RegExp(`\\*\\*migrations/001\\.sql\\*\\* \\(database-schema: touches database-schema\\)\\nDiff: https://github\\.com/${REPO}/pull/${n}/files`)); assert.match(body, /new dependency `@types\/node` \^26/);
+  assert.doesNotMatch(body, /select 1;|"@types\/node"/, 'patch text is linked, not repeated');
+  const t2 = await setup(); t.after(t2.cleanup); const o2 = await t2.run(new Model(goodEdit)); assert.equal(o2.kind, 'opened'); assert.equal((await effectsOn(t2.r, t2.published[0].number, '# Decision card')).length, 0, 'a two-way change gets no card');
 });
 
 test('takeover: abandoned contributor work is read as DATA on top of the trusted base, ported work is credited, the factory branch is separate and the contributor branch is never touched', async (t) => {
@@ -520,4 +545,20 @@ test('W-40: a fabricated citation requests a pause of auto-merge for the model t
 test('W-40: the pull request Implement opens records the model that wrote it on its ledger, from the preflight, not from the model\'s own claim', async (t) => {
   const s = await setup(); t.after(s.cleanup); const o = await s.run(new Model(goodEdit)); assert.equal(o.kind, 'opened');
   assert.equal((await ledgerOf(s.r, s.published[0].number)).writerModel, 'local-default');
+});
+
+test('W-27 trial: every dispute path leaves a test-dispute event in the Implement record (first, second, and after the checks failed), and the trial counts them against the attempts that froze tests', async (t) => {
+  const DISPUTE = { summary: 'disputing', testDispute: { path: 'test/sum.test.js', reason: 'the test expects 6 but the issue says 5' } };
+  const events = (rec: ImplRecord | null) => rec!.log.map((x) => x.event);
+  // Two disputes in one attempt: the first goes back to the test session, the second to a maintainer.
+  const a = await setup(); t.after(a.cleanup); const ma = new Model(goodEdit); ma.fixQueue = [DISPUTE, DISPUTE]; await a.run(ma);
+  assert.equal(events(a.rec()).filter((e) => e === 'test-dispute').length, 2, 'both disputes are on record');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!], rework: [] }).implement, { records: 1, attempts: 1, frozenAttempts: 1, disputedAttempts: 1, disputes: 2 });
+  // A dispute raised on a later fix turn, after the executor's checks failed.
+  const b = await setup(); t.after(b.cleanup); let fixes = 0; const mb = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), WRONGN(fixes)); } }); mb.fixQueue = [RESULT, DISPUTE];
+  const ob = await b.run(mb); assert.equal(ob.reason, 'test-dispute'); assert.match(ob.notice, /after the checks failed/);
+  assert.equal(events(b.rec()).filter((e) => e === 'test-dispute').length, 1); assert.match(b.rec()!.log.find((x) => x.event === 'test-dispute')!.detail!, /after the checks failed/);
+  // An attempt with no dispute is in the denominator and not in the numerator.
+  const c = await setup(); t.after(c.cleanup); assert.equal((await c.run(new Model(goodEdit))).kind, 'opened');
+  assert.deepEqual(disputeTrial({ implement: [a.rec()!, b.rec()!, c.rec()!], rework: [] }).implement, { records: 3, attempts: 3, frozenAttempts: 3, disputedAttempts: 2, disputes: 3 });
 });
