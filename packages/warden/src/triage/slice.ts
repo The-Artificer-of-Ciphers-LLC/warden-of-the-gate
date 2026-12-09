@@ -98,7 +98,7 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const output = res.output as TriageOutput; const why = incomplete(output, ctx); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);
   let again: IssueState; let c2: Comment[]; try { again = await store.getIssue(o.item); c2 = await store.listComments(o.item); } catch { return fail('The issue could not be re-read to confirm its revision. Rejected.', 'revision-unconfirmed'); }
   if (revisionOf(again, c2) !== revision || again.state !== 'open') return fail('The issue changed while the triage ran. A triage is bound to the revision it saw, so it is rejected as stale.', 'revision-moved');
-  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? ''), skillRecords(o.cfg.skills?.triage), res.result.skillsLoaded) };
+  rec.marker = { revision, output, acceptedAt: iso(now()), policyDigest: o.policyDigest, rulesDigest: triageRulesDigest(), provenance: provenanceOf(pf, o.runner.name, undefined, recordSurface(triageTools), o.cfg.familyOf?.((pf as Partial<PreflightReport>).resolvedModel?.trim() ?? ''), skillRecords(o.cfg.skills?.triage), res.result.skillsLoaded, 'triage') };
   const cardText = ((): string => { switch (output.outcome) {
     case 'likely-bug': return `Recommend: treat as a likely ${output.severity} bug (risk ${output.risk}); needs trusted reproduction before it is confirmed.`;
     case 'needs-info': return `Recommend: ask the reporter ${output.questions!.length} precise question(s).`;

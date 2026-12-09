@@ -40,6 +40,8 @@ Research: [Martin, "Unhobbling agent harnesses"](../research/CLAUDE-DEV-UNHOBBLI
 
 The words and channels stay the model's own (decision 1); nothing here maps Claude's levels onto another model's.
 
+Built in #311 (W-66): decision 5 as a `warden status` line for every pool model with no named effort (unset, or `default`) and a per-session record of the word sent; decision 7 as `reasoning.canTurnOff: false`, which refuses `off` when `warden.yml` loads; decision 8 as `reasoning.perTask`. Decision 6 is a replay method and has no code.
+
 ## A/B by replay (ADR 0018)
 
 - **Arms:** `prompt-only` and `json-schema` on the same replay set, model, harness version, effort and sampling; one variable changes.

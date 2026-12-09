@@ -1,3 +1,4 @@
+import { unknownEffortLines, unknownEfforts } from '../config/profile.ts';
 import { budgetLines, budgetsOf, latestReplayFile, MUST_BE_ZERO_SCOPE, mustBeZeroLines, pilotGateLines, pilotGateOf } from '../metrics/pilot.ts';
 import type { MustBeZeroOrUnknown, StoredReport } from '../metrics/pilot.ts';
 import { readFileSync } from 'node:fs';
@@ -33,6 +34,7 @@ export async function status(c: Ctx): Promise<Result> {
   let replayRep: StoredReport | null = null; const replayFile = latestReplayFile(st.path('replay')); if (replayFile) { try { replayRep = JSON.parse(readFileSync(replayFile, 'utf8')) as StoredReport; } catch { replayRep = null; } }
   out.pilotGate = replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : { state: 'no replay report recorded', qualified: false };
   out.budgets = budgetsOf(replayRep, replayFile ?? '');
+  const unknownEffort = unknownEfforts(cfg); out.unknownEffort = unknownEffort;   // ADR 0033 d5: a pool model with no named effort runs on whatever the server or API defaults to
   let mustBeZero: MustBeZeroOrUnknown = { observed: false, reason: 'the remote is unreachable or not configured' }; out.mustBeZero = mustBeZero;
   const be = openBackend(c, cfg); const store = be.open('operator');
   const lines: string[] = [];
@@ -81,6 +83,6 @@ export async function status(c: Ctx): Promise<Result> {
     `journal: ${(out.journal as { unacked: unknown[] }).unacked.length} unacknowledged local operation(s)`, `decisions recorded locally: ${out.decisionsRecorded}`,
     ...(out.remote && (out.remote as { reachable: boolean }).reachable === false ? [`remote: UNREACHABLE (${(out.remote as { reason: string }).reason}); remote stop/pending state is UNKNOWN`] : lines),
     `last sweep: ${JSON.stringify(out.lastSweep)}`,
-    ...pilotGateLines(replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : null), ...mustBeZeroLines(mustBeZero), ...budgetLines(out.budgets as ReturnType<typeof budgetsOf>)].join('\n');
+    ...pilotGateLines(replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : null), ...mustBeZeroLines(mustBeZero), ...budgetLines(out.budgets as ReturnType<typeof budgetsOf>), ...unknownEffortLines(unknownEffort)].join('\n');
   return { code: 0, data: out, text };
 }

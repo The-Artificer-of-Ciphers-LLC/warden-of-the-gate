@@ -10,6 +10,7 @@ import { outputContract, repairPrompt } from './agent-runner.ts';
 import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
+import { profileForTask } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
 import { loadedSkillIds, materializeSkills, skillPermissions } from '../skills/skills.ts';
 
@@ -215,7 +216,7 @@ export class OpenCodeRunner implements AgentRunner {
   private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(req?.effort !== undefined && this.o.reasoning ? { ...this.o.reasoning, effort: req.effort as NonNullable<EffectiveProfile['reasoning']>['effort'] } : this.o.reasoning), ...this.responseFormat(req) };
+    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(this.o.profile ? profileForTask(this.o.profile, req?.task, req?.effort).reasoning : this.o.reasoning), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
       providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
@@ -316,7 +317,7 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || req.skills?.length ? req : undefined);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || this.o.reasoning?.perTask?.[req.task] !== undefined || req.skills?.length ? req : undefined);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: sessionPermissions(req) });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };

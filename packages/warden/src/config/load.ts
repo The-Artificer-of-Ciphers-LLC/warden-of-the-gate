@@ -57,6 +57,9 @@ export function loadWarden(root: string | ConfigSource): Loaded<WardenConfig> {
   // The same for a profile (ADR 0033 d1).
   const strayProfiles = Object.keys(w.runtime.profiles).filter((m) => !w.runtime.modelPool.includes(m));
   if (strayProfiles.length) return { ok: false, errors: strayProfiles.map((m) => `${WARDEN_FILE}: /runtime/profiles has an entry for ${m}, which is not in runtime.modelPool`), file, present: true, raw: y.raw };
+  // ADR 0033 d7: a model that cannot turn thinking off refuses a request that disables it, so a profile that says both is refused here, not at the first session.
+  const offs = Object.entries(w.runtime.profiles).flatMap(([m, p]) => (p.reasoning?.canTurnOff === false ? [...(p.reasoning.effort === 'off' ? ['effort'] : []), ...Object.entries(p.reasoning.perTask ?? {}).filter(([, word]) => word === 'off').map(([t]) => `perTask/${t}`)].map((k) => `${WARDEN_FILE}: /runtime/profiles/${m}/reasoning/${k} is off, but canTurnOff is false: the profile says this model cannot turn thinking off`) : []));
+  if (offs.length) return { ok: false, errors: offs, file, present: true, raw: y.raw };
   // Back-compat read of the old shape (one release): a file that registers no endpoint gets the built-in mlx-serve entry, listing its modelPool. `provider: local` is accepted and warned about (config/policy.ts).
   if (w.runtime.endpoints.length === 0) { w.runtime.endpoints = [{ id: DEFAULT_ENDPOINT_ID, apiStyle: 'openai-chat-completions', baseUrl: DEFAULT_ENDPOINT_URL, tier: 'local', models: [...w.runtime.modelPool] }]; w.runtime.defaultEndpoint = DEFAULT_ENDPOINT_ID; }
   const reg = registryProblems(w.runtime);

@@ -43,6 +43,7 @@ import type { Citation, UnresolvedCitation } from './citations.ts';
 import type { MutationCfg } from '../verify/mutation.ts';
 import { LoopMonitor, describeSignature, treeHash } from './loop-monitor.ts';
 import type { Decision, LoopSignature, ModelOffer } from './loop-monitor.ts';
+import { profileForTask } from '../config/profile.ts';
 import { provenanceOf } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
@@ -218,10 +219,10 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     // cannot change them (OS write denial, then digest re-check). A frozen test judged wrong comes back as a dispute, never as an edit.
     const globs = c.testPaths?.length ? c.testPaths : DEFAULT_TEST_PATHS; let seq = 0;
     // ADR 0035 d5: the provenance of every session this attempt opens, written when the session ends (a session that ran and was rejected still gets its entry; a launch that never started one gets none). The effort a loop escalation set is the effort the record shows.
-    const skillsFor = c.skills?.implement?.length ? { skills: c.skills.implement } : {}; const prof0 = (pf as PreflightReport).profile;
+    const skillsFor = c.skills?.implement?.length ? { skills: c.skills.implement } : {}; const prof0 = (pf as PreflightReport).profile && profileForTask((pf as PreflightReport).profile!, 'implement');   // the profile as an Implement session runs under it: the task's starting effort word (ADR 0033 d8)
     const recorded = async (phase: SessionProvenance['phase'], effort: string | undefined, run: Promise<ValidatedResult>): Promise<ValidatedResult> => {
       const res = await run; if (!res.result) return res;
-      const used = effort && prof0 ? { ...prof0, reasoning: { ...prof0.reasoning, effort: effort as NonNullable<NonNullable<typeof prof0.reasoning>['effort']> } } : undefined;
+      const used = effort && prof0 ? profileForTask(prof0, 'implement', effort) : prof0;
       rec.sessions = [...(rec.sessions ?? []), { attempt: rec.attempts.completed, phase, at: iso(now()), provenance: provenanceOf(pf as PreflightReport, c.harness, used, recordSurface(IMPL_TOOLS), undefined, skillRecords(c.skills?.implement), res.result.skillsLoaded) }]; o.kv.write(o.item, rec); return res;
     };
     const session = (phase: 'test' | 'fix', x: { dispute?: string; deny?: string[]; frozen?: string[]; feedback?: string; effort?: string } = {}) => { const dir = join(packet, `${phase}-${++seq}`); mkdirSync(dir); writeFileSync(join(dir, 'prompt.txt'), buildImplementPrompt(it, comments, l, kind, ab, { phase, frozen: x.frozen, dispute: x.dispute, feedback: x.feedback, narrow }));
@@ -255,7 +256,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     cloneBase(c.source, bws, c.baseSha); copyPaths(fcopy.dir, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, from the executor's own copy, never the fix session's own additions or edits
     const base = await runChecks({ workspace: bws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
     // Loop monitor (src/implement/loop-monitor.ts): repeated state only, never a count, a clock or a token total. Escalation: a higher effort word for the next fix session, then the owner; the model is never changed here.
-    const prof = (pf as PreflightReport).profile; const events: LoopEvent[] = []; let effortNow: string | undefined;
+    const prof = prof0; const events: LoopEvent[] = []; let effortNow: string | undefined;
     const monitor = new LoopMonitor({ effort: { word: prof?.reasoning?.effort, controllable: o.runner.supportsEffortOverride === true }, pool: c.localModels, model: c.localModels[0], roots: [ws, bws, work] });
     const recordLoop = (ev: LoopEvent) => { events.push(ev); rec.loops = [...(rec.loops ?? []), ev]; };
     const loopStop = (v: Extract<Decision, { action: 'stop' }>) => {

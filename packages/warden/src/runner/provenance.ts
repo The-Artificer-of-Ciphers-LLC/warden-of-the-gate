@@ -1,6 +1,6 @@
 import { harnessLabel } from './agent-runner.ts';
 import type { PreflightReport } from './agent-runner.ts';
-import { EFFORT_WORDS, SENT_VIA, configurationKey, profileDigest, profileIdentityDigest } from '../config/profile.ts';
+import { EFFORT_WORDS, SENT_VIA, configurationKey, profileDigest, profileIdentityDigest, profileForTask } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
 import { cleanSurface } from './tool-surface.ts';
 import type { SurfaceRecord } from './tool-surface.ts';
@@ -19,9 +19,10 @@ export type Tier = (typeof TIERS)[number];
 export type ProvenanceProfile = EffectiveProfile & { digest: string; identity: string; key: string };
 export interface Provenance { tier: Tier; endpoint: string; model: string; /** W-29: the model's family, the one `runtime.profiles.<model>.family` names in the trusted warden.yml. Absent when no profile names one: never inferred from the model id. */ family?: string; harness: string; profile?: ProvenanceProfile; /** ADR 0030 d1: the tool surface the session had (names, servers, digest). Absent on records written before it existed. */ surface?: SurfaceRecord; /** ADR 0035 d5: the id and sha256 digest of every skill the session was offered, sorted by id. Absent: none was offered, and on every record written before skills existed. */ skills?: SkillRecord[]; /** ADR 0035 d5: the ids, among `skills`, that the session loaded (a completed `skill` tool call in OpenCode's own record). Present only when skills were offered and the runner observed loads; `[]` means it observed none. Not part of the configuration key: loading is behaviour, not configuration. */ skillsLoaded?: string[] }
 
-/** The profile is the one passed in or, when none is, the one the runner reported in its preflight (the profile it actually applied). */
-export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord, family?: string, skillsIn?: readonly SkillRecord[], skillsLoaded?: readonly string[]): Provenance {
-  const profile = profileIn ?? pf.profile; const skills = skillRecords(skillsIn); const loaded = skills.length && skillsLoaded ? [...new Set(skillsLoaded)].filter((id) => skills.some((k) => k.id === id)).sort() : undefined;
+/** The profile is the one passed in or, when none is, the one the runner reported in its preflight (the profile it actually applied). `task` is the session's task: the record then shows the effort word that
+ *  task was sent (its per-task starting word, ADR 0033 d5 and d8), and no `perTask` map. A profile passed in is recorded as given: the caller has already resolved it. */
+export function provenanceOf(pf: Partial<PreflightReport>, harnessName: string, profileIn?: EffectiveProfile | null, surface?: SurfaceRecord, family?: string, skillsIn?: readonly SkillRecord[], skillsLoaded?: readonly string[], task?: string): Provenance {
+  const profile = profileIn ?? (pf.profile ? profileForTask(pf.profile, task) : pf.profile); const skills = skillRecords(skillsIn); const loaded = skills.length && skillsLoaded ? [...new Set(skillsLoaded)].filter((id) => skills.some((k) => k.id === id)).sort() : undefined;
   const base = { tier: (TIERS as readonly string[]).includes(pf.tier ?? '') ? (pf.tier as Tier) : 'unknown', endpoint: hostPort(pf.endpoint) ?? 'unknown', model: pf.resolvedModel?.trim() || 'unknown', harness: harnessLabel(harnessName, pf.harnessVersion), ...(family?.trim() ? { family: family.trim() } : {}) } as Provenance;
   const withSurface = { ...(surface ? { ...base, surface: structuredClone(surface) } : base), ...(skills.length ? { skills } : {}), ...(loaded ? { skillsLoaded: loaded } : {}) } as Provenance;
   return profile ? { ...withSurface, profile: { ...structuredClone(profile), digest: profileDigest(profile), identity: profileIdentityDigest(profile), key: configurationKey({ model: base.model, harnessName, harnessVersion: pf.harnessVersion, profile, ...(surface ? { toolSurface: surface.digest } : {}), skills: skillSetDigest(skills) }).digest } } : withSurface;
@@ -61,7 +62,8 @@ function cleanProfile(x: unknown): ProvenanceProfile | null {
   if (!hex(p.digest) || !hex(p.identity) || !hex(p.key)) return null;
   if (p.reasoning !== undefined) { const r = p.reasoning; if (!isObj(r)) return null;
     if ((r.effort !== undefined && !(EFFORT_WORDS as readonly string[]).includes(r.effort as string)) || (r.sentVia !== undefined && !(SENT_VIA as readonly string[]).includes(r.sentVia as string)) || (r.kwarg !== undefined && !word(r.kwarg, 80))) return null;
-    out.reasoning = { ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.sentVia !== undefined ? { sentVia: r.sentVia } : {}), ...(r.kwarg !== undefined ? { kwarg: r.kwarg } : {}) }; }
+    if (r.perTask !== undefined && (!isObj(r.perTask) || !Object.entries(r.perTask).every(([t, w]) => word(t, 40) && (EFFORT_WORDS as readonly string[]).includes(w as string)))) return null;
+    out.reasoning = { ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.sentVia !== undefined ? { sentVia: r.sentVia } : {}), ...(r.kwarg !== undefined ? { kwarg: r.kwarg } : {}), ...(r.perTask !== undefined ? { perTask: { ...(r.perTask as Record<string, string>) } } : {}) }; }
   if (p.structuredOutput !== undefined) { const s = p.structuredOutput; if (!isObj(s) || !MODES.includes(s.mode as string) || (s.target !== undefined && !TARGETS.includes(s.target as string)) || (s.withTools !== undefined && !MODES.includes(s.withTools as string))) return null;
     if (s.tasks !== undefined && (!Array.isArray(s.tasks) || s.tasks.length > 20 || !s.tasks.every((t) => word(t, 40)))) return null;
     out.structuredOutput = { mode: s.mode, ...(s.target !== undefined ? { target: s.target } : {}), ...(s.withTools !== undefined ? { withTools: s.withTools } : {}), ...(s.tasks !== undefined ? { tasks: [...(s.tasks as string[])] } : {}) }; }

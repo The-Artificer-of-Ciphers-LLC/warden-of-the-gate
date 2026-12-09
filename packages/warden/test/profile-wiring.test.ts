@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { loadWarden } from '../src/config/load.ts';
 import type { WardenConfig } from '../src/config/load.ts';
 import { validateEffective } from '../src/config/policy.ts';
-import { configurationKey, configurationKeyText, effectiveProfile } from '../src/config/profile.ts';
+import { configurationKey, configurationKeyText, effectiveProfile, effortFor, unknownEfforts } from '../src/config/profile.ts';
 import { cleanProvenance, provenanceOf } from '../src/runner/provenance.ts';
 import { OpenCodeRunner, reasoningBody } from '../src/runner/opencode.ts';
 import { pilotGateLines, pilotGateOf } from '../src/metrics/pilot.ts';
@@ -143,4 +143,43 @@ test('loop monitor: a per-session effort override reaches the request body for t
   assert.equal(supports({ effort: 'off', sentVia: 'enable_thinking' }), false, 'enable_thinking can only switch thinking off');
   assert.equal(supports({ effort: 'high', sentVia: 'none' }), false);
   assert.equal(supports(), false, 'no profile: nothing to override');
+});
+
+test('ADR 0033 d8: a per-task starting effort is sent for that task, other tasks keep the profile\'s word, and a per-session override still wins', () => {
+  const w = prof('{reasoning: {effort: medium, sentVia: reasoning_effort, perTask: {triage: low, implement: high}}, window: {context: 65536}}');
+  const profile = effectiveProfile(w, 'q')!; const o = { modelId: 'q', profile };
+  assert.deepEqual(profile.reasoning, { effort: 'medium', sentVia: 'reasoning_effort', perTask: { triage: 'low', implement: 'high' } });
+  const sent = (task: string, effort?: string) => body(o, { task, tools: { allow: [] }, ...(effort ? { effort } : {}) } as any).body.reasoning_effort;
+  assert.equal(sent('triage'), 'low'); assert.equal(sent('implement'), 'high'); assert.equal(sent('review'), 'medium', 'a task with no entry keeps the profile\'s one value');
+  assert.equal(sent('implement', 'xhigh'), 'xhigh', 'the loop monitor\'s override is for one session and beats the task\'s starting word');
+  assert.equal(effortFor(profile.reasoning, 'triage'), 'low'); assert.equal(effortFor(profile.reasoning, 'retro'), 'medium'); assert.equal(effortFor(profile.reasoning), 'medium'); assert.equal(effortFor(undefined, 'triage'), undefined);
+  assert.equal(effortFor({ sentVia: 'reasoning_effort', perTask: { triage: 'low' } }, 'review'), undefined, 'no word for the task and none for the profile: nothing is invented');
+});
+
+test('ADR 0033 d5: provenance records the effort word the session\'s task was sent, the key shows per-task words, and both survive the payload round trip', () => {
+  const profile = effectiveProfile(prof('{reasoning: {effort: medium, sentVia: reasoning_effort, perTask: {triage: low}}, window: {context: 65536}}'), 'q')!;
+  const pf = { resolvedModel: 'q', harnessVersion: '2.2.7', tier: 'local-unverified' as const, endpoint: '127.0.0.1:11234', profile };
+  const tri = provenanceOf(pf, 'opencode', undefined, undefined, undefined, undefined, undefined, 'triage'); const rev = provenanceOf(pf, 'opencode', undefined, undefined, undefined, undefined, undefined, 'review');
+  assert.deepEqual(tri.profile?.reasoning, { effort: 'low', sentVia: 'reasoning_effort' }, 'the record of a triage session shows the word triage was sent');
+  assert.deepEqual(rev.profile?.reasoning, { effort: 'medium', sentVia: 'reasoning_effort' });
+  assert.notEqual(tri.profile?.identity, rev.profile?.identity, 'a different effort is a different qualification identity (ADR 0022 amendment)');
+  assert.equal(rev.profile?.identity, provenanceOf({ ...pf, profile: effectiveProfile(prof('{reasoning: {effort: medium, sentVia: reasoning_effort}, window: {context: 65536}}'), 'q')! }, 'opencode').profile?.identity, 'the same word sent the same way is the same identity, whichever field named it');
+  assert.deepEqual(cleanProvenance(JSON.parse(JSON.stringify(tri))), tri);
+  const whole = provenanceOf(pf, 'opencode'); assert.deepEqual(whole.profile?.reasoning?.perTask, { triage: 'low' }, 'no task given: the whole profile is recorded');
+  assert.deepEqual(cleanProvenance(JSON.parse(JSON.stringify(whole))), whole, 'per-task words survive the round trip');
+  assert.equal(cleanProvenance({ ...JSON.parse(JSON.stringify(whole)), profile: { ...whole.profile, reasoning: { ...whole.profile!.reasoning, perTask: { triage: 'extreme' } } } })?.profile, undefined, 'a per-task word outside the closed set drops the profile');
+  const key = configurationKey({ model: 'q', harnessName: 'opencode', harnessVersion: '2.2.7', profile });
+  assert.equal(configurationKeyText(key), 'q | opencode 2.x | effort medium via reasoning_effort (triage low) | sampling unset | structured-output prompt-only');
+  assert.notEqual(key.digest, configurationKey({ model: 'q', harnessName: 'opencode', harnessVersion: '2.2.7', profile: { ...profile, reasoning: { effort: 'medium', sentVia: 'reasoning_effort' } } }).digest, 'per-task words are part of the configuration');
+  const plain = { reasoning: { effort: 'high' as const, sentVia: 'reasoning_effort' as const } };
+  assert.equal('perTask' in configurationKey({ model: 'q', profile: plain }).effort, false, 'a profile with no per-task word keeps the key it had');
+});
+
+test('ADR 0033 d5: a pool model with no named effort is reported as running on an unknown effort, per model and per task', () => {
+  const none = unknownEfforts(ok('  modelPool: [q, r]\n  profiles:\n    q: {reasoning: {effort: high, sentVia: reasoning_effort}}\n'));
+  assert.deepEqual(none, [{ model: 'r', reason: 'no effort is named in runtime.profiles' }]);
+  assert.deepEqual(unknownEfforts(prof('{reasoning: {effort: default, sentVia: reasoning_effort}}')), [{ model: 'q', reason: 'runtime.profiles names effort default, which sends nothing' }]);
+  assert.deepEqual(unknownEfforts(prof('{reasoning: {effort: high, sentVia: reasoning_effort, perTask: {triage: default}}}')), [{ model: 'q', task: 'triage', reason: 'runtime.profiles names effort default, which sends nothing' }]);
+  assert.deepEqual(unknownEfforts(prof('{reasoning: {sentVia: reasoning_effort, perTask: {triage: low}}}')), [{ model: 'q', reason: 'no effort is named in runtime.profiles' }], 'a word for one task leaves every other task unnamed');
+  assert.deepEqual(unknownEfforts(prof('{reasoning: {effort: off, sentVia: enable_thinking}}')), []);
 });
