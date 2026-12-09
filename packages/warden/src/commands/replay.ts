@@ -91,7 +91,7 @@ export async function replay(c: Ctx): Promise<Result> {
   const execution = { setSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'), fileInput, compaction, patchOnly, requireRepoContext, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'],
     contextLimit: modelLimits(c.flags).contextLimit ?? null, outputLimit: modelLimits(c.flags).outputLimit ?? null, maxPromptChars: promptChars(c.flags) ?? null, maxContextChars: c.flags['context-pack'] && lookupClone ? contextChars ?? null : null,
     uncertainFindings: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence, sampling: backend === 'mlx-serve' ? cfg.runtime.sampling[selectedModel] ?? null : null, profile,
-    windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: 1, taskBudgets };
+    windowGuard: Number(str(c.flags, 'window-guard') ?? 0), maxAttempts: SESSION_ATTEMPTS, schemaRepairRounds: null, taskBudgets };   // null: no repair-round count (owner ruling 2026-12-07); repair stops when a reply repeats the one before it
   mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${stamp}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {};
   // ADR 0014 trial: how often a frozen test was disputed, as recorded by Implement and Rework up to this replay (counts with denominators; the replay set itself has no Implement cases).
   const traceDir = rep.results.some((r) => r.trace) ? { traceDir: traceName } : {};   // absent when nothing was recorded (a runner that is not OpenCode, or no case ran)

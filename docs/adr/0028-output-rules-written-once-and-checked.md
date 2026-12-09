@@ -84,7 +84,7 @@ Order: A against B first; O on the cases A and B still get wrong; C only for a m
 ### What this does not change
 
 - No ontology language (RDF, OWL, SHACL) is added. JSON Schema and TypeScript checks already express allowed values, single-value and disjointness rules; a second rule language would be a second copy of every rule.
-- Repair rounds stay as PR 174 built them: one round, for schema and parse failures only. A completeness or meaning failure is still rejected whole, because asking a model to add evidence until a rule passes invites made-up evidence.
+- Repair rounds stay as PR 174 built them, for schema and parse failures only. A completeness or meaning failure is still rejected whole, because asking a model to add evidence until a rule passes invites made-up evidence. (Amended 2026-12-07, owner ruling "Remove it": the cap of one round is gone. A session repairs until a reply is accepted, repeats the one before it, or its budget ends it; see PRD §5 budgets.)
 - No model grades a gate. A public benchmark score still never qualifies a model (ADR 0022).
 - Triage stays read-only and posts nothing in shadow.
 
