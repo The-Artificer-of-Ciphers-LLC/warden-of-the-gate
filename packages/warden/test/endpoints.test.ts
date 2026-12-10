@@ -105,3 +105,11 @@ test('the key is read only from the env var the entry names, and a missing key e
   assert.throws(() => endpointKey(e, { OTHER: 'x' }), (err: Error) => /E1_KEY/.test(err.message) && !/sekrit/.test(err.message));
   assert.equal(endpointKey(resolveEndpoint(ok(''), 'mlx-serve'), {}), undefined, 'no keyEnv: no key');
 });
+
+test('W-61 (#121): an endpoint entry may name the key that holds the version or digest and pin its own identity; a non-string or empty field and a non-string pin are refused', () => {
+  const tail = '  defaultEndpoint: e1\n  modelPool: [m1]\n';
+  const w = ok(`${ep(GRANT + '      identityField: digest\n      pinnedIdentity: {m1: sha256-abc}\n')}${tail}`);
+  assert.equal(w.runtime.endpoints[0].identityField, 'digest'); assert.deepEqual(w.runtime.endpoints[0].pinnedIdentity, { m1: 'sha256-abc' });
+  ok(`${ep(GRANT)}${tail}`);
+  for (const bad of ['identityField: 5', 'identityField: ""', 'pinnedIdentity: {m1: 5}', 'pinnedIdentity: {m1: ""}', 'pinnedIdentity: [m1]']) assert.equal(load(`${ep(GRANT + `      ${bad}\n`)}${tail}`).ok, false, bad);
+});

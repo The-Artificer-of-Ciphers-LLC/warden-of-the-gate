@@ -10,7 +10,7 @@ import type { Ctx, Result } from './common.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { classifyBaseURL, OpenCodeRunner } from '../runner/opencode.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
-import { emitDeprecations, modelUrlFlag, prepareModel } from './model-endpoint.ts';
+import { emitDeprecations, identityOfPrep, modelUrlFlag, noIdentityLine, prepareModel } from './model-endpoint.ts';
 import type { ModelPrep } from './model-endpoint.ts';
 import { outageOf, withOutageReport } from '../runner/forwarder.ts';
 import type { Forwarder } from '../runner/forwarder.ts';
@@ -24,9 +24,10 @@ import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
  *  measured report plus a qualification verdict. It never touches GitHub and never activates anything. */
 export async function replay(c: Ctx): Promise<Result> {
   const forwarders: Forwarder[] = [];   // W-67: stopped when the command ends; requests they could not pass on are reported as an endpoint outage
-  try { return withOutageReport(await replayCommand(c, forwarders), forwarders); } finally { await Promise.all(forwarders.map((f) => f.stop())); }
+  const flags: string[] = [];   // W-61 (#121): lines for the maintainer that the report text ends with (an endpoint that reports no identity)
+  try { const r = withOutageReport(await replayCommand(c, forwarders, flags), forwarders); return flags.length ? { ...r, text: `${r.text}\n${flags.join('\n')}` } : r; } finally { await Promise.all(forwarders.map((f) => f.stop())); }
 }
-async function replayCommand(c: Ctx, forwarders: Forwarder[]): Promise<Result> {
+async function replayCommand(c: Ctx, forwarders: Forwarder[], flags: string[]): Promise<Result> {
   emitDeprecations(c);
   const backend = str(c.flags, 'inference-backend') ?? 'mlx-serve';
   if (backend !== 'mlx-serve' && backend !== 'broker') return { code: 2, data: {}, text: 'replay: --inference-backend must be mlx-serve or broker' };
@@ -83,7 +84,7 @@ async function replayCommand(c: Ctx, forwarders: Forwarder[]): Promise<Result> {
   let baseURL = modelUrlFlag(c.flags); let conf: Record<string, unknown> = {}; let via: Pick<Extract<ModelPrep, { ok: true }>, 'apiStyle' | 'endpoint'> | undefined;
   if (backend === 'mlx-serve' && str(c.flags, 'runner') === 'opencode') { const g = await prepareModel(c, cfg, 'replay'); if (!g.ok) return g.result; if (g.forwarder) forwarders.push(g.forwarder); baseURL = g.baseURL; via = { apiStyle: g.apiStyle, endpoint: g.endpoint };
     // W-67: the report names the endpoint every session of this replay ran on, in the words provenance uses (a `local` tier is recorded `local-unverified`), and whether the forwarder stood in front of it.
-    conf = { conformance: g.conformance, endpoint: { endpointId: g.endpoint.id, tier: g.endpoint.tier === 'local' ? 'local-unverified' : g.endpoint.tier, endpoint: g.endpoint.host, apiStyle: g.apiStyle, model: g.model, forwarder: !!g.forwarder } }; }
+    conf = { conformance: g.conformance, endpoint: { endpointId: g.endpoint.id, tier: g.endpoint.tier === 'local' ? 'local-unverified' : g.endpoint.tier, endpoint: g.endpoint.host, apiStyle: g.apiStyle, model: g.model, forwarder: !!g.forwarder, identity: { ...(g.conformance.identity?.version !== undefined ? { version: g.conformance.identity.version } : {}), source: g.conformance.identity?.source ?? 'none' } } }; const nid = noIdentityLine(identityOfPrep(g)); if (nid) flags.push(nid); }
   // #112: every case's prompts, replies and per-attempt rejection reasons go to files beside the report (instance storage, outside the repository); the report links them.
   const stamp = new Date(c.now()).toISOString().replace(/[:.]/g, '-'); const traceName = `trace-${stamp}`; const recorder = new ReplayTraceRecorder(st.path('replay', traceName));
   const runner: AgentRunner = str(c.flags, 'runner') === 'opencode' ? new OpenCodeRunner({ modelId: selectedModel, baseURL, ...(via ?? {}), trace: recorder.sink, ...(backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags) : { ...modelLimits(c.flags), replayBroker: { endpoint: upstream! } }), maxPromptChars: promptChars(c.flags), ...(str(c.flags, 'compaction') === 'off' ? { autoCompact: false } : {}), ...(str(c.flags, 'window-guard') ? { windowGuard: Number(str(c.flags, 'window-guard')) } : {}), ...(str(c.flags, 'context-limit') ? { contextLimit: Number(str(c.flags, 'context-limit')) } : {}), ...(str(c.flags, 'output-limit') ? { outputLimit: Number(str(c.flags, 'output-limit')) } : {}) }) : new NotReadyRunner();

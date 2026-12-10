@@ -103,6 +103,12 @@ export function pauseIntent(o: { repo: string; controlIssue: number; model: stri
     source: { kind: 'model-pause', id: o.source ?? `${o.model}:${o.trigger}:${o.evidence?.join(',') ?? ''}`, observedAt: iso(o.now) },
     payload: { model: o.model, trigger: o.trigger, reason: o.reason, evidence: [...(o.evidence ?? [])], ...(o.at ? { at: o.at } : {}) } };
 }
+/** W-61 (#121, ADR 0022): the intent that records the identity preflight saw for a model on an endpoint (`model-identity`). The writer pauses the model when the identity is new or changed. The source id is made of the identity values, so the same identity always has the same source. */
+export function identityIntent(o: { repo: string; controlIssue: number; endpointId: string; endpoint: string; model: string; version?: string; source: 'reported' | 'pinned' | 'none'; now: number; actor?: string }): IntentCore {
+  return { v: 1, kind: 'model-identity', repo: o.repo, item: o.controlIssue, itemKind: 'issue', origin: 'deterministic', actor: o.actor ?? 'warden-run',
+    source: { kind: 'model-identity', id: [o.endpointId, o.endpoint, o.model, o.source, o.version ?? ''].join('|'), observedAt: iso(o.now) },
+    payload: { endpointId: o.endpointId, endpoint: o.endpoint, model: o.model, source: o.source, ...(o.version !== undefined ? { version: o.version } : {}) } };
+}
 /** The `/warden lift-pause MODEL REPLAY` comment text that carries a lift. The writer reads the comment itself, so the maintainer is whoever GitHub says wrote it. */
 export const liftComment = (target: { model?: string; family?: string }, replay: string): string => `/warden lift-pause ${target.family ? `family:${target.family}` : target.model} ${replay}`;
 /** The intent that ends a pause (`model-pause-lift`). Its source is the maintainer's own comment on the control issue (`comment`: id and creation time as GitHub reports them); the writer re-reads it and accepts the actor only when the comment's GitHub author is that actor, unedited, and the actor is a configured maintainer. The replay requirement is checked by `liftPause` in the command, which has the replay reports, before the comment is posted. */

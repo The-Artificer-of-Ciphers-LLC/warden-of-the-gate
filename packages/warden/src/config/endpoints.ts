@@ -6,6 +6,10 @@ export interface Endpoint {
   /** Name of the environment variable that holds the key. Never the key. */
   keyEnv?: string; models: string[]; classification?: string;
   grant?: { model: string; classification: string; monthlyCap: number; perTaskCap: number };
+  /** W-61 (#121, ADR 0022): the key, in this server's model-listing entry for a model, whose value is the version or weights digest. Warden does not guess a field name; the maintainer names it. */
+  identityField?: string;
+  /** W-61 (#121, ADR 0022): the maintainer's own pin of a model's identity, by exact model id, used only when the endpoint reports nothing. */
+  pinnedIdentity?: Record<string, string>;
 }
 
 /** The built-in default (the development server, mlx-serve): used when a file writes no endpoints, so the old shape and an empty file both work with no extra config. */
