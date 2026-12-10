@@ -58,7 +58,7 @@ test('replay shows a case\'s labels and conversation: the prompt is exactly what
   const labels = ['needs-info']; const comments = [comment('maintainer1', 'Which version?', '2026-01-02T00:00:00.000Z'), comment('reporter', 'Version 1.2.3 on macOS.', '2026-01-03T00:00:00.000Z')];
   const [prompt] = await replayPrompts(caseOf({ labels, comments }));
   const it = { number: 1, assignees: [], labels, state: 'open' as const, title: 'Saving fails', body: 'It fails.', author: 'reporter', isPr: false, createdAt: '', updatedAt: '' };
-  const live = buildTriagePrompt(it, comments.map((c, i) => ({ id: i + 1, body: c.body, author: c.author, createdAt: c.createdAt, updatedAt: c.createdAt })));
+  const live = buildTriagePrompt(it, comments.map((c, i) => ({ id: i + 1, body: c.body, author: c.author, createdAt: c.createdAt, updatedAt: c.createdAt })), { snapshot: false });   // this replay case has no repository snapshot (#184 part 3(a))
   assert.equal(prompt, live);
   assert.match(prompt!, /labels: needs-info/); assert.match(prompt!, /--- comment by reporter at 2026-01-03T00:00:00.000Z ---\nVersion 1\.2\.3 on macOS\./);
   assert.ok(prompt!.indexOf('maintainer1') < prompt!.indexOf('--- comment by reporter'), 'conversation order kept');

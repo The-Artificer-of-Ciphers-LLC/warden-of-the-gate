@@ -23,6 +23,8 @@ import type { Orders } from '../src/config/load.ts';
 import type { PauseRequest } from '../src/merge/model-pause.ts';
 import { replayLoops } from '../src/replay/loop.ts';
 import { parseSkill, skillRecords } from '../src/skills/skills.ts';
+import { ENVIRONMENT_PROBLEM_ACK } from '../src/runner/environment-problem.ts';
+import type { ProblemReport } from '../src/runner/environment-problem.ts';
 import type { SkillOffer } from '../src/skills/skills.ts';
 
 /** Factory Implement against REAL git (a local bare remote), the REAL trusted executor in the REAL Seatbelt boundary, and the REAL writer. Only the model
@@ -606,4 +608,34 @@ test('ADR 0035: a Rework session is offered the rework skills only and records i
   const { s, rw, wrec } = await openedPr(t); const a = skill('rework-guide'); s.cfg.skills = { rework: [a], implement: [skill('impl-guide')] };
   const m = reworkModel(REWORK_FIX, ['f1']); m.loaded = ['rework-guide']; const o = await rw(m); assert.equal(o.kind, 'reworked', JSON.stringify(o)); assert.deepEqual(m.skillsSeen, [['rework-guide']]);
   const ses = wrec()!.sessions!; assert.equal(ses.length, 1); assert.equal(ses[0].cycle, 1); assert.deepEqual(ses[0].provenance.skills, [{ id: 'rework-guide', digest: a.digest }]); assert.deepEqual(ses[0].provenance.skillsLoaded, ['rework-guide']); assert.equal(ses[0].provenance.model, 'local-default');
+});
+
+// ADR 0036 d3: an input cut that is not measured is removed. The takeover's abandoned patches used to stop at 20,000 characters without saying so.
+test('a takeover shows every character of the abandoned patches: nothing is cut, so nothing needs a note', () => {
+  const l = newLedger(REPO, 1, 'issue'); const patches = `=== big.js ===\n${'x'.repeat(30_000)}\nTHE-LAST-LINE`;
+  const prompt = buildImplementPrompt({ number: 1, title: 't', body: 'b' } as never, [], l, 'bug', { pr: 7, author: 'contrib1', patches, commits: [] });
+  assert.ok(prompt.includes(patches), 'the whole patch text is in the prompt'); assert.match(prompt, /THE-LAST-LINE/); assert.doesNotMatch(prompt, /truncated|cut off|characters omitted/i);
+});
+
+// ADR 0036 d1/d2: each verify-loop feedback turn says which turn it is, and the turn limit and the wall time used only when a limit is set.
+test('a verify-loop feedback turn states its turn number, the turn limit and the wall time used when those limits are set, and only the number when none is', async (t) => {
+  const WRONG = 'exports.sumTo = () => 999;\n'; const run = async (over: Partial<ImplConfig>) => { const s = await setup(); t.after(s.cleanup); let fixes = 0; const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes === 1 ? WRONG : FIXED); } }); const o = await s.run(m, { cfg: { ...s.cfg, ...over } }); assert.equal(o.kind, 'opened', JSON.stringify(o)); return m; };
+  const set = await run({}); assert.equal(set.sessions.length, 3, 'test, fix, fix again');
+  assert.doesNotMatch(set.sessions[1].prompt, /fix turn/, 'the first fix session answers the frozen tests, not a feedback turn');
+  assert.match(set.sessions[2].prompt, /This is fix turn 2 of at most 3\./); assert.match(set.sessions[2].prompt, /The attempt has used \d+ ms of wall time so far; a session is limited to 60000 ms\./);
+  const none = await run({ loopTurns: Infinity, budgets: { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity } });
+  assert.match(none.sessions[2].prompt, /This is fix turn 2\./); assert.doesNotMatch(none.sessions[2].prompt, /at most|wall time|limited to/, 'a limit that is not set is not mentioned');
+  const turnsOnly = await run({ budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: Infinity } }); assert.match(turnsOnly.sessions[2].prompt, /fix turn 2 of at most 3\./); assert.doesNotMatch(turnsOnly.sessions[2].prompt, /wall time/, 'no wall-time limit: no elapsed time');
+});
+
+// ADR 0036 d4: a report is never an item failure, uses no attempt, goes to the runner's sink, and the next session of the loop gets the fixed acknowledgment.
+test('an environmentProblem in a fix session is reported, never counted as a failure or an attempt, and acknowledged to the next fix session with the fixed text', async (t) => {
+  const WRONG = 'exports.sumTo = () => 999;\n'; const s = await setup(); t.after(s.cleanup); let fixes = 0; const sent: ProblemReport[] = [];
+  const m = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else { fixes++; writeFileSync(join(ws, 'sum.js'), fixes === 1 ? WRONG : FIXED); } });
+  m.fixQueue = [{ ...RESULT, environmentProblem: { kind: 'tool-failure', detail: 'grep finds nothing for a name that is in the file' } }]; (m as AgentRunner).reportProblem = (p) => { sent.push(p); };
+  const o = await s.run(m); assert.equal(o.kind, 'opened', JSON.stringify(o)); assert.equal(s.rec()!.attempts.completed, 1, 'a report uses no attempt'); assert.equal(s.rec()!.attempts.launchRetries, 0);
+  assert.deepEqual(sent, [{ task: 'implement', item: s.n, kind: 'tool-failure', detail: 'grep finds nothing for a name that is in the file' }]);
+  assert.doesNotMatch(m.sessions[1].prompt, new RegExp(ENVIRONMENT_PROBLEM_ACK.slice(0, 30)), 'nothing to acknowledge before the report'); assert.ok(m.sessions[2].prompt.includes(ENVIRONMENT_PROBLEM_ACK), 'the next fix session gets the fixed acknowledgment');
+  const quiet = await setup(); t.after(quiet.cleanup); let k = 0; const mq = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), ++k === 1 ? WRONG : FIXED); }); await quiet.run(mq);
+  assert.ok(!mq.sessions[2].prompt.includes(ENVIRONMENT_PROBLEM_ACK), 'no report, no acknowledgment');
 });

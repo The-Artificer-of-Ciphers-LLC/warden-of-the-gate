@@ -175,7 +175,7 @@ test('a diff too large for the local reviewer is refused before any attempt is s
 
 test('the prompt is measured, not estimated: a whole file goes back to its patch exactly when the prompt and the output contract would pass the window', async (t) => {
   const head = ['b', ...Array.from({ length: 400 }, (_, i) => `const filler${i} = ${i};`)].join('\n') + '\n';
-  const contract = outputContract({ repoContext: false, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: reviewResultSchema }).length + 1;
+  const contract = outputContract({ repoContext: false, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: reviewResultSchema, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 } }).length + 1;   // the rig's budgets: the contract the runner appends states them (ADR 0036 d1)
   const sent: string[] = []; const runner = new FakeRunner(GOOD, (req) => { sent.push(readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8')); return done(CLEAN); });
   const wide = rig({ maxPromptChars: 200_000, fileText: async (_p, path) => (path === 'src/auth/refresh.ts' ? head : null) }); t.after(wide.cleanup);
   const a = await wide.scan(runner); assert.equal(a.files?.whole, 1); const full = sent[0].length;

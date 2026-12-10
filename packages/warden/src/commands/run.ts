@@ -22,8 +22,15 @@ import { buildPolicy } from '../config/snapshot.ts';
 import { planReconcile, planSweep, submitIntake, submitReconcile, submitSweep } from '../tasks/registry.ts';
 import { Journal } from '../writer/journal.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
-import { emitDeprecations, prepareModel } from './model-endpoint.ts';
+import { emitDeprecations, identityOfPrep, prepareModel, withIdentityReport } from './model-endpoint.ts';
+import type { ModelIdentityData } from './model-endpoint.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
+import { recordProblem, storedProblem, withProblemReport } from '../runner/environment-problem.ts';
+import type { StoredProblem } from '../runner/environment-problem.ts';
+import { recordSession, storedSession, withSessionReport } from '../runner/session-record.ts';
+import type { StoredSession } from '../runner/session-record.ts';
+import { withOutageReport } from '../runner/forwarder.ts';
+import type { Forwarder } from '../runner/forwarder.ts';
 
 /** What a run records about its harness: the version the preflight actually observed (ADR 0004: OpenCode is a 2.x range, not one pinned build). */
 const harnessOf = (r: AgentRunner) => (r.observedVersion ? { harnessVersion: r.observedVersion } : {});
@@ -35,7 +42,7 @@ import { eligible, scanReviews } from '../scan/review-scan.ts';
 import { planTriage, runTriage } from '../triage/slice.ts';
 import { priorFrom } from '../retro/prior.ts';
 import { planImplement, runImplement } from '../implement/slice.ts';
-import { familyFromConfig, named, pauseIntent } from '../merge/model-pause.ts';
+import { familyFromConfig, identityIntent, named, pauseIntent } from '../merge/model-pause.ts';
 import { runRework } from '../implement/rework.ts';
 import type { ReworkKV } from '../implement/rework.ts';
 import type { ImplKV, IntentSink } from '../implement/slice.ts';
@@ -51,6 +58,13 @@ import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 /** `warden run --task <name> [--dry-run]`. Preflight refuses when stopped (local or shared) or when control state is unknown (fail closed).
  *  Dry-run reads through a read-only store, so no repository mutation can occur; unimplemented tasks return `unsupported`, never success. */
 export async function run(c: Ctx): Promise<Result> {
+  const seen: StoredProblem[] = [];   // ADR 0036 d4: the environmentProblem reports this run's sessions made; the run report names them and the exit code is never changed by them
+  const sessions: StoredSession[] = [];   // W-68: every model session this run started, with its finish reason and token counts; stored in the instance and named in the result
+  const forwarders: Forwarder[] = [];   // W-67: the loopback forwarders this run started; stopped when the command ends, and their failed requests are reported as an endpoint outage
+  const identities: ModelIdentityData[] = [];   // W-61: the identity of the model this run prepared; named in the result, and flagged when the endpoint reports none
+  try { return withIdentityReport(withOutageReport(withProblemReport(withSessionReport(await runCommand(c, seen, forwarders, identities, sessions), sessions), seen), forwarders), identities); } finally { await Promise.all(forwarders.map((f) => f.stop())); }
+}
+async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[], identities: ModelIdentityData[], sessions: StoredSession[]): Promise<Result> {
   emitDeprecations(c);
   const task = str(c.flags, 'task');
   if (!task) return { code: 2, data: {}, text: `run: --task <${TASK_NAMES.join('|')}> is required (a bounded all-task scan arrives with P3)` };
@@ -66,8 +80,13 @@ export async function run(c: Ctx): Promise<Result> {
   /** The runner for this command, built only after the endpoint passed policy and its style's conformance check, once per command (W-5, W-6, W-7). Without `--runner opencode` the honest not-ready runner. */
   const modelRun = async (): Promise<{ runner: AgentRunner; conf: Record<string, unknown> } | { refusal: Result }> => {
     if (str(c.flags, 'runner') !== 'opencode') return { runner: new NotReadyRunner(), conf: {} };
-    const g = await prepareModel(c, cfg, task); if (!g.ok) return { refusal: g.result };
-    return { runner: new OpenCodeRunner({ modelId: g.model, baseURL: g.baseURL, ...profileOptions(cfg, g.model, c.flags), maxPromptChars: promptChars(c.flags) }), conf: { conformance: g.conformance } };
+    const g = await prepareModel(c, cfg, task); if (!g.ok) return { refusal: g.result }; if (g.forwarder) forwarders.push(g.forwarder);
+    // W-61 (#121, ADR 0022): the identity preflight saw goes to the writer once per command, as the model-pause intent does (never on a dry run); a new or changed identity pauses the model there. A submission that cannot be made is said in the result, not hidden.
+    const idn = identityOfPrep(g); identities.push(idn);
+    if (!c.flags['dry-run']) { try { const sub = be.open('submit'); if (!sub) throw new Error(`no submit identity: ${be.unavailable}`); let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
+      const { notRecorded: _n, ...rec } = idn; await submitIntent(sub, cfg.inbox.inboxIssue, makeIntent(identityIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...rec, now: c.now() })), journal, undefined, pol.maxIntentBytes); if (c.flags.drain) await writerDrain(c); } catch (e) { idn.notRecorded = (e as Error).message; } }
+    return { runner: new OpenCodeRunner({ modelId: g.model, baseURL: g.baseURL, apiStyle: g.apiStyle, endpoint: g.endpoint, ...profileOptions(cfg, g.model, c.flags), maxPromptChars: promptChars(c.flags), onProblem: (p) => { const at = new Date(c.now()).toISOString(); try { seen.push(recordProblem(st, p, at)); } catch { seen.push(storedProblem(p, at)); /* a report that cannot be written still shows in this run's report, and never fails the item */ } },
+      onSession: (s) => { const at = new Date(c.now()).toISOString(); try { sessions.push(recordSession(st, s, at)); } catch { sessions.push(storedSession(s, at)); } } }), conf: { conformance: g.conformance } };
   };
   const global = cfg.inbox.globalControl ? { store: be.open('operator', cfg.inbox.globalControl.repository) ?? store, issue: cfg.inbox.globalControl.issue } : null;
   const ctl = await readControls(store, cfg.inbox.controlIssue, global, new Set(pol.operators), cfg.inbox.stopLabel);

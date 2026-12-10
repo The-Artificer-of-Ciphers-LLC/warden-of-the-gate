@@ -40,12 +40,18 @@ Research: [Martin, "Unhobbling agent harnesses"](../research/CLAUDE-DEV-UNHOBBLI
 
 The words and channels stay the model's own (decision 1); nothing here maps Claude's levels onto another model's.
 
+Built in #311 (W-66): decision 5 as a `warden status` line for every pool model with no named effort (unset, or `default`) and a per-session record of the word sent; decision 7 as `reasoning.canTurnOff: false`, which refuses `off` when `warden.yml` loads; decision 8 as `reasoning.perTask`. Decision 6 is a replay method and has no code.
+
+First effort arm, 2026-12-10 ([report](../research/QWEN4-TRIAGE-EFFORT-HIGH-LOW-REPLAY-2026-12-10.md), issue 313), bearing on owner question 4: Triage on the same 30 cases at `high` and at `low` agreed with the recorded decisions in 21 and 22 cases (paired difference −0.03, 95% interval −0.10 to +0.03); `high` used 534 model turns and 923 tool calls against 446 and 767. One run per arm, Triage only, and the request on the wire was not captured, so no starting effort is chosen from it.
+
 ## A/B by replay (ADR 0018)
 
 - **Arms:** `prompt-only` and `json-schema` on the same replay set, model, harness version, effort and sampling; one variable changes.
 - **First step, before any arm:** capture the exact request, reply and finish reason of a failing run and replay that request N times against the server; the direct smoke (10 prompt-only and 10 schema-constrained retro-shaped replies, all complete and valid) did not reproduce the failure, so an A/B on a failure that does not recur measures nothing.
 - **Order:** the tool-less task first (retro, and only if OpenCode sends no `tools` field for a session with none allowed; unchecked), then the final reply of a session that used tools. A tool-carrying request is not a grammar arm: the server skips the mask there (verified), so that arm would test only the prompt instruction (4 of 10 bare JSON after a tool result in the smoke).
+- **First arm run 2026-12-10** ([report](../research/QWEN4-RETRO-STRUCTURED-OUTPUT-AB-2026-12-10.md), issue 313): the failure recurs through OpenCode (13 of 30 `prompt-only` Retro runs had an unclosed-brace reply), a Retro session request carries no `tools` field (observed), and the first reply was valid and fit the schema in 30 of 30 `json-schema` runs against 16 of 30. `json-schema` took 2.8 times the median wall time. Verdict quality was not measured and the MTP and PLD arm could not be run per request, so nothing is adopted.
 - **Metrics:** first-reply valid-JSON rate, repair-round rate, schema-misfit rate after Ajv, finish reason, tokens and wall time, reported per task. Defect recall and finding precision are reported beside them so a well-formed reply is never counted as a better judgment.
+- **Rerun with MTP and PLD off, 2026-12-10** (same report, section 6): on a server started with `--no-mtp --no-pld`, 5 unclosed-brace replies in 30 `prompt-only` runs and a valid, schema-fitting first reply in 23 of 30 against 30 of 30 for `json-schema`. The failure is not only an effect of speculation, and neither is the difference between the arms. The first run's MTP and PLD state is unknown, so the effect of turning them off is not measured.
 - **Speculation control:** the server already turns MTP and PLD off under a grammar (source), so the arms differ in speculation as well as in the mask; repeat the prompt-only arm with MTP and PLD off to separate the two.
 - **Verdict:** `json-schema` is adopted for a model and task only when the valid-JSON rate rises and recall and precision do not fall, outside the scorecard's limits. An arm with fewer cases than the set's minimum cannot qualify (ADR 0027).
 

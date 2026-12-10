@@ -7,9 +7,12 @@ import path from 'node:path';
 import { containmentSelfTest, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
 import { outputContract, repairPrompt } from './agent-runner.ts';
+import type { ProblemReport } from './environment-problem.ts';
+import type { SessionReport } from './session-record.ts';
 import type { AgentRunner, BudgetMonitor, PreflightReport, ReplyFault, SessionRequest, SessionResult } from './agent-runner.ts';
 import { OPENCODE_FLOOR, OPENCODE_MAJOR, SUPPORTED_OPENCODE } from '../version.ts';
 import type { Sampling } from '../config/defaults.ts';
+import { profileForTask } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
 import { loadedSkillIds, materializeSkills, skillPermissions } from '../skills/skills.ts';
 
@@ -43,7 +46,7 @@ export type OpenCodeTrace = { kind: 'prompt'; text: string } | { kind: 'messages
   | { kind: 'reply-rejected'; round: number; /** `empty`: no text at all; `unparseable`: text with no parseable JSON object; `schema`: JSON the validator rejected (`error` is the validator's message). */ reason: 'empty' | 'unparseable' | 'schema'; error: string; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } };
 /** `prompt-only` (default): the schema is only in the prompt. `json-schema`: tool-less tasks also send `response_format` json_schema (server-side grammar); Ajv stays the gate. */
 export type StructuredOutputMode = 'prompt-only' | 'json-schema';
-export interface OpenCodeOptions { bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** ADR 0033: the effective interaction profile (config/profile.ts). It fills what an explicit option leaves unset: window, sampling, structured-output mode (with its target, task list and withTools rule) and the reasoning effort sent to the server. An explicit option wins (a `--context-limit` flag is recorded as an override in the profile itself). Reported in the preflight for provenance. */ profile?: EffectiveProfile | null; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void }
+export interface OpenCodeOptions { /** The endpoint's API style (W-67): picks the OpenCode provider package. Default: openai-chat-completions. */ apiStyle?: ApiStyle; /** W-67: the registered endpoint this runner serves, for the record: its id, its registry tier and its real host:port. `baseURL` is then either that endpoint (a loopback server with no key) or the Warden forwarder in front of it. Absent: a runner built from a bare URL, recorded as before. */ endpoint?: { id: string; tier: string; host: string }; bin?: string; /** lowest accepted 2.x version; defaults to OPENCODE_FLOOR. */ minVersion?: string; baseURL?: string; modelId: string; contextLimit?: number; outputLimit?: number; /** false turns OpenCode's automatic compaction off (an experiment switch; default is OpenCode's own). */ autoCompact?: boolean; /** share of the loaded window (0..1) at which a session is told to answer now; 0 disables. */ windowGuard?: number; /** A prompt longer than this is refused before the session starts. Unset: no cap (owner ruling 2026-11-29: no limit that is not measured); the model's own window still applies, and each session records its prompt length and token counts. */ maxPromptChars?: number; startupMs?: number; /** The model's sampling settings from `runtime.sampling` (config/defaults.ts); each set key goes into every request body under its OpenAI name. */ sampling?: Sampling; /** Replay-only compatible broker; the upstream is separately identified by the operator. */ replayBroker?: { endpoint: string }; /** Opt-in: `json-schema` adds `response_format: {type:'json_schema', json_schema:{name, schema}}` to the model entry's request body for a session whose task has no tools. Default `prompt-only`; nothing else changes. */ structuredOutput?: StructuredOutputMode; /** ADR 0033: the effective interaction profile (config/profile.ts). It fills what an explicit option leaves unset: window, sampling, structured-output mode (with its target, task list and withTools rule) and the reasoning effort sent to the server. An explicit option wins (a `--context-limit` flag is recorded as an override in the profile itself). Reported in the preflight for provenance. */ profile?: EffectiveProfile | null; /** Opt-in capture of sensitive harness-visible messages and prompts. */ trace?: (event: OpenCodeTrace) => void; /** Receives each `environmentProblem` found on an accepted result (ADR 0036 d4); the command records it. Absent: reports are not recorded. */ onProblem?: (p: ProblemReport) => void; /** Called by `runValidated` for each session it ran, accepted or not (W-68). */ onSession?: (s: SessionReport) => void }
 
 export function classifyBaseURL(raw: string): { local: boolean; host: string; port?: number; reason?: string } {
   let u: URL; try { u = new URL(raw); } catch { return { local: false, host: raw, reason: 'unparseable URL' }; }
@@ -65,6 +68,16 @@ export function openCodeVersionProblem(version: string, floor: string = OPENCODE
   if (ma < fa || (ma === fa && (mi < fi || (mi === fi && pa < fp)))) return `opencode ${version} is older than ${floor}, the lowest supported version (${SUPPORTED_OPENCODE})`;
   return undefined;
 }
+
+export type ApiStyle = 'openai-chat-completions' | 'openai-responses' | 'anthropic-messages';
+export const PROVIDER_PACKAGES: Record<ApiStyle, string> = { 'openai-chat-completions': '@ai-sdk/openai-compatible', 'openai-responses': '@opencode/ai/providers/openai-compatible/responses', 'anthropic-messages': '@opencode/ai/providers/anthropic-compatible' };
+/** W-67: the OpenCode provider package that speaks each API style, and what the session is configured with for it. Checked live on OpenCode 2.4.1 against mlx-serve on 2026-12-09: one session per style completed,
+ *  and the requests went to `/chat/completions`, `/responses` and `/messages` under the base URL. The two native packages refuse to start a turn without a credential ("Missing auth credential: apiKey"), so
+ *  they get the fixed placeholder below; it is not a secret, and a real key is added outside the sandbox by the forwarder (runner/forwarder.ts), which drops this one. */
+export const SESSION_KEY_PLACEHOLDER = 'warden-session';
+/** What removes OpenCode's own output cap when no output limit is configured, per style (same live check): Chat Completions takes `max_completion_tokens: null`, Responses takes `max_output_tokens: null`
+ *  (without it OpenCode sent 31893 for a 32768 window). Messages has no such field: the spec requires `max_tokens`, and OpenCode sends its own number. */
+const NO_OUTPUT_CAP: Record<ApiStyle, Record<string, null>> = { 'openai-chat-completions': { max_completion_tokens: null }, 'openai-responses': { max_output_tokens: null }, 'anthropic-messages': {} };
 
 /** The request-body fields that carry the profile's reasoning effort, by the channel the profile names (ADR 0033 d1): `reasoning_effort` is the OpenAI field, `chat_template_kwargs.<kwarg>` is the template variable
  *  the profile names (Warden does not pick a model's variable), `enable_thinking` can only switch thinking off. "off" is stored as intent and rendered per channel: the OpenAI field takes `none` (verified on the
@@ -187,14 +200,20 @@ export class OpenCodeRunner implements AgentRunner {
   /** The version `opencode --version` reported at the last preflight: what this run actually used. */
   observedVersion?: string;
   private trace?: (event: OpenCodeTrace) => void;
-  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace' | 'structuredOutput' | 'profile'>> & { minVersion: string; profile?: EffectiveProfile; reasoning?: EffectiveProfile['reasoning']; structuredTasks?: string[]; structuredWithTools?: StructuredOutputMode; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string }; structuredOutput?: StructuredOutputMode };
+  /** Set from `onProblem`; `runValidated` calls it for each accepted result that carries an `environmentProblem`. */
+  reportProblem?: (p: ProblemReport) => void;
+  /** Set from `onSession`; `runValidated` calls it for each session it ran. */
+  reportSession?: (s: SessionReport) => void;
+  /** The window this runner holds the model to, stated to each session (ADR 0036 d1); absent until one is confirmed, since a window is never guessed. */
+  get contextWindow(): number | undefined { return this.o.contextLimit > 0 ? this.o.contextLimit : undefined; }
+  private o: Required<Omit<OpenCodeOptions, 'minVersion' | 'autoCompact' | 'windowGuard' | 'sampling' | 'maxPromptChars' | 'replayBroker' | 'outputLimit' | 'trace' | 'onProblem' | 'onSession' | 'structuredOutput' | 'profile' | 'endpoint'>> & { minVersion: string; endpoint?: { id: string; tier: string; host: string }; profile?: EffectiveProfile; reasoning?: EffectiveProfile['reasoning']; structuredTasks?: string[]; structuredWithTools?: StructuredOutputMode; outputLimit?: number; autoCompact?: boolean; windowGuard: number; sampling?: Sampling; maxPromptChars?: number; replayBroker?: { endpoint: string }; structuredOutput?: StructuredOutputMode };
   constructor(opts: OpenCodeOptions) {
-    this.trace = opts.trace;
+    this.trace = opts.trace; this.reportProblem = opts.onProblem; this.reportSession = opts.onSession;
     const prof = opts.profile ?? undefined; const so = prof?.structuredOutput;
     // The profile fills only what an explicit option leaves unset (ADR 0033 d1: one home; a flag still overrides).
     const o: OpenCodeOptions = { ...opts, contextLimit: opts.contextLimit ?? prof?.window?.context, outputLimit: opts.outputLimit ?? prof?.window?.output, sampling: opts.sampling ?? prof?.sampling, structuredOutput: opts.structuredOutput ?? so?.mode };
     this.o = { ...(prof ? { profile: structuredClone(prof) } : {}), ...(prof?.reasoning ? { reasoning: { ...prof.reasoning } } : {}), ...(so?.tasks ? { structuredTasks: [...so.tasks] } : {}), ...(so?.withTools === 'json-schema' ? { structuredWithTools: so.withTools } : {}),
-      bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
+      apiStyle: o.apiStyle ?? 'openai-chat-completions', ...(o.endpoint ? { endpoint: { ...o.endpoint } } : {}), bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
       ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}), ...(o.structuredOutput === 'json-schema' ? { structuredOutput: o.structuredOutput } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
   }
@@ -215,9 +234,9 @@ export class OpenCodeRunner implements AgentRunner {
   private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? { max_completion_tokens: null } : {}), ...samplingBody(this.o.sampling), ...reasoningBody(req?.effort !== undefined && this.o.reasoning ? { ...this.o.reasoning, effort: req.effort as NonNullable<EffectiveProfile['reasoning']>['effort'] } : this.o.reasoning), ...this.responseFormat(req) };
+    const body = { ...(this.o.outputLimit === undefined ? NO_OUTPUT_CAP[this.o.apiStyle] : {}), ...(this.o.apiStyle === 'anthropic-messages' ? {} : samplingBody(this.o.sampling)) /* MC-6: a Messages request carries no sampling parameters (version 2026-10-21 removed them) */, ...reasoningBody(this.o.profile ? profileForTask(this.o.profile, req?.task, req?.effort).reasoning : this.o.reasoning), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
-      providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: '@ai-sdk/openai-compatible', settings: { baseURL: this.o.baseURL },
+      providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: PROVIDER_PACKAGES[this.o.apiStyle], settings: { baseURL: this.o.baseURL, ...(this.o.apiStyle === 'openai-chat-completions' ? {} : { apiKey: SESSION_KEY_PLACEHOLDER }) },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },
       ...(this.o.autoCompact === false ? { compaction: { auto: false } } : {}),
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
@@ -265,7 +284,7 @@ export class OpenCodeRunner implements AgentRunner {
     }
   }
 
-  async preflight(): Promise<PreflightReport> {
+  async preflight(signal?: AbortSignal): Promise<PreflightReport> {
     const failures: string[] = []; const rep: PreflightReport = { ok: false, failures };
     try { rep.harnessVersion = parseVersion(execFileSync(this.o.bin, ['--version'], { encoding: 'utf8', timeout: 10_000 })); } catch { failures.push(`opencode not runnable at ${this.o.bin}`); }
     this.observedVersion = rep.harnessVersion;
@@ -279,10 +298,13 @@ export class OpenCodeRunner implements AgentRunner {
     if (!c.local) failures.push(`provider endpoint is not loopback: ${c.reason}`);
     else {
       rep.tier = this.o.replayBroker ? 'unknown' : 'local-unverified'; try { rep.endpoint = new URL(this.o.replayBroker?.endpoint ?? this.o.baseURL).host; } catch { /* unparsable: recorded as unknown */ }   // loopback, but the server's own egress is not enforced
+      // W-67: a registered endpoint is recorded as itself, not as the loopback port the session was given: its id, its style, its real host, and its registry tier (`local` stays `local-unverified`: nothing here enforces the server's egress).
+      if (this.o.endpoint && !this.o.replayBroker) { rep.endpointId = this.o.endpoint.id; rep.apiStyle = this.o.apiStyle; rep.endpoint = this.o.endpoint.host; rep.tier = this.o.endpoint.tier === 'local' ? 'local-unverified' : this.o.endpoint.tier; }
       try {
-        const r = await fetch(this.o.baseURL.replace(/\/$/, '') + '/models', { signal: AbortSignal.timeout(3000) }); const j: any = await r.json().catch(() => ({}));
+        // No timeout of its own: the 3 seconds this had were never measured (2026-11-29 limits ruling). A server that never answers ends with the caller's signal.
+        const r = await fetch(this.o.baseURL.replace(/\/$/, '') + '/models', { signal }); const j: any = await r.json().catch(() => ({}));
         if (r.status !== 200 || !(Array.isArray(j.data) && j.data.some((m: any) => m.id === this.o.modelId))) failures.push(`local endpoint unhealthy or model "${this.o.modelId}" not served (status ${r.status})`);
-      } catch (e) { failures.push(`local endpoint unreachable: ${(e as Error).name}`); }
+      } catch (e) { failures.push(signal?.aborted ? `local endpoint health check ended before the endpoint answered: ${signal.reason instanceof Error ? signal.reason.message : String(signal.reason)}` : `local endpoint unreachable: ${(e as Error).name}`); }
     }
     if (failures.length === 0) {
       const ws = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-pf-')));
@@ -296,7 +318,7 @@ export class OpenCodeRunner implements AgentRunner {
    *  the JSON Schema and enforces an explicitly configured prompt budget. Contributor content is data, not instructions. */
   private buildPrompt(req: SessionRequest): { text: string } | { error: string } {
     const task = readFileSync(path.join(req.packetDir, 'prompt.txt'), 'utf8');
-    const text = [task, outputContract(req)].join('\n');
+    const text = [task, outputContract(req, this.contextWindow)].join('\n');
     return this.o.maxPromptChars !== undefined && text.length > this.o.maxPromptChars ? { error: `packet is ${text.length} characters, over the ${this.o.maxPromptChars}-character configured prompt limit` } : { text };
   }
 
@@ -316,7 +338,7 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || req.skills?.length ? req : undefined);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || this.o.reasoning?.perTask?.[req.task] !== undefined || req.skills?.length ? req : undefined);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: sessionPermissions(req) });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };

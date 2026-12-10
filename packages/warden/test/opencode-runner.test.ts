@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
+import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, PROVIDER_PACKAGES, SESSION_KEY_PLACEHOLDER, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
 import type { OpenCodeTrace } from '../src/runner/opencode.ts';
 import { BudgetMonitor, NO_BUDGETS } from '../src/runner/agent-runner.ts';
 import type { SessionRequest } from '../src/runner/agent-runner.ts';
@@ -79,6 +79,20 @@ test('preflight fails closed when the harness is missing or the endpoint is not 
   assert.equal(remote.ok, false); assert.ok(remote.failures.some((f) => /not loopback/.test(f)));
 });
 
+test('the endpoint health check has no timeout of its own: a slow answer is waited for, and a hang ends when the caller\'s signal does (2026-11-29 limits ruling)', async (t) => {
+  const { createServer } = await import('node:http');
+  let delay = 3300; const held = new Set<import('node:http').ServerResponse>();
+  const srv = createServer((_q, res) => { if (delay < 0) { held.add(res); return; } setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'm' }] })); }, delay); });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); t.after(() => { for (const r of held) r.destroy(); srv.close(); });
+  const baseURL = `http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}/v1`;
+  const runner = () => new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, baseURL });
+  const slow = await runner().preflight();
+  assert.ok(!slow.failures.some((f) => /unreachable|unhealthy/.test(f)), `an answer after ${delay}ms is still an answer: ${slow.failures.join('; ')}`);
+  delay = -1; const ac = new AbortController(); setTimeout(() => ac.abort(new Error('wall-time budget 50ms exceeded')), 50);
+  const hung = await runner().preflight(ac.signal);
+  assert.equal(hung.ok, false); assert.ok(hung.failures.some((f) => /health check ended before the endpoint answered: wall-time budget 50ms exceeded/.test(f)), hung.failures.join('; '));
+});
+
 test('parseVersion reads the real `opencode --version` output shape and rejects garbage', () => {
   assert.equal(parseVersion('opencode v2.2.7\n'), '2.2.7'); assert.equal(parseVersion('2.2.7'), '2.2.7'); assert.equal(parseVersion('no version'), undefined);
 });
@@ -130,6 +144,20 @@ test('a session without a confirmed window is refused before any model server is
     assert.equal(res.outcome, 'failed'); assert.match(String(res.reason), /context window not confirmed/);
     assert.equal(hits, 0, 'server-specific window fields are not read: the window is configuration, not discovery');
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the prompt a session is sent states the budgets that are set and the loaded window the runner holds, and the runner exposes both for the sink and the window', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-limits-')); t.after(() => rmSync(dir, { recursive: true, force: true })); writeFileSync(join(dir, 'prompt.txt'), 'Do the task.');
+  const api = async (_m: string, p: string) => { if (p === '/api/session') return ok200({ id: 's1' }); if (p.endsWith('/prompt')) return ok200({ time: { created: 1 } }); if (p.endsWith('/message')) return ok200([{ id: 'a', type: 'assistant', time: { created: 1 }, content: [{ type: 'text', text: '{}' }] }, { id: 'i', type: 'idle', time: { created: 2 }, outcome: 'succeeded' }]); throw new Error(`unexpected API call ${p}`); };
+  const sent: string[] = []; const seen: unknown[] = []; const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 4096, trace: (e) => { if (e.kind === 'prompt') sent.push(e.text); }, onProblem: (p) => { seen.push(p); } });
+  t.mock.method(runner as unknown as { start(): unknown }, 'start', async () => ({ api, stop: async () => {} })); t.mock.method(runner as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
+  assert.equal(runner.contextWindow, 4096); assert.equal(new OpenCodeRunner({ modelId: 'm' }).contextWindow, undefined, 'no confirmed window: none to state'); runner.reportProblem?.({ task: 't', item: 1, kind: 'environment', detail: 'd' }); assert.deepEqual(seen, [{ task: 't', item: 1, kind: 'environment', detail: 'd' }]);
+  const budgets = { maxToolCalls: Infinity, maxModelTurns: 12, wallTimeMs: 300_000 }; const ac = new AbortController();
+  await runner.run({ task: 'review', item: 1, packetDir: dir, tools: { allow: [] }, resultSchema: {}, budgets, expectedModel: 'm' }, ac.signal, new BudgetMonitor(budgets, ac));
+  assert.match(sent[0], /at most 12 model turns, at most 300000 ms of wall time/); assert.match(sent[0], /context window is 4096 tokens/); assert.doesNotMatch(sent[0], /tool calls/, 'the unset tool-call budget is not stated');
+  sent.length = 0; const ac2 = new AbortController(); await runner.run({ task: 'review', item: 1, packetDir: dir, tools: { allow: [] }, resultSchema: {}, budgets: NO_BUDGETS, expectedModel: 'm' }, ac2.signal, new BudgetMonitor(NO_BUDGETS, ac2));
+  assert.doesNotMatch(sent[0], /at most|Warden ends the session/); assert.match(sent[0], /context window is 4096 tokens/, 'the window is a limit in force even when no budget is set');
 });
 
 test('an unset output limit does not impose an output token cap', () => {
@@ -213,4 +241,27 @@ test('the generated OpenCode config registers only Warden\'s mlx-serve provider 
   const sampled = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, sampling: { temperature: 1, topP: 0.95, topK: 20, minP: 0 } }) as unknown as { config(): any }).config();
   assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null, temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
   assert.equal(samplingBody({}), undefined); assert.equal(samplingBody(undefined), undefined);
+});
+
+test('W-67: each API style gets its own OpenCode provider package, a placeholder credential where the package demands one, and the body field that removes OpenCode\'s output cap', () => {
+  const cfgOf = (apiStyle: 'openai-chat-completions' | 'openai-responses' | 'anthropic-messages', extra: object = {}) => (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, apiStyle, ...extra }) as unknown as { config(): any }).config().providers['mlx-serve'];
+  assert.deepEqual(PROVIDER_PACKAGES, { 'openai-chat-completions': '@ai-sdk/openai-compatible', 'openai-responses': '@opencode/ai/providers/openai-compatible/responses', 'anthropic-messages': '@opencode/ai/providers/anthropic-compatible' });
+  const chat = cfgOf('openai-chat-completions'); assert.equal(chat.package, PROVIDER_PACKAGES['openai-chat-completions']); assert.deepEqual(chat.settings, { baseURL: LOCAL }); assert.deepEqual(chat.models[MODEL].body, { max_completion_tokens: null });
+  const resp = cfgOf('openai-responses'); assert.equal(resp.package, PROVIDER_PACKAGES['openai-responses']); assert.deepEqual(resp.settings, { baseURL: LOCAL, apiKey: SESSION_KEY_PLACEHOLDER }); assert.deepEqual(resp.models[MODEL].body, { max_output_tokens: null });
+  const msg = cfgOf('anthropic-messages'); assert.equal(msg.package, PROVIDER_PACKAGES['anthropic-messages']); assert.deepEqual(msg.settings, { baseURL: LOCAL, apiKey: SESSION_KEY_PLACEHOLDER });
+  assert.ok(!('max_tokens' in (msg.models[MODEL].body ?? {})), 'Messages requires max_tokens, so nothing nulls it');
+  assert.equal(SESSION_KEY_PLACEHOLDER, 'warden-session', 'a fixed word, not a secret');
+  // W-9 (MC-6, ruled 2026-11-29): `anthropic-version: 2026-10-21` with no sampling parameters. A configured sampling block is never written into a Messages request; the OpenAI styles keep it.
+  const s = { temperature: 1, topP: 0.95, topK: 20, minP: 0 };
+  const sm = cfgOf('anthropic-messages', { sampling: s }).models[MODEL].body ?? {}; for (const k of ['temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty']) assert.equal(k in sm, false, k);
+  assert.equal(cfgOf('openai-responses', { sampling: s }).models[MODEL].body.temperature, 1); assert.equal(cfgOf('openai-chat-completions', { sampling: s }).models[MODEL].body.top_k, 20);
+});
+
+test('W-67: preflight records a registered endpoint as itself (id, style, real host, registry tier), not as the loopback port the session was given', async () => {
+  const behind = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, baseURL: 'http://127.0.0.1:45123/v1', apiStyle: 'anthropic-messages', endpoint: { id: 'r1', tier: 'self-hosted-remote', host: 'models.example.org' } }).preflight();
+  assert.equal(behind.tier, 'self-hosted-remote'); assert.equal(behind.endpoint, 'models.example.org'); assert.equal(behind.endpointId, 'r1'); assert.equal(behind.apiStyle, 'anthropic-messages');
+  const local = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, endpoint: { id: 'e1', tier: 'local', host: '127.0.0.1:11234' } }).preflight();
+  assert.equal(local.tier, 'local-unverified', 'a local tier stays unverified: nothing here enforces the server\'s egress'); assert.equal(local.endpointId, 'e1'); assert.equal(local.apiStyle, 'openai-chat-completions');
+  const bare = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536 }).preflight();
+  assert.equal(bare.tier, 'local-unverified'); assert.equal('endpointId' in bare, false); assert.equal('apiStyle' in bare, false);
 });

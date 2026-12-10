@@ -9,7 +9,10 @@ export const ANTHROPIC_VERSION = '2026-10-21';
 export type ApiStyle = Endpoint['apiStyle'];
 export type CheckName = 'context-window' | 'models' | 'minimal-request' | 'tool-call' | 'structured-output';
 export interface ConformanceCheck { name: CheckName; status: 'pass' | 'fail' | 'outage' | 'skipped'; detail?: string }
-export interface ConformanceReport { endpoint: string; apiStyle: ApiStyle; model: string; ok: boolean; kind: 'conforming' | 'non-conforming' | 'outage'; reason?: string; checks: ConformanceCheck[]; usableFor: ApiStyle[]; at: string; anthropicVersion?: string }
+export interface ConformanceReport { endpoint: string; apiStyle: ApiStyle; model: string; ok: boolean; kind: 'conforming' | 'non-conforming' | 'outage'; reason?: string; checks: ConformanceCheck[]; usableFor: ApiStyle[]; at: string; anthropicVersion?: string;
+  /** W-61 (#121, ADR 0022): the identity of the model on this endpoint, read in the `models` check (`reported` by the endpoint under the entry's `identityField`, `pinned` by the maintainer, or `none`). Absent when the models check itself failed. */
+  identity?: ModelIdentityReading }
+export interface ModelIdentityReading { version?: string; source: 'reported' | 'pinned' | 'none' }
 export interface ConformanceInput {
   endpoint: Endpoint; model: string; fetch: typeof fetch; key?: string;
   /** The confirmed window (flag or profile): required; the same rules as the runner's own check. `outputLimit` is the profile's output limit: sent as the output cap when set, never invented. */
@@ -26,8 +29,16 @@ const ASK = 'Reply with the single word ok.';
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const parseObj = (s: unknown): Record<string, any> | undefined => { if (typeof s !== 'string') return undefined; try { const v = JSON.parse(s); return isObj(v) ? v : undefined; } catch { return undefined; } };
 
+/** W-61 (#121, ADR 0022): the identity of `model` from its listing entry. Reported when the endpoint names a field (`identityField`) and the entry holds a non-empty string or a number under it (kept as a string); otherwise the maintainer's pin (`pinnedIdentity[model]`) when it is a non-empty string; otherwise none. Warden never guesses which field holds a version. */
+export function modelIdentityOf(entry: unknown, endpoint: Pick<Endpoint, 'identityField' | 'pinnedIdentity'>, model: string): ModelIdentityReading {
+  const f = endpoint.identityField; const v = f && isObj(entry) ? entry[f] : undefined;
+  if (typeof v === 'string' && v !== '') return { version: v, source: 'reported' }; if (typeof v === 'number' && Number.isFinite(v)) return { version: String(v), source: 'reported' };
+  const pin = endpoint.pinnedIdentity?.[model]; if (typeof pin === 'string' && pin !== '') return { version: pin, source: 'pinned' };
+  return { source: 'none' };
+}
+
 export async function checkConformance(o: ConformanceInput): Promise<ConformanceReport> {
-  const e = o.endpoint; const style = e.apiStyle; const base = e.baseUrl.replace(/\/+$/, ''); const checks: ConformanceCheck[] = [];
+  const e = o.endpoint; const style = e.apiStyle; const base = e.baseUrl.replace(/\/+$/, ''); const checks: ConformanceCheck[] = []; let identity: ModelIdentityReading | undefined;
   const headers: Record<string, string> = { 'content-type': 'application/json', ...(style === 'anthropic-messages' ? { 'anthropic-version': ANTHROPIC_VERSION, ...(o.key ? { 'x-api-key': o.key } : {}) } : o.key ? { authorization: `Bearer ${o.key}` } : {}) };
   const http = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<Http> => {
     try {
@@ -35,7 +46,7 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
       return { status: r.status, json: await r.json().catch(() => undefined) };
     } catch (err) { return { down: String((err as Error)?.name ?? 'error') }; }
   };
-  const report = (kind: ConformanceReport['kind'], reason?: string): ConformanceReport => ({ endpoint: e.id, apiStyle: style, model: o.model, ok: kind === 'conforming', kind, ...(reason ? { reason } : {}), checks, usableFor: kind === 'conforming' ? [style] : [], at: new Date((o.now ?? Date.now)()).toISOString(), ...(style === 'anthropic-messages' ? { anthropicVersion: ANTHROPIC_VERSION } : {}) });
+  const report = (kind: ConformanceReport['kind'], reason?: string): ConformanceReport => ({ endpoint: e.id, apiStyle: style, model: o.model, ok: kind === 'conforming', kind, ...(reason ? { reason } : {}), checks, usableFor: kind === 'conforming' ? [style] : [], at: new Date((o.now ?? Date.now)()).toISOString(), ...(style === 'anthropic-messages' ? { anthropicVersion: ANTHROPIC_VERSION } : {}), ...(identity ? { identity } : {}) });
   const stop = (name: CheckName, status: 'fail' | 'outage', detail: string) => { checks.push({ name, status, detail }); return report(status === 'outage' ? 'outage' : 'non-conforming', `${name}: ${detail}`); };
   /** A transport failure or 5xx is an outage; anything else that is not 200 is the endpoint not behaving to its style. */
   const bad = (name: CheckName, r: Http): ConformanceReport | undefined => {
@@ -53,7 +64,7 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
   const listed = (models as { json: any }).json?.data;
   if (!Array.isArray(listed)) return stop('models', 'fail', 'the reply has no data array');
   if (!listed.some((m: any) => m?.id === o.model)) return stop('models', 'outage', `model "${o.model}" is not listed by the endpoint (not loaded or not served)`);
-  checks.push({ name: 'models', status: 'pass' });
+  checks.push({ name: 'models', status: 'pass' }); identity = modelIdentityOf(listed.find((m: any) => m?.id === o.model), e, o.model);
 
   const p = PATHS[style];
   // The Messages API requires max_tokens and defines no default. Warden does not invent one: the profile's output limit is used, and without it the check refuses by name.

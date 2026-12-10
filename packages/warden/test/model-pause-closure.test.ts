@@ -18,7 +18,7 @@ import { gatherRetro, hasEvidence, packetIds } from '../src/retro/gather.ts';
 import { renderRetroReport, validateRetro } from '../src/retro/slice.ts';
 import { pauseBlocks } from '../src/merge/model-pause.ts';
 import type { PauseKV } from '../src/merge/model-pause.ts';
-import { pauseIntent, pauseModel, fileModelPauseKV } from '../src/merge/model-pause.ts';
+import { pauseIntent, pauseModel, fileModelPauseKV, identityIntent, ledgerPauseKV } from '../src/merge/model-pause.ts';
 
 /** #100 closure: the unknown writer, the ordering of a pause against a merge decision, the proof of who lifts, the Retro flag, and every consumer that enumerates ledgers ignoring the control issue's. */
 const NOW0 = Date.parse('2026-12-06T00:00:00Z');
@@ -213,4 +213,57 @@ test('family: `warden model-pause list|lift` show and accept both the id and the
   rep('m-sib'); const wrong = await e.json('model-pause', 'lift', '--family', 'fam-a', '--as', 'maint1'); assert.notEqual(wrong.code, 0); assert.match(wrong.out, /no replay of m-bad is on record/, 'a replay of a sibling does not qualify the model that raised the pause');
   rep('m-bad'); const ok = await e.json('model-pause', 'lift', '--model', 'm-sib', '--as', 'maint1', '--drain'); assert.equal(ok.code, 0, ok.out); assert.deepEqual(ok.data.family, 'fam-a');
   assert.deepEqual((await e.json('model-pause', 'list')).data.paused, []);
+});
+
+// ---- W-61 (#121, ADR 0022): a model's identity is the endpoint, the model id and the version or digest the endpoint reports; a new or changed identity pauses the model
+const idCore = (r: Rig, o: Partial<Parameters<typeof identityIntent>[0]> = {}) => identityIntent({ repo: REPO, controlIssue: r.control, endpointId: 'e1', endpoint: '127.0.0.1:9999', model: 'm-new', version: 'sha256:aaa', source: 'reported', now: r.world.now(), ...o });
+const sendId = async (r: Rig, o: Partial<Parameters<typeof identityIntent>[0]> = {}) => { await r.send(idCore(r, o)); const rep = await r.writer().drain(); return { rep, reasons: rep.processed.map((p) => p.reason ?? '').join(' | ') }; };
+test('W-61: the first identity seen for a model on an endpoint is recorded and pauses the model with trigger new-identity, naming the identity', async () => {
+  const r = rig({ mode: 'live' }); await sendId(r); const { l } = await ledgerOf(r, r.control);
+  assert.equal(isControlLedger(l), true); assert.deepEqual(Object.keys(l.modelIdentities ?? {}), ['e1|m-new']);
+  const id = l.modelIdentities!['e1|m-new']; assert.deepEqual([id.endpointId, id.endpoint, id.model, id.version, id.source], ['e1', '127.0.0.1:9999', 'm-new', 'sha256:aaa', 'reported']); assert.ok(Number.isFinite(Date.parse(id.at)));
+  const p = l.modelPauses!['m-new']; assert.equal(p.trigger, 'new-identity'); assert.match(p.reason, /model m-new on endpoint e1 \(127\.0\.0\.1:9999\) has not qualified on replay under this identity \(version sha256:aaa\)/);
+  const none = rig({ mode: 'live' }); await sendId(none, { version: undefined, source: 'none' }); const q = (await ledgerOf(none, none.control)).l;
+  assert.match(q.modelPauses!['m-new'].reason, /\(no version or digest reported\)/); assert.equal(q.modelIdentities!['e1|m-new'].version, undefined); assert.equal(q.modelIdentities!['e1|m-new'].source, 'none');
+});
+test('W-61: the same identity again changes nothing, and a pause a maintainer lifted in between does not come back', async () => {
+  const r = rig({ mode: 'live' }); await sendId(r); const first = (await ledgerOf(r, r.control)).l;
+  await sendId(r, { now: r.world.now() + 60_000 }); const again = (await ledgerOf(r, r.control)).l;
+  assert.deepEqual(again.modelIdentities, first.modelIdentities); assert.deepEqual(again.modelPauses, first.modelPauses);
+  delete again.modelPauses; const { c } = await ledgerOf(r, r.control); await r.world.view(WRITER).updateComment(c.id, encodeLedger(again));
+  await sendId(r, { now: r.world.now() + 120_000 }); assert.equal((await ledgerOf(r, r.control)).l.modelPauses, undefined, 'a known identity does not pause again');
+});
+test('W-61: a changed version, host or source replaces the record and pauses with trigger identity-changed, naming the old and the new', async () => {
+  for (const [change, want] of [[{ version: 'sha256:bbb' }, /sha256:aaa.*sha256:bbb/], [{ endpoint: '10.0.0.5:8080' }, /127\.0\.0\.1:9999.*10\.0\.0\.5:8080/], [{ version: undefined, source: 'none' as const }, /sha256:aaa.*no version or digest/]] as const) {
+    const r = rig({ mode: 'live' }); await sendId(r); const { c, l } = await ledgerOf(r, r.control); delete l.modelPauses; await r.world.view(WRITER).updateComment(c.id, encodeLedger(l));   // as if the first pause had been lifted
+    await sendId(r, { ...change, now: r.world.now() + 60_000 }); const after = (await ledgerOf(r, r.control)).l;
+    assert.equal(after.modelPauses!['m-new'].trigger, 'identity-changed'); assert.match(after.modelPauses!['m-new'].reason, want);
+    const rec = after.modelIdentities!['e1|m-new']; assert.equal(rec.version, 'version' in change ? change.version : 'sha256:aaa'); assert.equal(rec.endpoint, 'endpoint' in change ? change.endpoint : '127.0.0.1:9999');
+  }
+  const k = rig({ mode: 'live' }); await sendId(k); await sendId(k, { version: 'sha256:bbb', now: k.world.now() + 1000 }); assert.equal((await ledgerOf(k, k.control)).l.modelPauses!['m-new'].trigger, 'new-identity', 'an existing pause keeps its first record');
+});
+test('W-61: only a deterministic intent on the control issue with a well-formed payload is recorded; everything else is refused and writes nothing', async () => {
+  const r = rig({ mode: 'live' }); const other = r.world.addIssue({ title: 'some issue' });
+  const good = { endpointId: 'e1', endpoint: 'h:1', model: 'm-new', version: 'v1', source: 'reported' };
+  const send = (c: Record<string, unknown>) => r.send({ kind: 'model-identity', item: r.control, itemKind: 'issue', origin: 'deterministic', actor: 'warden-run', payload: good, ...c });
+  await send({ origin: 'ai' }); await send({ origin: 'maintainer' }); await send({ item: other });
+  for (const bad of [{ ...good, model: 'unknown' }, { ...good, model: '' }, { ...good, endpointId: '' }, { ...good, endpoint: 5 }, { ...good, source: 'guessed' }, { ...good, version: 5 }, { ...good, source: 'none' }, { ...good, version: undefined }, { ...good, version: '' }]) await send({ payload: bad });
+  const rep = await r.writer().drain(); const reasons = rep.processed.map((p) => p.reason ?? '').join(' | ');
+  assert.match(reasons, /model-identity-origin/); assert.match(reasons, /model-identity-not-control-issue/); assert.match(reasons, /model-identity-unattributed/); assert.match(reasons, /model-identity-malformed/);
+  const l = (await ledgerOf(r, r.control).catch(() => null))?.l; assert.equal(l?.modelIdentities, undefined); assert.equal(l?.modelPauses, undefined);
+});
+test('W-61: a model with a family pauses its family, and the merge gate then blocks a pull request that model wrote', async () => {
+  const f = rig(FAM); await sendId(f, { model: 'm-bad' }); const { l } = await ledgerOf(f, f.control);
+  assert.deepEqual(Object.keys(l.familyPauses ?? {}), ['fam-a']); assert.equal(l.familyPauses!['fam-a'].trigger, 'new-identity'); assert.equal(l.modelPauses, undefined); assert.deepEqual(Object.keys(l.modelIdentities ?? {}), ['e1|m-bad']);
+});
+test('W-61: after a new-identity pause the gate reports the model, and a merge request for its pull request is refused; the intent is applied before a merge decision that sits ahead of it in the inbox', async () => {
+  const { r, n } = await setup(); await record(r, n); await factoryOwned(r, n, 'm-new');
+  await request(r, n); await r.send(idCore(r));                       // inbox order: merge request first, identity second
+  const rep = await r.writer().drain(); assert.equal(merged(r, n), false); assert.match(rep.processed.map((p) => p.reason ?? '').join(' | '), /auto-merge is paused for m-new, which wrote this pull request \(model m-new on endpoint e1/);
+  const { l } = await ledgerOf(r, r.control); assert.match(pauseBlocks(ledgerPauseKV(l), { writer: 'm-new', reviewers: ['m-good'] }).join(' '), /paused for m-new/); assert.deepEqual(pauseBlocks(ledgerPauseKV(l), { writer: 'm-other', reviewers: ['m-good'] }), []);
+});
+test('W-61: identityIntent is a deterministic model-identity intent on the control issue whose source id comes from the identity values', () => {
+  const a = identityIntent({ repo: REPO, controlIssue: 3, endpointId: 'e1', endpoint: 'h:1', model: 'm', version: 'v1', source: 'reported', now: 0 }); const b = identityIntent({ repo: REPO, controlIssue: 3, endpointId: 'e1', endpoint: 'h:1', model: 'm', version: 'v1', source: 'reported', now: 99_000 });
+  assert.deepEqual([a.kind, a.item, a.itemKind, a.origin], ['model-identity', 3, 'issue', 'deterministic']); assert.equal(a.source.id, b.source.id);
+  for (const o of [{ version: 'v2' }, { endpoint: 'h:2' }, { model: 'n' }, { endpointId: 'e2' }, { version: undefined, source: 'none' as const }]) assert.notEqual(identityIntent({ repo: REPO, controlIssue: 3, endpointId: 'e1', endpoint: 'h:1', model: 'm', version: 'v1', source: 'reported', now: 0, ...o }).source.id, a.source.id);
 });

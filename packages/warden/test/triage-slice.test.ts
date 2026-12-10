@@ -8,6 +8,7 @@ import { planTriage, runTriage } from '../src/triage/slice.ts';
 import type { TriageKV, TriageRecord } from '../src/triage/slice.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
 import type { AgentRunner, PreflightReport, SessionResult, SessionRequest } from '../src/runner/agent-runner.ts';
+import type { ProblemReport } from '../src/runner/environment-problem.ts';
 
 const GOOD: PreflightReport = { ok: true, resolvedModel: 'local-default', isolation: 'seatbelt', failures: [] };
 const done = (o: unknown): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } });
@@ -125,8 +126,8 @@ test('triage: a citation must resolve in the snapshot, else the whole result is 
   assert.match((await late.scan(new Runner(GOOD, () => done(cited('src/a.ts:4'))), { context: snapshot })).reason!, /past the end of the file/);
   const ok = rig(); t.after(ok.cleanup);
   assert.equal((await ok.scan(new Runner(GOOD, () => done(cited('src/a.ts:2 returns early'))), { context: snapshot })).kind, 'accepted');
-  const none = rig(); t.after(none.cleanup);   // no snapshot supplied: nothing to resolve against, so the check does not apply
-  assert.equal((await none.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9'))))).kind, 'accepted');
+  const none = rig(); t.after(none.cleanup);   // no snapshot supplied: nothing a citation could resolve against, so the kind is not offered and a reply that uses it is rejected (#184 part 3(a))
+  assert.equal((await none.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9'))))).kind, 'rejected');
 });
 
 test('triage: the prompt states the citation rule only when a snapshot exists', async (t) => {
@@ -152,4 +153,15 @@ test('triage orientation (ladder arm B) is off by default and, when on, is built
   let seen = '';
   const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', async preflight() { return GOOD; }, async run(req) { seen = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8'); return done(BUG); } };
   await r.scan(runner, { orientation: true }); assert.doesNotMatch(seen, /REPOSITORY ORIENTATION/);
+});
+
+// ADR 0036 d4: a report rides on a result that is judged as usual; it is not a failure, it uses no attempt beyond the one the session ran, and it reaches the runner's sink.
+test('triage: an environmentProblem on an accepted result changes nothing about the verdict or the attempts, and is reported once with its task and item', async (t) => {
+  const plain = rig(); t.after(plain.cleanup); const a = await plain.scan(new Runner(GOOD, () => done(BUG)));
+  const r = rig(); t.after(r.cleanup); const sent: ProblemReport[] = []; const runner = new Runner(GOOD, () => done({ ...BUG, environmentProblem: { kind: 'contract-ambiguous', detail: 'the schema says severity is required for a likely bug and the packet says it is optional' } }));
+  (runner as AgentRunner).reportProblem = (p) => { sent.push(p); };
+  const b = await r.scan(runner); assert.equal(b.kind, a.kind); assert.equal(b.kind, 'accepted'); assert.deepEqual(b.attempts, a.attempts, 'the same attempts as the same result without a report'); assert.equal(runner.calls, 1);
+  assert.deepEqual(sent, [{ task: 'triage', item: r.n, kind: 'contract-ambiguous', detail: 'the schema says severity is required for a likely bug and the packet says it is optional' }]);
+  const rejected = rig(); t.after(rejected.cleanup); const none: ProblemReport[] = []; const rr = new Runner(GOOD, () => done({ ...BUG, kind: 'nonsense', environmentProblem: { kind: 'environment', detail: 'x' } })); (rr as AgentRunner).reportProblem = (p) => { none.push(p); };
+  const c = await rejected.scan(rr); assert.equal(c.kind, 'rejected'); assert.deepEqual(none, [], 'a rejected result reports nothing');
 });
