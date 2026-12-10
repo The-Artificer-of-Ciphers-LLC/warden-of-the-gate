@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changedLines, evaluateReport, mutantId, mutateArg, runMutation } from '../src/verify/mutation.ts';
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { cloneBase } from '../src/git/workspace.ts';
 import { buildProfile } from '../src/runner/seatbelt.ts';
@@ -92,7 +92,7 @@ test('W-32 fork-head path: a pull request head reachable only from refs/pull/N/h
   git('init', '-q'); git('commit', '-q', '--allow-empty', '-m', 'base'); writeFileSync(join(src, 'sum.js'), 'forked\n'); git('add', 'sum.js'); git('commit', '-q', '-m', 'fork head');
   const head = git('rev-parse', 'HEAD'); git('update-ref', 'refs/pull/7/head', head); git('reset', '-q', '--hard', 'HEAD~1'); git('gc', '-q', '--prune=now');
   assert.equal(git('branch', '--contains', head), '', 'no branch holds the fork head');
-  const ws = join(dir, 'ws'); assert.equal(cloneBase(src, ws, head), head); assert.equal(execFileSync('cat', [join(ws, 'sum.js')], { encoding: 'utf8' }), 'forked\n');
+  const ws = join(dir, 'ws'); assert.equal(cloneBase(src, ws, head), head); assert.equal(readFileSync(join(ws, 'sum.js'), 'utf8'), 'forked\n');
   assert.throws(() => cloneBase(src, join(dir, 'ws2'), 'f'.repeat(40)));
 });
 
