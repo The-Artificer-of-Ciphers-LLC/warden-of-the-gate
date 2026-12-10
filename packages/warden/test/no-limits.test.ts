@@ -24,14 +24,17 @@ const CEIL: AuthorityCeiling = { repositories: ['acme/widgets'], maxPermissions:
 // Owner ruling 2026-12-05: no limit exists unless the model defines it (window or output limit from the profile or a flag),
 // or an external system imposes it. These tests pin the defaults to "none" and show that a configured value still applies.
 
-test('no default cap on items, retries, PRs, closures, loop turns, rounds, cycles, retention, replay window, expiry or findings', () => {
+test('no default cap on items, retries, PRs, closures, loop turns, retention, replay window, expiry or findings; the two ruled escalations default to three', () => {
   const d = DEFAULT_WARDEN;
   for (const v of [d.sweep.maxClosuresPerRun, d.sweep.maxClosuresPerDay, d.runtime.budgets.maxItems, d.runtime.budgets.maxOperationRetries, d.runtime.budgets.maxFactoryImplementationPrs,
-    d.clocks.contributorFixRounds, d.clocks.reworkCycles, d.verification.loopTurns, d.retention.transcriptDays, d.retention.securityAuditDays, d.inbox.dedupeHorizon, d.inbox.maxIntentAgeHours,
+    d.verification.loopTurns, d.retention.transcriptDays, d.retention.securityAuditDays, d.inbox.dedupeHorizon, d.inbox.maxIntentAgeHours,
     d.approvals.actionExpiryHours, d.review.maxPostedFindings, d.verification.holdouts.timeoutMs, d.verification.mutation.timeoutMs]) assert.equal(v, undefined);
   assert.equal(SESSION_ATTEMPTS, Infinity);
   const p = buildPolicy(wardenCfg(), ORDERS);
-  assert.equal(p.maxAttempts, Infinity); assert.equal(p.dedupeHorizon, Infinity); assert.equal(p.maxIntentAgeMs, Infinity); assert.equal(p.sweep!.contributorFixRounds, Infinity); assert.equal(p.sweep!.reworkCycles, Infinity);
+  assert.equal(p.maxAttempts, Infinity); assert.equal(p.dedupeHorizon, Infinity); assert.equal(p.maxIntentAgeMs, Infinity);
+  // Owner ruling 2026-12-09, "Keep them at three": a limit a rule requires stays (PRD §5 Claim and Rework). A configured value still wins.
+  assert.equal(d.clocks.contributorFixRounds, 3); assert.equal(d.clocks.reworkCycles, 3); assert.equal(p.sweep!.contributorFixRounds, 3); assert.equal(p.sweep!.reworkCycles, 3);
+  const five = buildPolicy(wardenCfg({ clocks: { contributorFixRounds: 5, reworkCycles: 2 } }), ORDERS); assert.equal(five.sweep!.contributorFixRounds, 5); assert.equal(five.sweep!.reworkCycles, 2);
   const q = buildPolicy(wardenCfg({ runtime: { budgets: { maxOperationRetries: 4 } }, inbox: { dedupeHorizon: 20, maxIntentAgeHours: 2 } }), ORDERS);
   assert.equal(q.maxAttempts, 4); assert.equal(q.dedupeHorizon, 20); assert.equal(q.maxIntentAgeMs, 2 * 3600_000);
 });

@@ -68,6 +68,18 @@ test('issue delivery: a ready linked PR satisfies the delivery commitment before
   at(r, 300); assert.deepEqual(await sweep(r), []);
 });
 
+test('with no clocks configured, three contributor fix rounds run and the next blocking review escalates (owner ruling 2026-12-09; PRD §11 evidence item 14)', async () => {
+  const r = rig(); const n = await readyPr(r);
+  for (const k of [1, 2, 3]) {
+    await round(r, n, 'rev' + k); await w(r).drain();
+    const l = await ledgerOf(r, n); assert.equal(l.state, 'needs-author', `round ${k} is still the contributor's`); assert.equal(l.attempts.contributorFixRounds, k);
+    l.state = 'needs-review'; await r.world.view(WRITER).updateComment((await r.world.view('x').listComments(n)).find((c) => c.body.startsWith(LEDGER_MARK))!.id, encodeLedger(l));
+  }
+  await round(r, n, 'rev4'); await w(r).drain();
+  const l = await ledgerOf(r, n); assert.equal(l.state, 'needs-decision', 'the default is three rounds, not unlimited'); assert.equal((await r.world.view('x').getIssue(n)).state, 'open');
+  assert.ok((await r.world.view('x').listComments(n)).some((c) => /Contributor fix rounds are exhausted \(3 timely rounds\)/.test(c.body)));
+});
+
 test('fix-round exhaustion routes to the maintainer, never to closure; an approved extra round continues', async () => {
   const r = rig({ clocks: { contributorFixRounds: 3 } }); const n = await readyPr(r, { attempts: { launchRetries: 0, reworkCycles: 0, contributorFixRounds: 3, review: 4 } });
   await round(r, n, 'rev4'); await w(r).drain();
