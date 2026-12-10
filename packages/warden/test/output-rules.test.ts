@@ -41,6 +41,14 @@ test('no count or length cap in either result schema, and no default posted-find
   assert.deepEqual(capFindings(many).omitted, 0); assert.equal(capFindings(many).shown.length, 400);
 });
 
+test('#184 part 3(a): with no repository snapshot the triage prompt does not offer a citation, and differs from the snapshot prompt in those two phrases only', () => {
+  const withSnap = buildTriagePrompt(issue, [], { snapshot: true }); const without = buildTriagePrompt(issue, [], { snapshot: false });
+  assert.match(withSnap, /code you can cite/); assert.match(withSnap, /source citations/); assert.equal(buildTriagePrompt(issue, []), withSnap, 'the default is the snapshot prompt, unchanged');
+  assert.doesNotMatch(without, /cite|citation/i);
+  assert.equal(without, withSnap.replace(', or code you can cite', '').replace('reporter claims, source citations and observations', 'reporter claims and observations'));
+  assert.match(without, /Give at least one evidence item \(what the reporter observed\), plus severity and risk/);
+});
+
 test('the triage prompt states every rule of its table and no limit', () => {
   const prompt = buildTriagePrompt(issue, []);
   for (const r of TRIAGE_RULES) assert.ok(prompt.includes(stated(r)), `prompt lacks rule ${r.id}`);

@@ -126,8 +126,8 @@ test('triage: a citation must resolve in the snapshot, else the whole result is 
   assert.match((await late.scan(new Runner(GOOD, () => done(cited('src/a.ts:4'))), { context: snapshot })).reason!, /past the end of the file/);
   const ok = rig(); t.after(ok.cleanup);
   assert.equal((await ok.scan(new Runner(GOOD, () => done(cited('src/a.ts:2 returns early'))), { context: snapshot })).kind, 'accepted');
-  const none = rig(); t.after(none.cleanup);   // no snapshot supplied: nothing to resolve against, so the check does not apply
-  assert.equal((await none.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9'))))).kind, 'accepted');
+  const none = rig(); t.after(none.cleanup);   // no snapshot supplied: nothing a citation could resolve against, so the kind is not offered and a reply that uses it is rejected (#184 part 3(a))
+  assert.equal((await none.scan(new Runner(GOOD, () => done(cited('src/ghost.ts:9'))))).kind, 'rejected');
 });
 
 test('triage: the prompt states the citation rule only when a snapshot exists', async (t) => {
