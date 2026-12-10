@@ -6,6 +6,7 @@ import type { LiveSurface, McpServerEntry } from './tool-surface.ts';
 import type { SkillOffer } from '../skills/skills.ts';
 import { problemOf } from './environment-problem.ts';
 import type { EnvironmentProblem, ProblemReport } from './environment-problem.ts';
+import type { SessionReport } from './session-record.ts';
 
 /** The single thin seam between warden-core and a harness (ADR 0006). No plugin framework, no second adapter in P1. Harness differences
  *  (launching headless sessions, obtaining structured output, pinning tools) live inside an adapter; the core never changes per harness. */
@@ -34,6 +35,8 @@ export interface AgentRunner {
   readonly contextWindow?: number;
   /** Where `runValidated` sends an `environmentProblem` found on an accepted result (ADR 0036 d4). Absent: reports are not recorded; the result is judged the same either way. */
   reportProblem?: (p: ProblemReport) => void;
+  /** Where `runValidated` sends each session it ran, accepted or not, with its usage (W-68: finish reason and token counts are recorded for a live run). Absent: sessions are not recorded; the result is judged the same either way. */
+  reportSession?: (s: SessionReport) => void;
   /** Resolved model + all enabled providers must be local, isolation present, endpoint answering. Any unknown => ok:false (blocks execution). */
   /** `signal` is the run's own: a check that waits on the endpoint ends when it aborts (an interrupt, or the session's configured wall time). Preflight sets no deadline of its own. */
   preflight(signal?: AbortSignal): Promise<PreflightReport>;
@@ -93,12 +96,13 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? (o.semantic?.(v) ?? null) : ajvMessages(validate).join('; ')) }, ac.signal, mon);
+  const told = (v: ValidatedResult): ValidatedResult => { const r = v.result ?? res; try { runner.reportSession?.({ task: req.task, item: req.item, outcome: r.outcome, accepted: v.accepted, ...(v.accepted ? {} : { reason: v.reason }), usage: r.usage }); } catch { /* a sink that fails never fails the item */ } return v; };
   // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.
-  if (mon.exceeded) return { accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: { ...res.usage, ...mon.usage() } } };
-  if (res.outcome !== 'completed') return { accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res };
-  if (!validate(res.structuredOutput)) return { accepted: false, reason: 'structured output rejected: ' + ajvMessages(validate).join('; '), result: res };
+  if (mon.exceeded) return told({ accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: { ...res.usage, ...mon.usage() } } });
+  if (res.outcome !== 'completed') return told({ accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res });
+  if (!validate(res.structuredOutput)) return told({ accepted: false, reason: 'structured output rejected: ' + ajvMessages(validate).join('; '), result: res });
   const problem = problemOf(res.structuredOutput); if (problem) { try { runner.reportProblem?.({ task: req.task, item: req.item, ...problem }); } catch { /* a sink that fails never fails the item: a report is not a verdict */ } }
-  return { accepted: true, output: res.structuredOutput, result: res, ...(problem ? { problem } : {}) };
+  return told({ accepted: true, output: res.structuredOutput, result: res, ...(problem ? { problem } : {}) });
 }
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
