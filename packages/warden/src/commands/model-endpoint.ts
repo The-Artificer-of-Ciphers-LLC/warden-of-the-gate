@@ -1,4 +1,7 @@
 import { chooseEndpoint, endpointKey } from '../config/endpoints.ts';
+import type { Endpoint } from '../config/endpoints.ts';
+import { needsForwarder, startForwarder } from '../runner/forwarder.ts';
+import type { Forwarder } from '../runner/forwarder.ts';
 import type { WardenConfig } from '../config/load.ts';
 import { checkConformance } from '../runner/conformance.ts';
 import type { ConformanceReport } from '../runner/conformance.ts';
@@ -13,10 +16,11 @@ export const deprecationNotices = (f: Flags): string[] => (str(f, OLD_URL_FLAG) 
   ? ['warning: --lmstudio-url is deprecated and will be removed in the next release; use --model-url (or register the server under runtime.endpoints and select it with --endpoint ID)'] : []);
 export function emitDeprecations(c: Ctx): void { const say = c.err ?? ((s: string) => { process.stderr.write(s + '\n'); }); for (const n of deprecationNotices(c.flags)) say(n); }
 
-export type ModelPrep = { ok: true; model: string; baseURL: string; conformance: ConformanceReport } | { ok: false; result: Result };
+/** `baseURL` is what the session is configured with (always loopback); `endpoint` is the registered endpoint it stands for; `forwarder`, when present, is running and the caller stops it when the command ends. */
+export type ModelPrep = { ok: true; model: string; baseURL: string; apiStyle: Endpoint['apiStyle']; endpoint: { id: string; tier: string; host: string }; forwarder?: Forwarder; conformance: ConformanceReport } | { ok: false; result: Result };
 
 /** Everything that must hold before a scan (or a single item) touches a model, done ONCE per command: the endpoint is chosen through the registry (W-5 `resolveEndpoint`, W-7 policy), checked
- *  against the published spec of its own API style (W-6), and confirmed drivable by the OpenCode adapter. Any refusal names its reason and returns before a runner exists. A down or unloaded
+ *  against the published spec of its own API style (W-6), and given a loopback port the contained session can reach (W-67). Any refusal names its reason and returns before a runner exists. A down or unloaded
  *  endpoint is reported as an outage, never as an item failure (PRD §9 [R]). The conformance report goes back to the caller for the run record. */
 export async function prepareModel(c: Ctx, cfg: WardenConfig, task: string): Promise<ModelPrep> {
   const model = cfg.runtime.modelPool[0];
@@ -28,8 +32,11 @@ export async function prepareModel(c: Ctx, cfg: WardenConfig, task: string): Pro
   const conformance = await checkConformance({ endpoint: { ...d.endpoint, baseUrl: d.baseUrl }, model, fetch: c.fetch ?? globalThis.fetch, key,
     contextLimit: opts.profile?.window?.context ?? opts.contextLimit, outputLimit: opts.profile?.window?.output ?? opts.outputLimit, structured: opts.profile?.structuredOutput?.mode === 'json-schema' });
   if (!conformance.ok) return blocked(conformance.kind === 'outage' ? 'endpoint-outage' : 'endpoint-nonconforming', conformance.reason ?? '', conformance);
-  // Usable only for the style it passed, and only as far as the adapter can drive it: OpenCode is configured as an OpenAI-compatible provider on a loopback port inside the containment.
-  if (d.endpoint.apiStyle !== 'openai-chat-completions') return blocked('endpoint-style-unsupported', `endpoint ${d.endpoint.id} conforms to ${d.endpoint.apiStyle}, but the OpenCode adapter only drives openai-chat-completions`, conformance);
-  const lo = classifyBaseURL(d.baseUrl); if (!lo.local) return blocked('endpoint-not-loopback', `endpoint ${d.endpoint.id} (${d.endpoint.tier}) passed its checks, but the OpenCode adapter only reaches a loopback server: ${lo.reason}`, conformance);
-  return { ok: true, model, baseURL: d.baseUrl, conformance };
+  // W-67: every style that passed its own check runs. The session is given one loopback port either way: the endpoint itself when it is a loopback server with no key, otherwise the Warden forwarder in
+  // front of it, which sends only to this endpoint's host and adds the key outside the sandbox. One endpoint, one model: nothing here falls back to another (MC-8).
+  let host: string; try { host = new URL(d.baseUrl).host; } catch { return blocked('endpoint-url-invalid', `endpoint ${d.endpoint.id} has no usable base URL`, conformance); }
+  const endpoint = { id: d.endpoint.id, tier: d.endpoint.tier, host }; const apiStyle = d.endpoint.apiStyle;
+  if (!needsForwarder(classifyBaseURL(d.baseUrl).local, key)) return { ok: true, model, baseURL: d.baseUrl, apiStyle, endpoint, conformance };
+  let forwarder: Forwarder; try { forwarder = await startForwarder({ upstream: d.baseUrl, apiStyle, key }); } catch (e) { return blocked('forwarder-failed', `the loopback forwarder for endpoint ${d.endpoint.id} could not start: ${(e as Error).message}`, conformance); }
+  return { ok: true, model, baseURL: forwarder.baseURL, apiStyle, endpoint, forwarder, conformance };
 }

@@ -26,6 +26,8 @@ import { emitDeprecations, prepareModel } from './model-endpoint.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { recordProblem, storedProblem, withProblemReport } from '../runner/environment-problem.ts';
 import type { StoredProblem } from '../runner/environment-problem.ts';
+import { withOutageReport } from '../runner/forwarder.ts';
+import type { Forwarder } from '../runner/forwarder.ts';
 
 /** What a run records about its harness: the version the preflight actually observed (ADR 0004: OpenCode is a 2.x range, not one pinned build). */
 const harnessOf = (r: AgentRunner) => (r.observedVersion ? { harnessVersion: r.observedVersion } : {});
@@ -54,9 +56,10 @@ import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
  *  Dry-run reads through a read-only store, so no repository mutation can occur; unimplemented tasks return `unsupported`, never success. */
 export async function run(c: Ctx): Promise<Result> {
   const seen: StoredProblem[] = [];   // ADR 0036 d4: the environmentProblem reports this run's sessions made; the run report names them and the exit code is never changed by them
-  return withProblemReport(await runCommand(c, seen), seen);
+  const forwarders: Forwarder[] = [];   // W-67: the loopback forwarders this run started; stopped when the command ends, and their failed requests are reported as an endpoint outage
+  try { return withOutageReport(withProblemReport(await runCommand(c, seen, forwarders), seen), forwarders); } finally { await Promise.all(forwarders.map((f) => f.stop())); }
 }
-async function runCommand(c: Ctx, seen: StoredProblem[]): Promise<Result> {
+async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]): Promise<Result> {
   emitDeprecations(c);
   const task = str(c.flags, 'task');
   if (!task) return { code: 2, data: {}, text: `run: --task <${TASK_NAMES.join('|')}> is required (a bounded all-task scan arrives with P3)` };
@@ -72,8 +75,8 @@ async function runCommand(c: Ctx, seen: StoredProblem[]): Promise<Result> {
   /** The runner for this command, built only after the endpoint passed policy and its style's conformance check, once per command (W-5, W-6, W-7). Without `--runner opencode` the honest not-ready runner. */
   const modelRun = async (): Promise<{ runner: AgentRunner; conf: Record<string, unknown> } | { refusal: Result }> => {
     if (str(c.flags, 'runner') !== 'opencode') return { runner: new NotReadyRunner(), conf: {} };
-    const g = await prepareModel(c, cfg, task); if (!g.ok) return { refusal: g.result };
-    return { runner: new OpenCodeRunner({ modelId: g.model, baseURL: g.baseURL, ...profileOptions(cfg, g.model, c.flags), maxPromptChars: promptChars(c.flags), onProblem: (p) => { const at = new Date(c.now()).toISOString(); try { seen.push(recordProblem(st, p, at)); } catch { seen.push(storedProblem(p, at)); /* a report that cannot be written still shows in this run's report, and never fails the item */ } } }), conf: { conformance: g.conformance } };
+    const g = await prepareModel(c, cfg, task); if (!g.ok) return { refusal: g.result }; if (g.forwarder) forwarders.push(g.forwarder);
+    return { runner: new OpenCodeRunner({ modelId: g.model, baseURL: g.baseURL, apiStyle: g.apiStyle, endpoint: g.endpoint, ...profileOptions(cfg, g.model, c.flags), maxPromptChars: promptChars(c.flags), onProblem: (p) => { const at = new Date(c.now()).toISOString(); try { seen.push(recordProblem(st, p, at)); } catch { seen.push(storedProblem(p, at)); /* a report that cannot be written still shows in this run's report, and never fails the item */ } } }), conf: { conformance: g.conformance } };
   };
   const global = cfg.inbox.globalControl ? { store: be.open('operator', cfg.inbox.globalControl.repository) ?? store, issue: cfg.inbox.globalControl.issue } : null;
   const ctl = await readControls(store, cfg.inbox.controlIssue, global, new Set(pol.operators), cfg.inbox.stopLabel);

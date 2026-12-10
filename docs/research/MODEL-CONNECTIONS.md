@@ -133,6 +133,8 @@ The registry should be deny-by-default, the reverse of LiteLLM, where "Access is
 
 The changes below are proposals, keyed to `main` at d93fb62. Proof scripts under `proof/**` are historical evidence and should stay untouched.
 
+> **Built 2026-12-09 (W-67, issue 312):** the package per API style and the loopback forwarder rows below are built. The verified package names are in the [PRD §12 tested matrix](../prd/0001-warden-of-the-gate.md#tested-matrix-opencode-provider-package-per-api-style); the `aisdk:` prefix was not needed. The key is not passed to OpenCode through `{env:}`: the forwarder adds it outside the sandbox (`packages/warden/src/runner/forwarder.ts`). The provider key is still `mlx-serve`, not the endpoint id.
+
 | File and lines | Today | Proposed change |
 |---|---|---|
 | `packages/warden/src/runner/opencode.ts:51` | Default `baseURL` `http://127.0.0.1:1235/v1`; `contextLimit` 131072 fallback | No hardcoded endpoint; take it from the selected endpoint record. The MVP example record is mlx-serve at `http://127.0.0.1:11234/v1` |
