@@ -69,5 +69,10 @@ test('W-67: an endpoint that stops answering mid-run is a counted failure with n
 });
 
 test('W-67: a loopback endpoint with no key is reached directly; a key or a non-loopback host puts the forwarder in front', () => {
-  assert.equal(needsForwarder(true, undefined), false); assert.equal(needsForwarder(true, 'k'), true); assert.equal(needsForwarder(false, undefined), true); assert.equal(needsForwarder(false, 'k'), true);
+  assert.equal(needsForwarder(true, undefined, 'openai-chat-completions'), false); assert.equal(needsForwarder(true, 'k', 'openai-chat-completions'), true); assert.equal(needsForwarder(false, undefined, 'openai-responses'), true); assert.equal(needsForwarder(false, 'k', 'openai-responses'), true);
+  assert.equal(needsForwarder(true, undefined, 'openai-responses'), false);
+});
+
+test('W-9 (MC-6): a Messages endpoint always goes through the forwarder, loopback and keyless included, so every request carries the ruled anthropic-version', () => {
+  assert.equal(needsForwarder(true, undefined, 'anthropic-messages'), true); assert.equal(needsForwarder(true, 'k', 'anthropic-messages'), true); assert.equal(needsForwarder(false, undefined, 'anthropic-messages'), true);
 });

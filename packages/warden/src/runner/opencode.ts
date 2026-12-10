@@ -231,7 +231,7 @@ export class OpenCodeRunner implements AgentRunner {
   private config(req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort'>): Record<string, unknown> {
     const provider = this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID;
     // OpenCode supplies its own finite max_completion_tokens even when limit.output is absent.
-    const body = { ...(this.o.outputLimit === undefined ? NO_OUTPUT_CAP[this.o.apiStyle] : {}), ...samplingBody(this.o.sampling), ...reasoningBody(this.o.profile ? profileForTask(this.o.profile, req?.task, req?.effort).reasoning : this.o.reasoning), ...this.responseFormat(req) };
+    const body = { ...(this.o.outputLimit === undefined ? NO_OUTPUT_CAP[this.o.apiStyle] : {}), ...(this.o.apiStyle === 'anthropic-messages' ? {} : samplingBody(this.o.sampling)) /* MC-6: a Messages request carries no sampling parameters (version 2026-10-21 removed them) */, ...reasoningBody(this.o.profile ? profileForTask(this.o.profile, req?.task, req?.effort).reasoning : this.o.reasoning), ...this.responseFormat(req) };
     return { model: `${provider}/${this.o.modelId}`,
       providers: { [provider]: { name: this.o.replayBroker ? 'Replay broker' : LOCAL_PROVIDER_NAME, package: PROVIDER_PACKAGES[this.o.apiStyle], settings: { baseURL: this.o.baseURL, ...(this.o.apiStyle === 'openai-chat-completions' ? {} : { apiKey: SESSION_KEY_PLACEHOLDER }) },
         models: { [this.o.modelId]: { name: this.o.modelId, limit: { context: this.o.contextLimit, ...(this.o.outputLimit !== undefined ? { output: this.o.outputLimit } : {}) }, ...(Object.keys(body).length ? { body } : {}) } } } },

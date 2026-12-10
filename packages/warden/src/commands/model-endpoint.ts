@@ -36,7 +36,7 @@ export async function prepareModel(c: Ctx, cfg: WardenConfig, task: string): Pro
   // front of it, which sends only to this endpoint's host and adds the key outside the sandbox. One endpoint, one model: nothing here falls back to another (MC-8).
   let host: string; try { host = new URL(d.baseUrl).host; } catch { return blocked('endpoint-url-invalid', `endpoint ${d.endpoint.id} has no usable base URL`, conformance); }
   const endpoint = { id: d.endpoint.id, tier: d.endpoint.tier, host }; const apiStyle = d.endpoint.apiStyle;
-  if (!needsForwarder(classifyBaseURL(d.baseUrl).local, key)) return { ok: true, model, baseURL: d.baseUrl, apiStyle, endpoint, conformance };
+  if (!needsForwarder(classifyBaseURL(d.baseUrl).local, key, apiStyle)) return { ok: true, model, baseURL: d.baseUrl, apiStyle, endpoint, conformance };
   let forwarder: Forwarder; try { forwarder = await startForwarder({ upstream: d.baseUrl, apiStyle, key }); } catch (e) { return blocked('forwarder-failed', `the loopback forwarder for endpoint ${d.endpoint.id} could not start: ${(e as Error).message}`, conformance); }
   return { ok: true, model, baseURL: forwarder.baseURL, apiStyle, endpoint, forwarder, conformance };
 }

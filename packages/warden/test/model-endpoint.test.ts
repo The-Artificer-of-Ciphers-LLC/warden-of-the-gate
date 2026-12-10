@@ -121,9 +121,9 @@ const msgs = (async (_u: unknown, init?: RequestInit) => { const b = init?.body 
 const prep = (w: WardenConfig, fetch: typeof globalThis.fetch, env: Record<string, string> = {}, flags: Record<string, string> = {}) =>
   prepareModel({ cwd: process.cwd(), env, now: Date.now, flags: { 'context-limit': '8192', 'output-limit': '1024', ...flags }, fetch } as unknown as Parameters<typeof prepareModel>[0], w, 'triage');
 
-test('W-67: every API style that passes its own check is prepared to run; a loopback endpoint with no key is reached directly, and an unlisted --endpoint is still refused by name', async () => {
-  const a = await prep(cfgWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]), msgs);
-  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.apiStyle, 'anthropic-messages'); assert.equal(a.baseURL, 'http://127.0.0.1:9999/v1'); assert.equal(a.forwarder, undefined);
+test('W-67: every API style that passes its own check is prepared to run; a loopback endpoint with no key is reached directly, and an unlisted --endpoint is still refused by name', async (t) => {
+  const a = await prep(cfgWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]), msgs); if (a.ok) t.after(() => a.forwarder?.stop());
+  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.apiStyle, 'anthropic-messages'); assert.ok(a.forwarder, 'W-9 (MC-6): Messages goes through the forwarder even on loopback with no key'); assert.equal(a.baseURL, a.forwarder.baseURL); assert.notEqual(a.baseURL, 'http://127.0.0.1:9999/v1');
   assert.deepEqual(a.endpoint, { id: 'e1', tier: 'local', host: '127.0.0.1:9999' }); assert.equal(a.conformance.ok, true);
   const c = await prep(cfgWith([LOCAL]), goodChat([])); assert.ok(c.ok); assert.equal(c.apiStyle, 'openai-chat-completions'); assert.equal(c.forwarder, undefined);
   const u = await prep(cfgWith([LOCAL]), goodChat([]), {}, { endpoint: 'nope' }); assert.ok(!u.ok); assert.equal(u.result.code, 4); assert.equal(u.result.data.reason, 'endpoint-unregistered');

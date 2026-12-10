@@ -59,8 +59,9 @@ export async function startForwarder(o: ForwarderOptions): Promise<Forwarder> {
     stop: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }) };
 }
 
-/** Does a session on this endpoint go through the forwarder? Yes when the endpoint is not a loopback server, and yes when it has a key (the key stays outside the sandbox). A loopback server with no key is reached directly, as before. */
-export const needsForwarder = (baseUrlIsLoopback: boolean, key: string | undefined): boolean => !baseUrlIsLoopback || key !== undefined;
+/** Does a session on this endpoint go through the forwarder? Yes when the endpoint is not a loopback server, yes when it has a key (the key stays outside the sandbox), and always for Messages:
+ *  OpenCode 2.4.1 sends its own `anthropic-version` (2023-06-01, seen live 2026-12-09), and the forwarder is where the ruled one is set (MC-6, W-9). An OpenAI-style loopback server with no key is reached directly, as before. */
+export const needsForwarder = (baseUrlIsLoopback: boolean, key: string | undefined, apiStyle: Endpoint['apiStyle']): boolean => !baseUrlIsLoopback || key !== undefined || apiStyle === 'anthropic-messages';
 
 /** What the forwarders could not pass on, for a report; undefined when every request went through. */
 export function outageOf(forwarders: readonly Forwarder[]): { failures: number; requests: number; reason: string } | undefined {

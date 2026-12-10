@@ -251,6 +251,10 @@ test('W-67: each API style gets its own OpenCode provider package, a placeholder
   const msg = cfgOf('anthropic-messages'); assert.equal(msg.package, PROVIDER_PACKAGES['anthropic-messages']); assert.deepEqual(msg.settings, { baseURL: LOCAL, apiKey: SESSION_KEY_PLACEHOLDER });
   assert.ok(!('max_tokens' in (msg.models[MODEL].body ?? {})), 'Messages requires max_tokens, so nothing nulls it');
   assert.equal(SESSION_KEY_PLACEHOLDER, 'warden-session', 'a fixed word, not a secret');
+  // W-9 (MC-6, ruled 2026-11-29): `anthropic-version: 2026-10-21` with no sampling parameters. A configured sampling block is never written into a Messages request; the OpenAI styles keep it.
+  const s = { temperature: 1, topP: 0.95, topK: 20, minP: 0 };
+  const sm = cfgOf('anthropic-messages', { sampling: s }).models[MODEL].body ?? {}; for (const k of ['temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'repetition_penalty']) assert.equal(k in sm, false, k);
+  assert.equal(cfgOf('openai-responses', { sampling: s }).models[MODEL].body.temperature, 1); assert.equal(cfgOf('openai-chat-completions', { sampling: s }).models[MODEL].body.top_k, 20);
 });
 
 test('W-67: preflight records a registered endpoint as itself (id, style, real host, registry tier), not as the loopback port the session was given', async () => {
