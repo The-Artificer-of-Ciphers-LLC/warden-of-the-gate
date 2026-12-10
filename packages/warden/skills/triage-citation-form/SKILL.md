@@ -1,6 +1,6 @@
 ---
 name: triage-citation-form
-description: How to write a "citation" evidence item in a triage result so that it resolves in the repository snapshot. Load it before writing any citation.
+description: How to write a "citation" evidence item in a triage result so that it resolves in the repository snapshot. It helps when a triage result will cite a file of the snapshot.
 ---
 
 # Citation form for triage evidence
