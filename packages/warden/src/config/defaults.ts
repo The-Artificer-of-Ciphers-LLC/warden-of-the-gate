@@ -13,9 +13,11 @@ import type { Endpoint } from './endpoints.ts';
 export interface Sampling { temperature?: number; topP?: number; topK?: number; minP?: number; presencePenalty?: number; repetitionPenalty?: number }
 
 /** ADR 0033 (Proposed) per-model interaction profile, keyed by a modelPool id. Every key is optional and an unset key sends nothing (a null limit is unbounded, never a default). `sampling` is not repeated here: it stays in `runtime.sampling` and
- *  is read through `effectiveProfile` (config/profile.ts). `effort` is from a closed set ("default" sends nothing; "off" is rendered per channel); `sentVia` says how the word travels. */
+ *  is read through `effectiveProfile` (config/profile.ts). `effort` is from a closed set ("default" sends nothing, so the model then runs on an effort Warden does not know and `warden status` says so; "off" is rendered per channel); `sentVia` says how the word travels.
+ *  ADR 0033 amendment (2026-12-09): `perTask` is a starting word per task (triage, review, implement, rework, retro), a task with no entry keeps `effort`; `canTurnOff: false` says the model cannot turn thinking off, and then "off" is refused at load. */
+export type EffortWord = 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low';
 export interface ModelProfile {
-  reasoning?: { effort?: 'default' | 'off' | 'xhigh' | 'high' | 'medium' | 'low'; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none'; /** The chat-template kwarg that carries the effort word; only for sentVia chat-template-kwarg. A server fact, so a profile field and not a word in code. */ kwarg?: string };
+  reasoning?: { effort?: EffortWord; sentVia?: 'chat-template-kwarg' | 'reasoning_effort' | 'enable_thinking' | 'none'; /** The chat-template kwarg that carries the effort word; only for sentVia chat-template-kwarg. A server fact, so a profile field and not a word in code. */ kwarg?: string; /** A starting effort word per task; a task with no entry uses `effort`. */ perTask?: Record<string, EffortWord>; /** False: this model cannot turn thinking off. A fact about the model, not part of the request, so it is in no digest. */ canTurnOff?: boolean };
   /** `mode` is for a request that declares no tools; `withTools` is for one that does (default prompt-only: a server may skip the grammar when tools are declared). */
   structuredOutput?: { mode: 'prompt-only' | 'json-schema'; target?: 'response_format' | 'sdk-format'; withTools?: 'prompt-only' | 'json-schema'; tasks?: string[] };
   window?: { context?: number | null; output?: number | null };
@@ -67,7 +69,8 @@ export const DEFAULT_WARDEN = {
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,
-    contributorFixRounds: undefined as number | undefined, reworkCycles: undefined as number | undefined,
+    /** PRD §5 Claim and Rework: how many timely contributor fix rounds, and how many rework cycles, run before the item goes to the maintainer. Owner ruling 2026-12-09: "Keep them at three". These are limits a rule requires, so the 2026-11-29 limits ruling keeps them; a configured value wins. */
+    contributorFixRounds: 3 as number | undefined, reworkCycles: 3 as number | undefined,
   },
   drafts: { allowed: false },
   /** The repository's own checks, run by the trusted executor inside the boundary. Taken from the DEFAULT-BRANCH config only. Empty => Implement refuses (no evidence is possible). */

@@ -35,7 +35,8 @@ export interface AgentRunner {
   /** Where `runValidated` sends an `environmentProblem` found on an accepted result (ADR 0036 d4). Absent: reports are not recorded; the result is judged the same either way. */
   reportProblem?: (p: ProblemReport) => void;
   /** Resolved model + all enabled providers must be local, isolation present, endpoint answering. Any unknown => ok:false (blocks execution). */
-  preflight(): Promise<PreflightReport>;
+  /** `signal` is the run's own: a check that waits on the endpoint ends when it aborts (an interrupt, or the session's configured wall time). Preflight sets no deadline of its own. */
+  preflight(signal?: AbortSignal): Promise<PreflightReport>;
   /** Fresh serial session. MUST honor `signal` (interrupt) and call `monitor.observe` as tool calls/turns happen. */
   run(req: SessionRequest, signal: AbortSignal, monitor: BudgetMonitor): Promise<SessionResult>;
 }
@@ -83,11 +84,13 @@ export type ValidatedResult = { accepted: true; output: unknown; result: Session
  *  the structured output regardless of harness. Validity is necessary, not sufficient: the core still validates scope/identity/effects. */
 export async function runValidated(runner: AgentRunner, req: SessionRequest, o: { stopped: () => boolean; signal?: AbortSignal; clock?: () => number; /** The caller's own check of a reply that fits the schema: the problem, or null. Its exact text goes back to the model on the repair turn through `req.check`; the final rejection stays the caller's. */ semantic?: (output: unknown) => string | null }): Promise<ValidatedResult> {
   if (o.stopped()) return { accepted: false, reason: 'stopped: no new local model work' };
-  const pf = await runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] } as PreflightReport));
+  // Preflight has no deadline of its own (2026-11-29 limits ruling). It ends through the run's limits: the caller's signal, and the session's wall time when one is configured.
+  const ac = new AbortController(); const onStop = () => ac.abort(o.signal!.reason); if (o.signal?.aborted) onStop(); else o.signal?.addEventListener('abort', onStop);
+  const wall = req.budgets.wallTimeMs; const timer = Number.isFinite(wall) ? setTimeout(() => ac.abort(new Error(`wall-time budget ${wall}ms exceeded`)), wall) : undefined;
+  const pf = await runner.preflight(ac.signal).catch((e) => ({ ok: false, failures: [e instanceof Error ? e.message : String(e)] } as PreflightReport)).finally(() => clearTimeout(timer));
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
   const off = surfaceProblems(recordSurface(req.tools.allow, req.tools.servers), pf.surface); if (off.length) return { accepted: false, reason: 'preflight failed: ' + off.join('; ') };   // ADR 0030 d1: fail closed
   let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
-  const ac = new AbortController(); o.signal?.addEventListener('abort', () => ac.abort(o.signal!.reason));
   const mon = new BudgetMonitor(req.budgets, ac, o.clock);
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? (o.semantic?.(v) ?? null) : ajvMessages(validate).join('; ')) }, ac.signal, mon);
   // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.

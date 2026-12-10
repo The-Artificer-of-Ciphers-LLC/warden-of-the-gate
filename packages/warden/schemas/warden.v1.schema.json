@@ -319,7 +319,7 @@
                 "properties": {
                   "effort": {
                     "enum": ["default", "off", "xhigh", "high", "medium", "low"],
-                    "description": "Closed set: a server accepts an unknown word silently, so none is allowed. \"default\" sends nothing; \"off\" is stored as intent and rendered per sentVia (none for reasoning_effort, off for chat-template-kwarg, enable_thinking false)."
+                    "description": "Closed set: a server accepts an unknown word silently, so none is allowed. \"default\" sends nothing, so the model runs on an effort Warden does not know and warden status says so; \"off\" is stored as intent and rendered per sentVia (none for reasoning_effort, off for chat-template-kwarg, enable_thinking false)."
                   },
                   "sentVia": {
                     "enum": ["chat-template-kwarg", "reasoning_effort", "enable_thinking", "none"],
@@ -330,6 +330,21 @@
                     "minLength": 1,
                     "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
                     "description": "Name of the chat-template kwarg that carries the effort word (sent as chat_template_kwargs.<kwarg>). Required when sentVia is chat-template-kwarg and only then: which kwarg a server's template reads is that server's fact, so Warden does not pick one."
+                  },
+                  "perTask": {
+                    "type": "object",
+                    "description": "ADR 0033 amendment: a starting effort word per task (triage, review, implement, rework, retro), sent through the same sentVia. A task with no entry uses effort.",
+                    "minProperties": 1,
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-z0-9-]*$"
+                    },
+                    "additionalProperties": {
+                      "enum": ["default", "off", "xhigh", "high", "medium", "low"]
+                    }
+                  },
+                  "canTurnOff": {
+                    "type": "boolean",
+                    "description": "ADR 0033 amendment: false says this model cannot turn thinking off; effort off (the profile's or a task's) is then refused when the file loads. It does not change the request."
                   }
                 }
               },

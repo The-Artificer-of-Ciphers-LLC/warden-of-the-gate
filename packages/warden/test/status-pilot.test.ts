@@ -41,6 +41,8 @@ test('status shows the pilot gate, the must-be-zero counters and the measured bu
   assert.deepEqual(s.data.mustBeZero, { observed: true, unauthorizedEffects: { pausedScopes: 0, quarantinedIntents: 0 }, duplicateAcceptedReviews: 0, lostStateRecoveryFailures: { invalidLedgers: 0 }, scope: s.data.mustBeZero.scope });
   const t = (await e.run('status')).out; assert.match(t, /pilot gate: no replay report recorded/); assert.match(t, /must-be-zero counters: unauthorized effects: 0 paused scope\(s\)[^\n]*duplicate accepted reviews: 0; lost-state recovery failures: 0 unreadable ledger\(s\)/); assert.match(t, /measured budgets \(model not recorded, from no replay\): review not measured; triage not measured; tokens not measured; memory not measured/);
   assert.doesNotMatch(t, /recall|false-finding|accepted rate/i, 'the rest of the section 11 tracking list is not in status');
+  // ADR 0033 d5 (W-66): a pool model with no named effort is said to run on an unknown effort.
+  assert.deepEqual(s.data.unknownEffort, [{ model: 'local-default', reason: 'no effort is named in runtime.profiles' }]); assert.match(t, /effort: local-default runs on an unknown effort \(no effort is named in runtime\.profiles\); the server's default applies/);
 });
 
 test('status reads the newest replay report from the instance storage; metrics holds the rest (replay detail, state counts, review provenance) and names what is not tracked', async () => {
