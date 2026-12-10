@@ -786,6 +786,20 @@
           }
         }
       }
+    },
+    "scorecard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ADR 0018 (W-41) weighted, robust scorecard. Every key is optional and has no default: a key left out stays unset and the scorecard says so in words instead of using a number Warden picked.",
+      "properties": {
+        "weights": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "additionalProperties": { "type": "number", "exclusiveMinimum": 0 }, "description": "Weight per metric id, set by the maintainer. A metric with no weight is left out of the weighted composite." },
+        "minSample": { "type": "integer", "minimum": 1, "description": "Below this many items a metric shows insufficient data instead of a verdict." },
+        "baselineRuns": { "type": "integer", "minimum": 2, "description": "Length of the rolling window of prior comparable runs the median baseline is taken over." },
+        "shortWindowRuns": { "type": "integer", "minimum": 1, "description": "Length of the short recent window of the multiwindow rule." },
+        "ewma": { "type": "object", "additionalProperties": false, "properties": { "lambda": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "L": { "type": "number", "exclusiveMinimum": 0 } } },
+        "limits": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "additionalProperties": { "type": "number" }, "description": "Each metric's own limit, in the unit of the metric." },
+        "pauses": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "description": "The metrics whose breach pauses auto-merge for the model (W-40). The composite never does." }
+      }
     }
   }
 }
