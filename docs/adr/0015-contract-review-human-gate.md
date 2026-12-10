@@ -56,6 +56,19 @@ Measured 2026-12-05 (WP-8): `doorFor` returned only the class names, not the pat
 
 Acceptance evidence: a test that the rendered PR body and card mark the model-written text as a claim and carry the derived boundary reach; a test that a card with no derived reach says so.
 
+## Proposed amendment (2026-12-10): other open PRs that change the same files
+
+Research: [Finch, "Building a Safe Software Factory"](../research/TALK-FINCH-SAFE-SOFTWARE-FACTORY.md) (Sonar). Proposed working draft (alpha rule, owner 2026-12-05); the decisions above are unchanged.
+
+Warden judges each PR against its base and head. The only conflict it sees with other work is the one GitHub reports after another PR has merged, which §3 gate 5 of the PRD then handles as a changed base. On a repository with dozens of open PRs, two can change the same file, and the maintainer, the contributor and the Implement session learn of it only at merge. The talk lists "cross PR analysis" among the pull request checks; it shows no result for it, so this amendment adds a shown fact, not a gate.
+
+- The derived reach block (the amendment above) gains one more line: the other open PRs that change any file this PR changes, each by number and the shared paths, taken from GitHub's file list for each open PR. The list is the same on the card, in the check run summary and in the Review packet.
+- Before Implement starts a factory PR, it reads the same list for the paths its approved scope names, and the factory PR body carries it. An overlap with an active contributor PR is shown; it does not change who owns the issue (claims stay as §5 Claim says).
+- The list never sets the door, a gate or eligibility, and a model never decides whether two PRs conflict. When the list could not be read it is shown as unavailable, never as none. When one of the listed PRs merges, the existing changed-base rule applies; nothing new is invalidated by the list itself.
+- No cap is set on how many open PRs are read. The cost (one file-list call per open PR per scan) is recorded on the scan report like other runtime costs, and a limit, if one is wanted, follows a measurement and the owner's ruling.
+
+Acceptance evidence: a test that two open PRs touching the same file each list the other with the shared path; a test that a failed read prints "unavailable"; a test that the list changes no gate result.
+
 ## Related
 
 - [ADR 0008](0008-tiered-autonomy-and-merge-gates.md): merge gates, risk separate from severity
