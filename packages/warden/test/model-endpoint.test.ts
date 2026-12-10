@@ -141,3 +141,33 @@ test('W-67: a remote endpoint with its grant and key passes policy and its own s
   const keyedLocal = await prep(cfgWith([{ ...LOCAL, keyEnv: 'L_KEY' }]), goodChat([]), { L_KEY: 'lk' }); assert.ok(keyedLocal.ok); t.after(() => keyedLocal.forwarder?.stop());
   assert.ok(keyedLocal.forwarder, 'a keyed loopback endpoint also goes through the forwarder, so the key stays outside the sandbox'); assert.equal(keyedLocal.endpoint.host, '127.0.0.1:9999');
 });
+
+// ---- W-61 (#121, ADR 0022): the run records the identity the endpoint reports, once, and flags an endpoint that reports none
+const withDigest = (digest?: string) => (async (u: string | URL | Request, init?: RequestInit) => {
+  const b = init?.body ? JSON.parse(String(init.body)) : undefined;
+  if (!b) return J({ data: [{ id: 'm1', ...(digest ? { digest } : {}) }] });
+  if (b.tools) return J({ choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ function: { name: 'warden_probe', arguments: '{"value":"x"}' } }] } }] });
+  return J({ choices: [{ message: { role: 'assistant', content: 'ok' } }] });
+}) as typeof fetch;
+const runText = async (e: Env, fetch: typeof globalThis.fetch, ...a: string[]) => { let out = ''; const code = await main([...a, '--repo-dir', e.repo, '--home', e.home, '--backend', `sim:${e.world}`], { cwd: e.dir, env: { ...e.envVars } as NodeJS.ProcessEnv, out: (s) => (out += s + '\n'), err: () => {}, now: () => e.clock.now, fetch }); return { code, out }; };
+const SCAN = ['run', '--task', 'triage', '--runner', 'opencode', '--context-limit', '8192', '--drain'];
+const pausesOf = async (e: Env) => (await e.json('model-pause', 'list')).data.paused as Array<{ model: string; trigger: string; reason: string }>;
+test('W-61: a run with a reported identity submits it once: the model is paused as new, the result carries the identity, nothing is flagged; the same identity again pauses nothing more', async (t) => {
+  const e = await envWith([{ ...LOCAL, identityField: 'digest' }]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const r = await runMain(e, withDigest('sha256:aaa'), ...SCAN); assert.equal(r.code, 0, JSON.stringify(r.data));
+  assert.deepEqual(r.data.modelIdentity, { endpointId: 'e1', endpoint: '127.0.0.1:9999', model: 'm1', version: 'sha256:aaa', source: 'reported' });
+  const p = await pausesOf(e); assert.deepEqual(p.map((x) => [x.model, x.trigger]), [['m1', 'new-identity']]); assert.match(p[0].reason, /sha256:aaa/);
+  const t1 = await runText(e, withDigest('sha256:aaa'), ...SCAN); assert.doesNotMatch(t1.out, /model identity:/); assert.equal((await pausesOf(e)).length, 1);
+  const again = await runMain(e, withDigest('sha256:bbb'), ...SCAN); assert.equal(again.data.modelIdentity.version, 'sha256:bbb'); assert.equal((await pausesOf(e))[0].trigger, 'new-identity', 'the existing pause keeps its first record');
+});
+test('W-61: an endpoint that reports no version or digest and has no pin is flagged to the maintainer in the result text and data; a pin is used and not flagged; a dry run records nothing', async (t) => {
+  const e = await envWith([LOCAL]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  const r = await runText(e, withDigest('sha256:aaa'), ...SCAN); assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /model identity: endpoint e1 reports no version or digest for m1 and none is pinned; a swap of the weights under this name cannot be detected \(set identityField or pinnedIdentity on the endpoint entry\)/);
+  const j = await runMain(e, withDigest('sha256:aaa'), ...SCAN); assert.deepEqual(j.data.modelIdentity, { endpointId: 'e1', endpoint: '127.0.0.1:9999', model: 'm1', source: 'none' });
+  assert.match((await pausesOf(e))[0].reason, /no version or digest reported/);
+  const f = await envWith([{ ...LOCAL, pinnedIdentity: { m1: 'pin-1' } }]); t.after(() => rmSync(f.dir, { recursive: true, force: true }));
+  const q = await runText(f, withDigest(), ...SCAN); assert.doesNotMatch(q.out, /model identity:/); assert.deepEqual((await runMain(f, withDigest(), ...SCAN)).data.modelIdentity, { endpointId: 'e1', endpoint: '127.0.0.1:9999', model: 'm1', version: 'pin-1', source: 'pinned' });
+  const g = await envWith([LOCAL]); t.after(() => rmSync(g.dir, { recursive: true, force: true }));
+  const d = await runMain(g, withDigest(), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--dry-run', '--drain'); assert.equal(d.data.modelIdentity, undefined); assert.deepEqual(await pausesOf(g), []);
+});

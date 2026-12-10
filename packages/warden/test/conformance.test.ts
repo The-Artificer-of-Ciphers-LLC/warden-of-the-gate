@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkConformance } from '../src/runner/conformance.ts';
+import { checkConformance, modelIdentityOf } from '../src/runner/conformance.ts';
 import type { Endpoint } from '../src/config/endpoints.ts';
 
 /** W-6 (#68): before a scan uses a registered endpoint it is checked against its OWN API style (MC-4/5/6): Chat Completions, Open Responses, Anthropic Messages
@@ -157,4 +157,26 @@ test('no timeout unless the caller supplies one', async () => {
 test('the model defines its window: any positive whole number is accepted, zero/fractions/NaN are not a window', async () => {
   const ok = await checkConformance({ ...base, contextLimit: 2048, endpoint: ep('openai-chat-completions'), fetch: chat().f }); assert.equal(ok.ok, true);
   const nan = await checkConformance({ ...base, contextLimit: Number.NaN, endpoint: ep('openai-chat-completions'), fetch: chat().f }); assert.match(nan.reason!, /not a positive whole number/);
+});
+
+// ---- W-61 (#121, ADR 0022): the identity the endpoint reports for the model, read from the key the maintainer named
+const withId = (extra: Partial<Endpoint>): Endpoint => ({ ...ep('openai-chat-completions'), ...extra });
+test('W-61 modelIdentityOf: a string or a number under the named key is the reported version; a named key that is absent falls to the maintainer\'s pin, then to none', () => {
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: 'sha256:abc' }, withId({ identityField: 'digest' }), 'm'), { version: 'sha256:abc', source: 'reported' });
+  assert.deepEqual(modelIdentityOf({ id: 'm', revision: 7 }, withId({ identityField: 'revision' }), 'm'), { version: '7', source: 'reported' });
+  assert.deepEqual(modelIdentityOf({ id: 'm' }, withId({ identityField: 'digest', pinnedIdentity: { m: 'pin-1' } }), 'm'), { version: 'pin-1', source: 'pinned' }, 'field named but absent: the pin');
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: '' }, withId({ identityField: 'digest' }), 'm'), { source: 'none' }, 'an empty string is nothing');
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: { a: 1 } }, withId({ identityField: 'digest' }), 'm'), { source: 'none' }, 'an object is not a version');
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: 'sha256:abc' }, withId({ pinnedIdentity: { m: 'pin-1' } }), 'm'), { version: 'pin-1', source: 'pinned' }, 'no field named: Warden does not guess one');
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: 'sha256:abc' }, withId({ pinnedIdentity: { other: 'x' } }), 'm'), { source: 'none' });
+  assert.deepEqual(modelIdentityOf({ id: 'm', digest: 'sha256:abc', version: '1' }, withId({}), 'm'), { source: 'none' });
+});
+
+test('W-61: the models check puts the identity in the report, from the listing entry whose id is the model; a failed models check carries none', async () => {
+  const s = chat({ models: () => json({ data: [{ id: 'other', digest: 'zzz' }, { id: 'm', digest: 'sha256:abc' }] }) });
+  const r = await checkConformance({ ...base, endpoint: withId({ identityField: 'digest' }), fetch: s.f });
+  assert.equal(r.ok, true); assert.deepEqual(r.identity, { version: 'sha256:abc', source: 'reported' });
+  const none = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: chat().f }); assert.deepEqual(none.identity, { source: 'none' });
+  const pinned = await checkConformance({ ...base, endpoint: withId({ pinnedIdentity: { m: 'pin-1' } }), fetch: chat().f }); assert.deepEqual(pinned.identity, { version: 'pin-1', source: 'pinned' });
+  const gone = await checkConformance({ ...base, endpoint: withId({ identityField: 'digest' }), fetch: chat({ models: () => json({ data: [{ id: 'other' }] }) }).f }); assert.equal(gone.ok, false); assert.equal(gone.identity, undefined);
 });

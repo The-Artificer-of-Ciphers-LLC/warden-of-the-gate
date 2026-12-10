@@ -3,7 +3,7 @@ import { attentionFor, groupByClass } from '../verify/attention.ts';
 import { cleanFrozen } from '../verify/frozen.ts';
 import { cleanProvenance, provenanceText } from '../runner/provenance.ts';
 import type { Provenance } from '../runner/provenance.ts';
-import type { Effect, Ledger, Obligation, WorkflowState } from '../state/model.ts';
+import type { Effect, Ledger, ModelIdentity, Obligation, WorkflowState } from '../state/model.ts';
 import { canOverride, canTransition, claimEndedOnGitHub, isTerminal } from '../state/model.ts';
 import type { PolicySnapshot } from '../config/snapshot.ts';
 import type { Intent } from './protocol.ts';
@@ -107,6 +107,7 @@ export function reduce(i: Intent, l: Ledger, c: ReduceCtx): Decision {
     case 'link-pr': return linkPr(l, i, c);
     case 'model-pause': return modelPauseRecord(l, i, c);
     case 'model-pause-lift': return modelPauseLift(l, i, c);
+    case 'model-identity': return modelIdentityRecord(l, i, c);
   }
 }
 
@@ -461,6 +462,26 @@ function modelPauseRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (typeof pl.trigger !== 'string' || typeof pl.reason !== 'string' || (pl.evidence !== undefined && !(Array.isArray(pl.evidence) && pl.evidence.every((e) => typeof e === 'string')))) return silent('model-pause-malformed');
   const at = typeof pl.at === 'string' && Number.isFinite(Date.parse(pl.at)) ? Date.parse(pl.at) : c.now;
   return { accept: true, plan: [], apply: (led) => { pauseModel(ledgerPauseKV(led), { model, family: familyFromConfig(c.policy.config)(model), trigger: pl.trigger as string, reason: pl.reason as string, evidence: pl.evidence as string[] | undefined, now: at }); } };
+}
+/** W-61 (#121, ADR 0022): record the identity preflight saw for a model on an endpoint (key `${endpointId}|${model}`) on the control issue's ledger. No record yet: store it and pause the model (`new-identity`). A record whose host, version or source differs: replace it and pause (`identity-changed`). The same identity: nothing changes. The pause is `pauseModel` exactly as for `model-pause` (family from the trusted config; an existing pause keeps its first record), and only the existing lift rule ends it. Deterministic origin only; silent. */
+function modelIdentityRecord(l: Ledger, i: Intent, c: ReduceCtx): Decision {
+  const silent = (reason: string): Decision => ({ accept: false, reason, plan: [] });
+  if (i.origin !== 'deterministic') return silent('model-identity-origin');
+  if (c.controlIssue === undefined || i.item !== c.controlIssue) return silent('model-identity-not-control-issue');
+  const pl = i.payload as { endpointId?: unknown; endpoint?: unknown; model?: unknown; version?: unknown; source?: unknown };
+  const model = typeof pl.model === 'string' ? pl.model : ''; if (!named(model)) return silent('model-identity-unattributed');
+  const src = pl.source; const sourceOk = src === 'reported' || src === 'pinned' || src === 'none';
+  if (typeof pl.endpointId !== 'string' || !pl.endpointId || typeof pl.endpoint !== 'string' || !pl.endpoint || !sourceOk || (src === 'none' ? pl.version !== undefined : typeof pl.version !== 'string' || !pl.version)) return silent('model-identity-malformed');
+  const endpointId = pl.endpointId; const host = pl.endpoint; const source = src as ModelIdentity['source']; const version = pl.version as string | undefined; const key = `${endpointId}|${model}`; const prior = l.modelIdentities?.[key];
+  if (prior && prior.endpoint === host && prior.version === version && prior.source === source) return { accept: true, plan: [] };
+  const show = (v: string | undefined, s: string, h: string) => `${v !== undefined ? `version ${v} (${s})` : 'no version or digest reported'} on ${h}`;
+  const trigger = prior ? 'identity-changed' : 'new-identity';
+  const reason = prior ? `model ${model} on endpoint ${endpointId} changed identity: it was ${show(prior.version, prior.source, prior.endpoint)}, it is now ${show(version, source, host)}; it has not qualified on replay under the new identity`
+    : `model ${model} on endpoint ${endpointId} (${host}) has not qualified on replay under this identity (${version !== undefined ? `version ${version}` : 'no version or digest reported'})`;
+  return { accept: true, plan: [], apply: (led) => {
+    led.modelIdentities = { ...(led.modelIdentities ?? {}), [key]: { endpointId, endpoint: host, model, ...(version !== undefined ? { version } : {}), source, at: iso(c.now) } };
+    pauseModel(ledgerPauseKV(led), { model, family: familyFromConfig(c.policy.config)(model), trigger, reason, evidence: [`endpoint ${endpointId}`, `identity ${key}`], now: c.now });
+  } };
 }
 /** #100: end a pause. Only a configured maintainer, and only a model that is paused. The passing replay that must precede a lift is checked by `warden model-pause lift` (it has the replay reports); the actor is proven by GitHub: the intent's source is an unedited `/warden lift-pause MODEL REPLAY` comment on the control issue, and the writer checks that its author is the actor (`verifySource`). */
 function modelPauseLift(l: Ledger, i: Intent, c: ReduceCtx): Decision {

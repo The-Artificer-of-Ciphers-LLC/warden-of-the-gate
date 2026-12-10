@@ -17,6 +17,8 @@ implemented qualification enforcement. Sessions have tools by default
 covers the configuration with that surface, and a replay of the old patch-only
 mode (`--patch-only`) is a different configuration.
 
+**Built 2026-12-09 (W-61, issue 121):** preflight reads a model's version or digest from the listing field the endpoint entry names (`identityField`), or from the maintainer's pin (`pinnedIdentity`); Warden guesses no field name. `warden run` sends the identity to the writer, which keeps the last one per endpoint and model on the control issue's ledger and pauses the model on a first sight (`new-identity`) or a change (`identity-changed`). The existing lift rule ends the pause: a maintainer, after a qualified replay written after the pause. An endpoint that reports nothing and has no pin is named in the run and replay output. Not built: detecting a server restart for such an endpoint, qualification with no maintainer step, and the paired comparison with its 95% interval.
+
 Armin Ronacher says you learn what to trust an agent with "after each model release", or start from "a base level with each family's new generation" [16:23-16:44]. That is his practice, not a measurement.
 
 Warden's own rules already lean this way. ADR 0018 runs the replay regression and capability sets on every model, harness, prompt or configuration change. The owner decided on 2026-11-26 that a model whose live rate leaves its limits has auto-merge paused for that model, and that only the maintainer lifts the pause, after its regression set passes again on replay. ADR 0018 does not say what a model that has never been measured may do. Without a rule, a new model's verdicts could make PRs eligible for auto-merge on its first day, with no live rate to drift.

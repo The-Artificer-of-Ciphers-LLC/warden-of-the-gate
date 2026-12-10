@@ -40,3 +40,14 @@ export async function prepareModel(c: Ctx, cfg: WardenConfig, task: string): Pro
   let forwarder: Forwarder; try { forwarder = await startForwarder({ upstream: d.baseUrl, apiStyle, key }); } catch (e) { return blocked('forwarder-failed', `the loopback forwarder for endpoint ${d.endpoint.id} could not start: ${(e as Error).message}`, conformance); }
   return { ok: true, model, baseURL: forwarder.baseURL, apiStyle, endpoint, forwarder, conformance };
 }
+
+/** W-61 (#121, ADR 0022): the identity preflight recorded for the model of a prepared run: the endpoint, the host it is served from, the model, and the version or digest with where it came from (`source`). `notRecorded` is set by the run when the intent could not be submitted. */
+export interface ModelIdentityData { endpointId: string; endpoint: string; model: string; version?: string; source: 'reported' | 'pinned' | 'none'; notRecorded?: string }
+export const identityOfPrep = (g: Extract<ModelPrep, { ok: true }>): ModelIdentityData => { const i = g.conformance.identity ?? { source: 'none' as const }; return { endpointId: g.endpoint.id, endpoint: g.endpoint.host, model: g.model, ...(i.version !== undefined ? { version: i.version } : {}), source: i.source }; };
+/** The line that tells the maintainer an endpoint reports no identity (ADR 0022: "the maintainer is told ... unless the maintainer pins its identity in configuration"); empty when there is a version, reported or pinned. */
+export const noIdentityLine = (i: Pick<ModelIdentityData, 'endpointId' | 'model' | 'source'>): string => (i.source === 'none' ? `model identity: endpoint ${i.endpointId} reports no version or digest for ${i.model} and none is pinned; a swap of the weights under this name cannot be detected (set identityField or pinnedIdentity on the endpoint entry)` : '');
+/** A command's result with the identity of the model it ran (`data.modelIdentity`), the maintainer line when the endpoint reports none, and a line when the identity could not be recorded for the writer. Untouched when no model was prepared. */
+export function withIdentityReport<R extends { code: number; data: Record<string, unknown>; text: string }>(r: R, identities: readonly ModelIdentityData[]): R {
+  const i = identities[0]; if (!i) return r; const { notRecorded, ...data } = i; const lines = [noIdentityLine(i), notRecorded ? `model identity: not recorded for the writer (${notRecorded}); the model is not paused for a new or changed identity until it is submitted` : ''].filter(Boolean);
+  return { ...r, data: { ...r.data, modelIdentity: data, ...(notRecorded ? { modelIdentityNotRecorded: notRecorded } : {}) }, text: lines.length ? `${r.text}\n${lines.join('\n')}` : r.text };
+}

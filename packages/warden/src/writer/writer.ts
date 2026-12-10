@@ -174,14 +174,14 @@ export class Writer {
     this.receipted.add(c.id);
   }
 
-  /** #100 ordering: a model pause already in the inbox when a merge is decided is applied BEFORE that decision, wherever it sits in the inbox, so a pause submitted earlier than a merge decision can never be missed by it. Lifts are not applied early (a lift only loosens, and it waits its turn). */
+  /** #100 ordering (W-61: a `model-identity` intent pauses too, so it goes the same way): a model pause already in the inbox when a merge is decided is applied BEFORE that decision, wherever it sits in the inbox, so a pause submitted earlier than a merge decision can never be missed by it. Lifts are not applied early (a lift only loosens, and it waits its turn). */
   private early: Processed[] = [];
   private async applyPendingPauses(self: number): Promise<void> {
     const { pending } = await this.scan();
     for (const pc of pending) {
       if (pc.id === self || this.receipted.has(pc.id)) continue;
       const p = parseIntent(pc, this.cfg.policy.maxIntentBytes);
-      if (!p.ok || p.intent.kind !== 'model-pause') continue;
+      if (!p.ok || (p.intent.kind !== 'model-pause' && p.intent.kind !== 'model-identity')) continue;
       const r = await this.processIntent(pc); if (r) this.early.push(r);
     }
   }

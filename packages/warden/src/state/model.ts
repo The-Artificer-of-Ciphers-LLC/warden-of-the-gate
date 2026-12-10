@@ -83,6 +83,9 @@ export interface ModelPause { model: string; /** Set when the breaching model ha
 export interface MergeRecordInput { origin: 'contributor' | 'factory' | 'automation'; attention: Array<{ class: string; paths: string[] }> }
 export interface MergeRecord extends MergeRecordInput { at: string; head: string }
 
+/** W-61 (#121, ADR 0022): the identity last recorded for a model on an endpoint (the ledger key is `${endpointId}|${model}`): the endpoint's host and the version or digest preflight saw. `source` says where the version came from: `reported` by the endpoint, `pinned` by the maintainer, or `none` (nothing to compare, the maintainer was told). */
+export interface ModelIdentity { endpointId: string; endpoint: string; model: string; version?: string; source: 'reported' | 'pinned' | 'none'; at: string }
+
 export interface Ledger {
   v: 1; repository: string; item: number; kind: ItemKind; epoch: number; seq: number;
   state: WorkflowState; facets: Facets; owner: Owner | null; blocker?: Blocker;
@@ -101,6 +104,8 @@ export interface Ledger {
   modelPauses?: Record<string, ModelPause>;
   /** Pauses by model family (`ModelPause.family`), keyed by the family name: every model whose profile names that family is paused. */
   familyPauses?: Record<string, ModelPause>;
+  /** W-61 (#121, ADR 0022): the last recorded identity of each model on each endpoint, keyed `${endpointId}|${model}`. Instance control ledger only. A first sight or a change pauses the model (`modelPauses` / `familyPauses`). */
+  modelIdentities?: Record<string, ModelIdentity>;
   /** W-59: written when GitHub confirms Warden's own merge. The weekly digest of `read-after` changes is built from this record. Nothing reads it to decide anything. */
   merged?: MergeRecord;
   /** Set when the writer creates the ledger of the instance control issue. That ledger holds instance records (model pauses), not workflow state of an item: every consumer that enumerates ledgers ignores it (`isControlLedger`). */
@@ -170,4 +175,4 @@ export function canOverride(kind: ItemKind, from: string, to: string): { ok: tru
 export function stateLabel(labelStates: Record<string, string>, state: string): string | undefined { return labelStates[state]; }
 
 /** The instance control issue's ledger carries pauses, not the workflow state of an item, so nothing that enumerates ledgers (triage, review, claims, sweep, reconcile, adoption, cards, retro, status, metrics) may treat it as work. */
-export const isControlLedger = (l: Ledger | null | undefined): boolean => !!l && (l.control === true || l.modelPauses !== undefined || l.familyPauses !== undefined);
+export const isControlLedger = (l: Ledger | null | undefined): boolean => !!l && (l.control === true || l.modelPauses !== undefined || l.familyPauses !== undefined || l.modelIdentities !== undefined);

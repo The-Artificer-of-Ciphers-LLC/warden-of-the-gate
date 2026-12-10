@@ -163,6 +163,8 @@
               "keyEnv": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$", "description": "Name of the environment variable that holds the API key. Never the key itself." },
               "models": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Exact model ids, no wildcards." },
               "classification": { "type": "string", "minLength": 1, "description": "Highest repository data classification this endpoint may receive." },
+              "identityField": { "type": "string", "minLength": 1, "description": "ADR 0022 (W-61): the name of the key, in this server's model-listing entry (GET {baseUrl}/models, the entry whose id is the model), whose value is the model's version or weights digest. Preflight records that value as the model's identity, and a changed value pauses the model like a new one. Warden does not guess a field name: the maintainer names it. A string or a number under that key counts; anything else is no report." },
+              "pinnedIdentity": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 }, "description": "ADR 0022 (W-61): the maintainer's own pin of a model's identity, by exact model id, for an endpoint that reports no version or digest. Used only when the endpoint reports nothing under identityField; changing the pin pauses the model like a new identity. Without a report or a pin the maintainer is told that a swap of the weights under the name cannot be detected." },
               "grant": {
                 "type": "object",
                 "additionalProperties": false,
