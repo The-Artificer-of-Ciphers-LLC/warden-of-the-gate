@@ -62,6 +62,20 @@ The exact counts follow the shape of ADR 0016's pilot gate (confirmed catches, a
 - **A check is tried against its cheapest evasion.** A rule says what fails, not what replaces it, so agents took the smallest edit that cleared it (`Effect.orDie`, `Effect.orElseSucceed(() => [])`: both documented to hide the failure from the type). A candidate's verifier should name that nearest evasion and be shown to catch it, in the same spirit as ADR 0017 ("checks must prove they can fail").
 - **A check that meets existing violations is a ratchet** (PRD section 7 **[R]**, **[G]**): the baseline lists paths, factory work may delete an entry and never add one, and the check and baseline sit outside what the agent edits. Inline exemption comments are not accepted: in his discarded round that allowed them, agents invented IDs 23 to 37 times per run.
 
+## Proposed amendment (2026-12-10): activated checks reach the writer, as a replay arm
+
+Research: [Finch, "Building a Safe Software Factory"](../research/TALK-FINCH-SAFE-SOFTWARE-FACTORY.md) (Sonar). Proposed working draft (alpha rule, owner 2026-12-05); the decision above is unchanged.
+
+The talk's "knowledge loop" feeds what review has learned back to the coding agent, so that it "can probably do a better job the first time" with "fewer review laps". That is the speaker's claim with no measurement. In this ADR an activated check reaches Review (as a rule or as executor evidence) and reaches Implement and Rework only as a failure in the verify-and-continue loop (ADR 0016), after the code is written. Whether stating the check before the code is written helps is a replay question:
+
+- **Arm:** the Implement and Rework packets with, and without, each activated check that applies to the scope's paths (its one-sentence rule and, where it has one, its verifier command the session may run). The check is still enforced the same way in both arms; only what the writer is told changes.
+- **Measured on the cases both arms pass** (PRD §11 **[H]**): rework cycles per factory PR, findings per review raised by an activated check, verify-and-continue turns, and tokens. The overlap check of ADR 0030 applies: every case the baseline got right that the arm changed is listed.
+- **Adopted** only if the arm is not worse on any of them beyond the interval; otherwise the checks stay where they are.
+
+Until a repository has activated checks, the arm cannot run; on the pilot it waits on step 1 of this ADR.
+
+A related question from the same talk is recorded for the owner in PRD §12 and not applied: whether Retro should propose issues that shrink a ratchet baseline, so that a baseline which may only shrink does shrink.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
@@ -76,3 +90,4 @@ The exact counts follow the shape of ADR 0016's pilot gate (confirmed catches, a
 - [ADR 0021](0021-cross-family-review-panel.md): the talk's "Argue" step is covered by the opt-in review panel
 - [TALK-SLOP](../research/TALK-SLOP.md): the same conclusion (a repeated correction belongs in an executable check), reached from the author side
 - [Poehnelt note](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md): a ratchet's ignore list as the to-do list and shortcut rules, from one speaker's migration benchmark
+- [Finch note](../research/TALK-FINCH-SAFE-SOFTWARE-FACTORY.md): the knowledge loop behind the 2026-12-10 replay arm
