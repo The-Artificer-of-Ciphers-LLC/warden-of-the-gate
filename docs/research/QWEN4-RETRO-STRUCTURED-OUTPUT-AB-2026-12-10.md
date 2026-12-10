@@ -17,7 +17,7 @@
 
 - **A Retro session request carries no `tools` field** (84 of 84 session requests). The server's grammar path is therefore reachable for Retro. The conformance preflight sends a separate one-tool probe; that is not the session.
 - **`json-schema` sends `response_format: { type: json_schema, ... }`** on every session request of that arm (30 of 30); `prompt-only` sends none (0 of 54).
-- **The missing-brace failure recurs through OpenCode.** The direct-to-server smoke of 2026-12-06 saw 0 of 20; here 13 `prompt-only` replies ended with an unclosed brace. The A/B therefore measures a failure that exists.
+- **The missing-brace failure recurs through OpenCode.** The earlier direct-to-server smoke (`QWEN4-INTERACTION-PROFILE.md`) saw none in 20 long replies; here 13 `prompt-only` replies ended with an unclosed brace. The A/B therefore measures a failure that exists.
 
 ## 3. Results
 
