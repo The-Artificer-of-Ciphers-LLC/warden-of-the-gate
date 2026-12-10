@@ -2,9 +2,9 @@
 
 **Domain:** Two recorded triage replays of `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit` on the same 30 cases, differing only in the reasoning effort named in the model profile. ADR 0033 decisions 5, 6 and 8 and owner question 4.
 **Run:** 2026-12-10 06:33 to 09:47 EST, the two arms at the same time against the one model server.
-**Confidence:** HIGH for the counts (read from the two reports and the per-case trace files). LOW for the agreement difference: one run per case per arm. MEDIUM for the turn and tool-call differences: the paired intervals exclude zero, but an earlier run of this set with no effort named used fewer turns than either arm here (section 3).
+**Confidence:** HIGH for the counts (read from the two reports and the per-case trace files). LOW for the agreement difference: one run per case per arm. LOW for the turn and tool-call differences: the paired intervals exclude zero, but a second run of the `high` configuration differed from the first by nearly as much (section 3).
 
-> **Result: `low` agreed with the recorded decisions as often as `high` (22 against 21 of 30; paired difference high minus low −0.03, 95% interval −0.10 to +0.03) and used fewer model turns and tool calls.** Nothing is adopted: this is triage only, one run per arm, and not a qualification run. `.github/warden.yml` is untouched. Numbers and ids only; the traces stay outside the repository.
+> **Result: `low` agreed with the recorded decisions as often as `high` (22 against 21 of 30; paired difference high minus low −0.03, 95% interval −0.10 to +0.03) and used fewer model turns and tool calls in this one run; a later repeat of `high` shows that difference is the size of run-to-run variation (section 3).** Nothing is adopted: this is triage only, one run per arm, and not a qualification run. `.github/warden.yml` is untouched. Numbers and ids only; the traces stay outside the repository.
 
 ## 1. Setup
 
@@ -67,6 +67,7 @@ The other 28 cases returned the same kind and outcome in both arms.
 - **Shown:** every reply in both arms finished with `stop`; neither arm stopped on a length limit.
 - **Not shown:** that the server applied the two words. The profile and the saved configuration key name them; the request was not captured and the server reports no applied effort. The lower turn, tool and output-token counts under `low` are consistent with it but are not that observation.
 - **Not shown:** that the turn difference is larger than run-to-run variation. The no-skill arm of the skill replay ran the same 30 cases with no effort named (ADR 0033 records the server applying `high` then) and used 471 turns and 810 tool calls with 22 of 30 agreement: fewer turns than either arm here. That arm ran on other code (b1fafe0) and beside two other arms, so it is not a third arm of this experiment.
+- **Added after a later run the same day:** a second run of the `high` configuration, on the same code, policy and server process, used 472 turns and 831 tool calls with the same 21 cases matched ([QWEN4-TRIAGE-TRIMMED-PROMPT-REPLAY-2026-12-10.md](QWEN4-TRIAGE-TRIMMED-PROMPT-REPLAY-2026-12-10.md)). The two `high` runs differ by 62 turns; `high` and `low` here differ by 88. The turn and tool-call difference above is therefore of the same size as run-to-run variation and is not established as an effect of the effort.
 - **Not shown:** anything about Review, Implement or Retro. ADR 0033 decision 8 lets each task start at its own word; only Triage was run.
 - **Not shown:** an effect on the quality of the summaries or citations; only kind and outcome agreement is scored.
 
