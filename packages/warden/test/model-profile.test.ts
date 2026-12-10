@@ -178,3 +178,12 @@ test('ADR 0033 d7: effort off on a model whose profile says thinking cannot be t
   assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {sentVia: enable_thinking, perTask: {review: high}}}\n')), ['error:profile.effort-channel'], 'a per-task word its channel cannot carry is a policy error, like the profile\'s own');
   assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {perTask: {review: high}}}\n')), ['error:profile.effort-unsent']);
 });
+
+test('W-67: provenance carries the endpoint id and API style when the run came through the registry, survives the round trip, and drops a half or malformed pair', () => {
+  const pf = { resolvedModel: 'q', tier: 'self-hosted-remote', endpoint: 'models.example.org', endpointId: 'r1', apiStyle: 'openai-responses' };
+  const p = provenanceOf(pf, 'opencode'); assert.equal(p.endpointId, 'r1'); assert.equal(p.apiStyle, 'openai-responses'); assert.equal(p.tier, 'self-hosted-remote'); assert.equal(p.endpoint, 'models.example.org');
+  assert.deepEqual(cleanProvenance(JSON.parse(JSON.stringify(p))), p);
+  const { endpointId: _i, apiStyle: _s, ...core } = p;
+  assert.deepEqual(provenanceOf({ ...pf, apiStyle: 'made-up' }, 'opencode'), core); assert.deepEqual(provenanceOf({ ...pf, endpointId: undefined }, 'opencode'), core);
+  for (const bad of [{ ...p, apiStyle: 'made-up' }, { ...core, endpointId: 'r1' }, { ...core, apiStyle: 'openai-responses' }, { ...p, endpointId: 'a b\nc' }, { ...p, endpointId: 7 }]) assert.deepEqual(cleanProvenance(bad), core, JSON.stringify(bad));
+});

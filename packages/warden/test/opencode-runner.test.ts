@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
+import { BUILTIN_LOCAL_PROVIDERS, LOCAL_PROVIDER_ID, OpenCodeRunner, PROVIDER_PACKAGES, SESSION_KEY_PLACEHOLDER, SUPPORTED_OPENCODE, classifyBaseURL, extractJson, judgeRouting, openCodeVersionProblem, parseVersion, samplingBody, turnShape } from '../src/runner/opencode.ts';
 import type { OpenCodeTrace } from '../src/runner/opencode.ts';
 import { BudgetMonitor, NO_BUDGETS } from '../src/runner/agent-runner.ts';
 import type { SessionRequest } from '../src/runner/agent-runner.ts';
@@ -241,4 +241,23 @@ test('the generated OpenCode config registers only Warden\'s mlx-serve provider 
   const sampled = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, sampling: { temperature: 1, topP: 0.95, topK: 20, minP: 0 } }) as unknown as { config(): any }).config();
   assert.deepEqual(sampled.providers['mlx-serve'].models[MODEL].body, { max_completion_tokens: null, temperature: 1, top_p: 0.95, top_k: 20, min_p: 0 }, 'sampling goes in the model entry\'s request body, in the OpenAI field names; a zero is sent, a key left out is not');
   assert.equal(samplingBody({}), undefined); assert.equal(samplingBody(undefined), undefined);
+});
+
+test('W-67: each API style gets its own OpenCode provider package, a placeholder credential where the package demands one, and the body field that removes OpenCode\'s output cap', () => {
+  const cfgOf = (apiStyle: 'openai-chat-completions' | 'openai-responses' | 'anthropic-messages', extra: object = {}) => (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576, apiStyle, ...extra }) as unknown as { config(): any }).config().providers['mlx-serve'];
+  assert.deepEqual(PROVIDER_PACKAGES, { 'openai-chat-completions': '@ai-sdk/openai-compatible', 'openai-responses': '@opencode/ai/providers/openai-compatible/responses', 'anthropic-messages': '@opencode/ai/providers/anthropic-compatible' });
+  const chat = cfgOf('openai-chat-completions'); assert.equal(chat.package, PROVIDER_PACKAGES['openai-chat-completions']); assert.deepEqual(chat.settings, { baseURL: LOCAL }); assert.deepEqual(chat.models[MODEL].body, { max_completion_tokens: null });
+  const resp = cfgOf('openai-responses'); assert.equal(resp.package, PROVIDER_PACKAGES['openai-responses']); assert.deepEqual(resp.settings, { baseURL: LOCAL, apiKey: SESSION_KEY_PLACEHOLDER }); assert.deepEqual(resp.models[MODEL].body, { max_output_tokens: null });
+  const msg = cfgOf('anthropic-messages'); assert.equal(msg.package, PROVIDER_PACKAGES['anthropic-messages']); assert.deepEqual(msg.settings, { baseURL: LOCAL, apiKey: SESSION_KEY_PLACEHOLDER });
+  assert.ok(!('max_tokens' in (msg.models[MODEL].body ?? {})), 'Messages requires max_tokens, so nothing nulls it');
+  assert.equal(SESSION_KEY_PLACEHOLDER, 'warden-session', 'a fixed word, not a secret');
+});
+
+test('W-67: preflight records a registered endpoint as itself (id, style, real host, registry tier), not as the loopback port the session was given', async () => {
+  const behind = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, baseURL: 'http://127.0.0.1:45123/v1', apiStyle: 'anthropic-messages', endpoint: { id: 'r1', tier: 'self-hosted-remote', host: 'models.example.org' } }).preflight();
+  assert.equal(behind.tier, 'self-hosted-remote'); assert.equal(behind.endpoint, 'models.example.org'); assert.equal(behind.endpointId, 'r1'); assert.equal(behind.apiStyle, 'anthropic-messages');
+  const local = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, endpoint: { id: 'e1', tier: 'local', host: '127.0.0.1:11234' } }).preflight();
+  assert.equal(local.tier, 'local-unverified', 'a local tier stays unverified: nothing here enforces the server\'s egress'); assert.equal(local.endpointId, 'e1'); assert.equal(local.apiStyle, 'openai-chat-completions');
+  const bare = await new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536 }).preflight();
+  assert.equal(bare.tier, 'local-unverified'); assert.equal('endpointId' in bare, false); assert.equal('apiStyle' in bare, false);
 });

@@ -9,7 +9,7 @@ import { main } from '../src/cli.ts';
 import { loadWarden } from '../src/config/load.ts';
 import type { WardenConfig } from '../src/config/load.ts';
 import { chooseEndpoint } from '../src/config/endpoints.ts';
-import { deprecationNotices, modelUrlFlag } from '../src/commands/model-endpoint.ts';
+import { deprecationNotices, modelUrlFlag, prepareModel } from '../src/commands/model-endpoint.ts';
 import { replay } from '../src/commands/replay.ts';
 
 /** WP-6: W-5 (#67) the `--lmstudio-url` alias becomes a deprecated shim and the commands resolve their endpoint through the registry; W-7 (#66) external-endpoint policy per tier.
@@ -117,23 +117,27 @@ test('W-6: a non-conforming endpoint stops the run before any item work, with th
   assert.equal(b.code, 4); assert.equal(b.data.reason, 'endpoint-outage'); assert.equal(b.data.conformance.kind, 'outage');
 });
 
-test('W-6/W-7: an endpoint whose style the runner cannot drive, a remote endpoint the loopback-only runner cannot reach, and an unlisted --endpoint are refused with a named reason before any runner exists', async (t) => {
-  const e = await envWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
-  const msgs = (async (_u: unknown, init?: RequestInit) => { const b = init?.body ? JSON.parse(String(init.body)) : undefined; return !b ? J({ data: [{ id: 'm1' }] }) : b.tools ? J({ type: 'message', role: 'assistant', content: [{ type: 'tool_use', name: 'warden_probe', input: { value: 'x' } }] }) : J({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }); }) as unknown as typeof fetch;
-  const a = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--output-limit', '1024');
-  assert.equal(a.code, 4); assert.equal(a.data.reason, 'endpoint-style-unsupported'); assert.equal(a.data.conformance.ok, true, 'it conformed; the adapter cannot drive it');
-  const u = await runMain(e, msgs, 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192', '--output-limit', '1024', '--endpoint', 'nope');
-  assert.equal(u.code, 4); assert.equal(u.data.reason, 'endpoint-unregistered');
+const msgs = (async (_u: unknown, init?: RequestInit) => { const b = init?.body ? JSON.parse(String(init.body)) : undefined; return !b ? J({ data: [{ id: 'm1' }] }) : b.tools ? J({ type: 'message', role: 'assistant', content: [{ type: 'tool_use', name: 'warden_probe', input: { value: 'x' } }] }) : J({ type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }); }) as unknown as typeof fetch;
+const prep = (w: WardenConfig, fetch: typeof globalThis.fetch, env: Record<string, string> = {}, flags: Record<string, string> = {}) =>
+  prepareModel({ cwd: process.cwd(), env, now: Date.now, flags: { 'context-limit': '8192', 'output-limit': '1024', ...flags }, fetch } as unknown as Parameters<typeof prepareModel>[0], w, 'triage');
+
+test('W-67: every API style that passes its own check is prepared to run; a loopback endpoint with no key is reached directly, and an unlisted --endpoint is still refused by name', async () => {
+  const a = await prep(cfgWith([{ ...LOCAL, apiStyle: 'anthropic-messages' }]), msgs);
+  assert.ok(a.ok, JSON.stringify(a)); assert.equal(a.apiStyle, 'anthropic-messages'); assert.equal(a.baseURL, 'http://127.0.0.1:9999/v1'); assert.equal(a.forwarder, undefined);
+  assert.deepEqual(a.endpoint, { id: 'e1', tier: 'local', host: '127.0.0.1:9999' }); assert.equal(a.conformance.ok, true);
+  const c = await prep(cfgWith([LOCAL]), goodChat([])); assert.ok(c.ok); assert.equal(c.apiStyle, 'openai-chat-completions'); assert.equal(c.forwarder, undefined);
+  const u = await prep(cfgWith([LOCAL]), goodChat([]), {}, { endpoint: 'nope' }); assert.ok(!u.ok); assert.equal(u.result.code, 4); assert.equal(u.result.data.reason, 'endpoint-unregistered');
 });
 
-test('W-7: a remote endpoint with its grant and key passes policy and its own style check, then is refused by name because the OpenCode adapter only reaches loopback', async (t) => {
-  const e = await envWith([REMOTE]); t.after(() => rmSync(e.dir, { recursive: true, force: true })); e.envVars.R1_KEY = 'sekrit';
+test('W-67: a remote endpoint with its grant and key passes policy and its own style check, then runs behind a loopback forwarder: the session gets a loopback URL and never the key', async (t) => {
   const urls: string[] = [];
-  const r = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
-  assert.equal(r.code, 4); assert.equal(r.data.reason, 'endpoint-not-loopback'); assert.equal(r.data.conformance.ok, true);
+  const r = await prep(cfgWith([REMOTE]), goodChat(urls), { R1_KEY: 'sekrit' });
+  assert.ok(r.ok, JSON.stringify(r)); t.after(() => r.forwarder?.stop());
   assert.deepEqual(urls, ['GET https://models.example.org/v1/models', 'POST https://models.example.org/v1/chat/completions', 'POST https://models.example.org/v1/chat/completions']);
-  assert.ok(!JSON.stringify(r).includes('sekrit'));
-  delete e.envVars.R1_KEY;
-  const k = await runMain(e, goodChat(urls), 'run', '--task', 'triage', '--item', '3', '--runner', 'opencode', '--context-limit', '8192');
-  assert.equal(k.data.reason, 'key-missing'); assert.match(k.data.detail, /R1_KEY/);
+  assert.ok(r.forwarder); assert.equal(r.baseURL, r.forwarder.baseURL); assert.match(r.baseURL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+  assert.deepEqual(r.endpoint, { id: 'r1', tier: 'self-hosted-remote', host: 'models.example.org' });
+  const { forwarder: _f, ...rest } = r; assert.ok(!JSON.stringify(rest).includes('sekrit'), 'the key is in nothing the session or the record is built from');
+  const k = await prep(cfgWith([REMOTE]), goodChat(urls)); assert.ok(!k.ok); assert.equal(k.result.data.reason, 'key-missing'); assert.match(String(k.result.data.detail), /R1_KEY/);
+  const keyedLocal = await prep(cfgWith([{ ...LOCAL, keyEnv: 'L_KEY' }]), goodChat([]), { L_KEY: 'lk' }); assert.ok(keyedLocal.ok); t.after(() => keyedLocal.forwarder?.stop());
+  assert.ok(keyedLocal.forwarder, 'a keyed loopback endpoint also goes through the forwarder, so the key stays outside the sandbox'); assert.equal(keyedLocal.endpoint.host, '127.0.0.1:9999');
 });

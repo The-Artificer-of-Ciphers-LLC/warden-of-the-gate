@@ -607,6 +607,18 @@ The owner confirmed the shared product understanding on November 17, 2026. The P
 
 These are explicit readiness gates, not permission to pretend unsupported capabilities exist. This document and the ADRs remain editable design drafts; product-review confirmation does not freeze them or authorize live activation. No software implementation or provider benchmark is claimed by this documentation work.
 
+### Tested matrix: OpenCode provider package per API style
+
+Checked live on 2026-12-09 with OpenCode 2.4.1 on macOS against mlx-serve at `http://127.0.0.1:11234/v1` (model `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit`), one session per style (W-67, issue 312). A pair not in this table is not tested.
+
+| API style | OpenCode provider package | Request path under the base URL | What Warden sets in the session's provider entry |
+|---|---|---|---|
+| `openai-chat-completions` | `@ai-sdk/openai-compatible` | `/chat/completions` | Base URL; body `max_completion_tokens: null` when no output limit is configured |
+| `openai-responses` | `@opencode/ai/providers/openai-compatible/responses` | `/responses` | Base URL; a fixed placeholder credential (the package refuses to start a turn without one); body `max_output_tokens: null` when no output limit is configured |
+| `anthropic-messages` | `@opencode/ai/providers/anthropic-compatible` | `/messages` | Base URL; the same placeholder credential. OpenCode sends its own `max_tokens` (the spec requires the field) |
+
+A session reaches a loopback endpoint that has no key directly. Any other endpoint (one with a key, or one that is not on loopback) is reached through Warden's loopback forwarder: the session's sandbox still allows one loopback port, the forwarder sends only to that endpoint's scheme, host and port under its base path, does not follow a redirect, and adds the key from the environment outside the sandbox. Behind the forwarder a Messages request carries `anthropic-version: 2026-10-21` (MC-6). On a direct loopback Messages endpoint OpenCode's own header (`2023-06-01` on 2.4.1) is sent unchanged. In both cases OpenCode adds `anthropic-beta: interleaved-thinking-2025-05-14`. The forwarder has no second endpoint and no retry (MC-8); a request it cannot pass on is answered 502 and counted, and the run report names the outage. OpenCode 2.4.1 itself repeated a failing request 11 times over about 87 seconds before it ended the session (one measurement, 2026-12-09).
+
 ### Owner decisions from the research reconciliation
 
 **[R]** These research points needed an owner ruling rather than an edit.
