@@ -29,9 +29,10 @@ export const triageResultSchema = {
 } as const;
 /** The schema a session is given. The `prior-decision` evidence kind is offered only when a prior decision is shown for the case, so the model is never invited to cite one that is absent
  *  (#112: 199 of 275 attempts in one replay were rejected for citing a decision that was never shown). `triageResultSchema` is the full contract. */
-export function triageSchemaFor(priorShown: boolean): object {
-  if (priorShown) return triageResultSchema;
-  const kinds = triageResultSchema.properties.evidence.items.properties.kind.enum.filter((k) => k !== 'prior-decision');
+export function triageSchemaFor(priorShown: boolean, snapshot: boolean): object {
+  if (priorShown && snapshot) return triageResultSchema;
+  // #184 part 3(a): `citation` is offered only when the session has a repository snapshot to cite from; without one there is nothing a citation could resolve against (ADR 0028 part 3).
+  const kinds = triageResultSchema.properties.evidence.items.properties.kind.enum.filter((k) => (priorShown || k !== 'prior-decision') && (snapshot || k !== 'citation'));
   const evidence = { ...triageResultSchema.properties.evidence, items: { ...triageResultSchema.properties.evidence.items, properties: { ...triageResultSchema.properties.evidence.items.properties, kind: { enum: kinds } } } };
   return { ...triageResultSchema, properties: { ...triageResultSchema.properties, evidence } };
 }

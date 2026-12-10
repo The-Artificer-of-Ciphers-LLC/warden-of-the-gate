@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
 import { runTriage } from '../src/triage/slice.ts';
 import type { TriageKV, TriageRecord } from '../src/triage/slice.ts';
-import { incomplete } from '../src/triage/schema.ts';
+import { incomplete, triageSchemaFor } from '../src/triage/schema.ts';
 import type { TriageOutput } from '../src/triage/schema.ts';
 import type { AgentRunner, SessionRequest, SessionResult } from '../src/runner/agent-runner.ts';
 
@@ -29,7 +29,7 @@ function rig(prior: boolean, script: (n: number) => unknown) {
 test('without a prior decision shown the schema does not offer prior-decision, and a reply citing one fails the check with the validator message', async () => {
   const r = rig(false, () => CITES); try {
     const out = await r.run();
-    assert.deepEqual(r.seen.schema!.properties.evidence.items.properties.kind.enum, ['reporter-claim', 'citation', 'observation']);
+    assert.deepEqual(r.seen.schema!.properties.evidence.items.properties.kind.enum, ['reporter-claim', 'observation'], 'no prior decision shown and no snapshot: neither kind is offered');
     assert.match(r.seen.checks[0] ?? '', /allowed values/, 'the model is told the kind is not one of the offered values');
     assert.equal(out.kind, 'rejected');
   } finally { r.cleanup(); }
@@ -66,4 +66,16 @@ test('an unused escalation (empty string or null) and an unused proposal (null) 
   const b = rig(false, () => ({ ...unused, escalation: null })); try { assert.equal((await b.run()).kind, 'accepted'); } finally { b.cleanup(); }
   assert.equal(incomplete({ kind: 'question', outcome: 'escalate', summary: 's', escalation: '' }), 'escalate requires a reason');
   assert.equal(incomplete({ kind: 'feature', outcome: 'feature-proposal', summary: 's', proposal: null }), 'a feature proposal requires the design/acceptance/migration/alternatives fields');
+});
+
+test('#184 part 3(a): with no repository snapshot the schema does not offer citation, a reply that cites fails the check, and the schema builder keeps citation when a snapshot exists', async () => {
+  const cites: TriageOutput = { kind: 'bug', outcome: 'likely-bug', summary: 's', severity: 'major', risk: 'low', evidence: [{ kind: 'citation', detail: 'src/a.ts:2 swallows the error' }] };
+  const r = rig(false, () => cites); try {
+    const out = await r.run();
+    assert.ok(!r.seen.schema!.properties.evidence.items.properties.kind.enum.includes('citation'));
+    assert.match(r.seen.checks[0] ?? '', /allowed values/, 'the model is told citation is not one of the offered kinds'); assert.equal(out.kind, 'rejected');
+  } finally { r.cleanup(); }
+  const kinds = (s: object) => (s as Seen['schema'])!.properties.evidence.items.properties.kind.enum;
+  assert.deepEqual(kinds(triageSchemaFor(false, true)), ['reporter-claim', 'citation', 'observation']); assert.deepEqual(kinds(triageSchemaFor(true, true)), ['reporter-claim', 'citation', 'observation', 'prior-decision']);
+  assert.deepEqual(kinds(triageSchemaFor(true, false)), ['reporter-claim', 'observation', 'prior-decision']); assert.deepEqual(kinds(triageSchemaFor(false, false)), ['reporter-claim', 'observation']);
 });
