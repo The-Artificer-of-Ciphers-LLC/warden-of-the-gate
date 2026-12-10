@@ -162,3 +162,19 @@ test('a malformed profile in a payload is dropped without losing the provenance'
   for (const bad of [{ ...good, profile: { digest: 'xyz', identity: good.profile!.identity } }, { ...good, profile: 'x' }, { ...good, profile: { ...good.profile, reasoning: { effort: 'extreme', sentVia: 'none' } } }, { ...good, profile: { ...good.profile, reasoning: { effort: 'off', sentVia: 'header' } } }, { ...good, profile: { ...good.profile, structuredOutput: { mode: 'json-schema', withTools: 'x' } } }, { ...good, profile: { ...good.profile, window: { context: -1 } } }, { ...good, profile: { ...good.profile, sampling: { temperature: 'hot' } } }])
     assert.deepEqual(cleanProvenance(bad), core, JSON.stringify(bad).slice(0, 80));
 });
+
+test('ADR 0033 d7: effort off on a model whose profile says thinking cannot be turned off is refused at load, with the reason; per-task words are checked the same way', () => {
+  const p = (reasoning: string) => load(`  modelPool: [q]\n  profiles:\n    q: {reasoning: ${reasoning}}\n`);
+  const off = p('{effort: off, sentVia: reasoning_effort, canTurnOff: false}');
+  assert.equal(off.ok, false); assert.match(off.errors.join('; '), /\/runtime\/profiles\/q\/reasoning\/effort is off, but canTurnOff is false: the profile says this model cannot turn thinking off/);
+  const task = p('{effort: high, sentVia: reasoning_effort, canTurnOff: false, perTask: {triage: off}}');
+  assert.equal(task.ok, false); assert.match(task.errors.join('; '), /\/runtime\/profiles\/q\/reasoning\/perTask\/triage is off, but canTurnOff is false/);
+  assert.equal(p('{effort: off, sentVia: reasoning_effort}').ok, true, 'nothing declared about the model: off loads, as before');
+  assert.equal(p('{effort: off, sentVia: reasoning_effort, canTurnOff: true}').ok, true);
+  assert.equal(p('{effort: high, sentVia: reasoning_effort, canTurnOff: false}').ok, true);
+  assert.equal(p('{effort: high, sentVia: reasoning_effort, perTask: {triage: extreme}}').ok, false, 'a per-task word is from the same closed set');
+  assert.equal(effectiveProfile(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: high, sentVia: reasoning_effort, canTurnOff: false}}\n'), 'q')!.reasoning && 'canTurnOff' in effectiveProfile(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {effort: high, sentVia: reasoning_effort, canTurnOff: false}}\n'), 'q')!.reasoning!, false, 'a fact about the model, not part of the request: it is in no digest');
+  const codes = (cfg: WardenConfig) => validateEffective(cfg, null).filter((f) => f.code.startsWith('profile.')).map((f) => `${f.level}:${f.code}`);
+  assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {sentVia: enable_thinking, perTask: {review: high}}}\n')), ['error:profile.effort-channel'], 'a per-task word its channel cannot carry is a policy error, like the profile\'s own');
+  assert.deepEqual(codes(ok('  modelPool: [q]\n  profiles:\n    q: {reasoning: {perTask: {review: high}}}\n')), ['error:profile.effort-unsent']);
+});
