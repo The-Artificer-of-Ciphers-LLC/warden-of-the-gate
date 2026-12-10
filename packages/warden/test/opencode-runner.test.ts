@@ -132,6 +132,20 @@ test('a session without a confirmed window is refused before any model server is
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the prompt a session is sent states the budgets that are set and the loaded window the runner holds, and the runner exposes both for the sink and the window', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-limits-')); t.after(() => rmSync(dir, { recursive: true, force: true })); writeFileSync(join(dir, 'prompt.txt'), 'Do the task.');
+  const api = async (_m: string, p: string) => { if (p === '/api/session') return ok200({ id: 's1' }); if (p.endsWith('/prompt')) return ok200({ time: { created: 1 } }); if (p.endsWith('/message')) return ok200([{ id: 'a', type: 'assistant', time: { created: 1 }, content: [{ type: 'text', text: '{}' }] }, { id: 'i', type: 'idle', time: { created: 2 }, outcome: 'succeeded' }]); throw new Error(`unexpected API call ${p}`); };
+  const sent: string[] = []; const seen: unknown[] = []; const runner = new OpenCodeRunner({ modelId: 'm', contextLimit: 4096, trace: (e) => { if (e.kind === 'prompt') sent.push(e.text); }, onProblem: (p) => { seen.push(p); } });
+  t.mock.method(runner as unknown as { start(): unknown }, 'start', async () => ({ api, stop: async () => {} })); t.mock.method(runner as unknown as { resolve(): unknown }, 'resolve', async () => ({ ok: true, reasons: [] }));
+  assert.equal(runner.contextWindow, 4096); assert.equal(new OpenCodeRunner({ modelId: 'm' }).contextWindow, undefined, 'no confirmed window: none to state'); runner.reportProblem?.({ task: 't', item: 1, kind: 'environment', detail: 'd' }); assert.deepEqual(seen, [{ task: 't', item: 1, kind: 'environment', detail: 'd' }]);
+  const budgets = { maxToolCalls: Infinity, maxModelTurns: 12, wallTimeMs: 300_000 }; const ac = new AbortController();
+  await runner.run({ task: 'review', item: 1, packetDir: dir, tools: { allow: [] }, resultSchema: {}, budgets, expectedModel: 'm' }, ac.signal, new BudgetMonitor(budgets, ac));
+  assert.match(sent[0], /at most 12 model turns, at most 300000 ms of wall time/); assert.match(sent[0], /context window is 4096 tokens/); assert.doesNotMatch(sent[0], /tool calls/, 'the unset tool-call budget is not stated');
+  sent.length = 0; const ac2 = new AbortController(); await runner.run({ task: 'review', item: 1, packetDir: dir, tools: { allow: [] }, resultSchema: {}, budgets: NO_BUDGETS, expectedModel: 'm' }, ac2.signal, new BudgetMonitor(NO_BUDGETS, ac2));
+  assert.doesNotMatch(sent[0], /at most|Warden ends the session/); assert.match(sent[0], /context window is 4096 tokens/, 'the window is a limit in force even when no budget is set');
+});
+
 test('an unset output limit does not impose an output token cap', () => {
   const config = (o: { outputLimit?: number }) => (new OpenCodeRunner({ modelId: 'm', contextLimit: 65536, ...o }) as unknown as { config(): any }).config().providers['mlx-serve'].models.m;
   const unlimited = config({});

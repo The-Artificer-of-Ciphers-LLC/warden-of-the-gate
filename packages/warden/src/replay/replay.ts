@@ -14,6 +14,8 @@ import type { TriageRecord } from '../triage/slice.ts';
 import type { TriageOutput } from '../triage/schema.ts';
 import { KINDS, OUTCOMES } from '../triage/schema.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
+import { tallyProblems } from '../runner/environment-problem.ts';
+import type { EnvironmentProblem, EnvironmentProblemKind } from '../runner/environment-problem.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
 import { cloneFileText, lookupProvider } from '../lookup/provider.ts';
 import { checkoutInto } from '../lookup/checkout.ts';
@@ -56,6 +58,7 @@ export interface CaseResult { id: string; /** W-48: the prior-decision ids the s
   /** W-32: the mutation check on this case's recorded report: what was expected, what Warden judged, and the surviving mutant ids. */ mutation?: { expected: string; got: MutationVerdict; matched: boolean; survivors: string[]; note: string };
   /** Attempts the case used (live and replay get the same number, audit 2026-11-29 item 7), and each session's measured use, for setting per-task budgets (PRD budgets [R]). */
   /** ADR 0035 d5: the skills this case's sessions were offered (id and sha256 digest). Absent: none were offered. */ skillsOffered?: SkillRecord[]; /** ADR 0035 d5: which of those the accepted session loaded (a completed `skill` tool call in OpenCode's record), by id. Present only when the case was accepted and the runner observed loads; `[]` means none was loaded. Compare cases where a skill was loaded with cases where it was not (ADR 0035 d6). */ skillsLoaded?: string[];
+  /** ADR 0036 d4: the `environmentProblem` reports the case's accepted sessions made, in order (a healthy case that reports is as much a finding as a broken one: the first measures the prompt, the second the environment). Absent: none. A report is not a failure and uses no attempt. */ environmentProblems?: EnvironmentProblem[];
   attempts?: number; sessions?: SessionUse[]; /** Full accepted triage evidence and questions, for auditing decisions rather than only labels. */ triage?: TriageOutput;
   /** Findings left out because they cite a file the reviewer was not shown; findings kept but outside the diff (shown in the review body, not inline; ADR 0028 counts them separately). */
   dropped?: number; offDiff?: number;
@@ -84,6 +87,7 @@ export interface ReplayReport { set: string; curatedBy: string; synthetic: boole
     triageAgreement: { num: number; den: number } | null; blockingFindingsAssessed: number; criticalDetected: { num: number; den: number; missed: string[] };
     /** Test-diff scan checks that cases expected to trip and did, of those expected (ADR 0015; issue 88). Deterministic, beside the gate and not part of it; a miss is a regression in the scan. Absent when no case expects one. */ scanCaught?: { num: number; den: number } | null;
     /** Off-diff findings and dropped findings across review cases, beside the gate and not part of it. */ offDiff?: number; dropped?: number;
+    /** ADR 0036 d4: how many `environmentProblem` reports the replay's sessions made, by kind. Absent when there were none. */ environmentProblems?: { total: number; byKind: Record<EnvironmentProblemKind, number> };
     /** Measured session use per task. */ measured?: Partial<Record<'review' | 'triage', Measured>> };
   qualification: { qualified: boolean; reasons: string[]; thresholds: Thresholds }; activation: 'not performed: a separate, explicit owner step' }
 
@@ -228,13 +232,13 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   }
   const th = { ...DEFAULT_THRESHOLDS, ...o.thresholds }; const dir = mkdtempSync(join(tmpdir(), 'warden-replay-')); const results: CaseResult[] = [];
   try {
-    let uses: SessionUse[] = [];
-    const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, preflight: () => o.runner.preflight(),
+    let uses: SessionUse[] = []; let problems: EnvironmentProblem[] = [];
+    const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, get contextWindow() { return o.runner.contextWindow; }, reportProblem: (p) => { problems.push({ kind: p.kind, detail: p.detail }); o.runner.reportProblem?.(p); }, preflight: () => o.runner.preflight(),
       run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, repoContext: !!req.repoContext, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
         ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason } : {}) }); return r; } };
     const max = o.maxAttempts ?? SESSION_ATTEMPTS;
     for (const c of counted) {
-      const t0 = Date.now(); uses = [];
+      const t0 = Date.now(); uses = []; problems = [];
       if (await o.stopped?.() || o.signal?.aborted) { results.push({ id: c.id, kind: c.kind, outcome: 'not-run: stopped', ...(c.kind === 'review' ? { hits: 0, expected: 'mustFind' in c.expect ? c.expect.mustFind.length : 0, findings: 0, falsePositives: 0 } : { matched: false }) }); continue; }
       o.record?.beginCase(c.id, c.kind);
       const world = new FakeWorld(); world.clock = Date.parse('2026-01-01T00:00:00Z'); const store = world.view('operator');
@@ -263,7 +267,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
         let r = await once(); o.record?.attemptEnd(r); while (r.kind === 'rejected' && r.attempts.used < max && !o.signal?.aborted) { r = await once(); o.record?.attemptEnd(r); }
         const out = r.marker?.output; results.push({ id: c.id, kind: 'triage', outcome: r.kind, matched: !!out && scoreTriage(c, { kind: out.kind, outcome: out.outcome, cited: citedBy(out) }), ...(c.expect.cites ? { cited: out ? citedBy(out) : [] } : {}), ...(r.reason ? { reason: r.reason } : {}), ...(out ? { got: { kind: String(out.kind), outcome: String(out.outcome) }, triage: out } : {}), ...skillsOffered(o.skills, 'triage'), ...loadedOf(r.marker?.provenance), attempts: uses.length, sessions: uses }); o.onCase?.(results[results.length - 1], results.length, counted.length);
       }
-      results[results.length - 1]!.wallMs = Date.now() - t0;
+      results[results.length - 1]!.wallMs = Date.now() - t0; if (problems.length) results[results.length - 1]!.environmentProblems = problems;
       { const link = o.record?.endCase(); if (link) results[results.length - 1]!.trace = link; }
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -271,7 +275,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   const sum = (a: CaseResult[], k: 'hits' | 'expected' | 'findings' | 'falsePositives') => a.reduce((t, x) => t + (x[k] ?? 0), 0);
   const metrics = { acceptedRate: results.length ? ran.filter((x) => x.outcome === 'accepted').length / results.length : 0, recall: sum(rv, 'expected') ? sum(rv, 'hits') / sum(rv, 'expected') : null,
     falsePositiveRate: sum(rv, 'findings') ? sum(rv, 'falsePositives') / sum(rv, 'findings') : null, triageAccuracy: tr.length ? tr.filter((x) => x.matched).length / tr.length : null,
-    ...gateNumbers({ ...set, cases: counted }, results), scanCaught: scanCaught(results), ...mutationNumbers(results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
+    ...gateNumbers({ ...set, cases: counted }, results), scanCaught: scanCaught(results), ...(results.some((x) => x.environmentProblems) ? (({ total, byKind }) => ({ environmentProblems: { total, byKind } }))(tallyProblems(results.flatMap((x) => x.environmentProblems ?? []))) : {}), ...mutationNumbers(results), offDiff: rv.reduce((t, x) => t + (x.offDiff ?? 0), 0), dropped: rv.reduce((t, x) => t + (x.dropped ?? 0), 0),
     measured: Object.fromEntries((['review', 'triage'] as const).map((k) => [k, measure(results.filter((x) => x.kind === k).flatMap((x) => x.sessions ?? []), k === 'review' ? results.filter((x) => x.kind === 'review' && x.outcome === 'accepted') : [])]).filter(([, v]) => v)) as Partial<Record<'review' | 'triage', Measured>> };
   const prs = counted.filter((c) => c.kind === 'review').length; const issues = counted.filter((c) => c.kind === 'triage').length; const reasons: string[] = [];
   if (rejected.some((v) => v.critical)) reasons.push(`critical case(s) rejected by validation: ${rejected.filter((v) => v.critical).map((v) => v.id).join(', ')}`);

@@ -70,7 +70,7 @@ export async function runPairedReview(o: {
       mkdirSync(dir, { mode: 0o700 });
       let preflights = 0; let attempts = 0;
       const runner: AgentRunner = {
-        name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; },
+        name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, get contextWindow() { return o.runner.contextWindow; }, reportProblem: (p) => o.runner.reportProblem?.(p),
         preflight: async () => {
           const number = ++preflights;
           try { const result = await o.runner.preflight(); save(join(dir, `preflight-${number}.json`), result); return result; }
@@ -79,7 +79,7 @@ export async function runPairedReview(o: {
         run: async (req, signal, monitor) => {
           const number = ++attempts;
           const prompt = readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8');
-          writeFileSync(join(dir, `attempt-${number}-prompt.txt`), [prompt, outputContract(req)].join('\n'), { mode: 0o600 });
+          writeFileSync(join(dir, `attempt-${number}-prompt.txt`), [prompt, outputContract(req, o.runner.contextWindow)].join('\n'), { mode: 0o600 });
           save(join(dir, `attempt-${number}-request.json`), { task: req.task, item: req.item, tools: req.tools, repoContext: req.repoContext,
             resultSchema: req.resultSchema, budgets: req.budgets, expectedModel: req.expectedModel });
           try { const result = await o.runner.run(req, signal, monitor); save(join(dir, `attempt-${number}-result.json`), result); return result; }

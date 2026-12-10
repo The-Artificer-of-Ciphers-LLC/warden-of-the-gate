@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
+import { environmentProblemSchema } from '../runner/environment-problem.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import { hasEvidence, packetIds } from './gather.ts';
 import { asData } from './prior.ts';
@@ -22,7 +23,7 @@ export const retroResultSchema = { $schema: 'https://json-schema.org/draft/2020-
   properties: { noChange: { type: 'object', additionalProperties: false, required: ['reason'], properties: { reason: str } },
     proposals: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'category', 'title', 'rationale', 'evidence', 'example', 'validation', 'scope'],
       properties: { id: { type: 'string', pattern: '^[A-Za-z0-9_-]+$' }, category: { enum: [...CATEGORIES] }, title: { type: 'string', minLength: 1 }, rationale: str, evidence: { type: 'array', minItems: 1, items: { type: 'string' } }, example: str, validation: str, scope: str,
-        authorityExpansion: { type: 'object', additionalProperties: false, required: ['action'], properties: { action: { type: 'string', minLength: 1 }, reconsideration: { type: 'object', additionalProperties: false, required: ['oldRuling', 'newEvidence'], properties: { oldRuling: { type: 'string' }, newEvidence: { type: 'array', minItems: 1, items: { type: 'string' } } } } } } } } } } } as const;
+        authorityExpansion: { type: 'object', additionalProperties: false, required: ['action'], properties: { action: { type: 'string', minLength: 1 }, reconsideration: { type: 'object', additionalProperties: false, required: ['oldRuling', 'newEvidence'], properties: { oldRuling: { type: 'string' }, newEvidence: { type: 'array', minItems: 1, items: { type: 'string' } } } } } } } } }, environmentProblem: environmentProblemSchema } } as const;
 
 export function buildRetroPrompt(p: RetroPacket): string {
   return ['You are doing a retrospective for ONE repository, using ONLY the evidence packet below (ids like d1, n2, e1, m1; an m id is a model whose auto-merge is paused). Propose a small number of NARROW improvements, or say no change is justified.',

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { runReplay, validateCases, validateSet } from '../src/replay/replay.ts';
 import { replay } from '../src/commands/replay.ts';
 import type { ReplaySet } from '../src/replay/replay.ts';
@@ -376,4 +376,23 @@ test('replay sessions have the repository tools by default; patch-only is the ex
   assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.allow.join()))], ['read'], 'patch-only review: read on the packet');
   assert.deepEqual([...new Set(seen.filter((x) => x.task === 'triage').map((x) => x.allow.join()))], [''], 'patch-only triage: no tools');
   await assert.rejects(runReplay(set(), { ...o(spy), patchOnly: true, requireRepoContext: true }), /contradict/);
+});
+
+// ADR 0036 d4 / PRD section 11 evidence item 19: replay records an environmentProblem on a healthy case (a report nothing justifies: a finding about the prompt) and on a planted broken case (an input the task names that is not there).
+test('replay records each case\'s environmentProblem reports, on a healthy case and on a planted missing-file case, and counts them by kind; a case with none has none', async () => {
+  const s = set(); const vague = s.cases.find((c) => c.id === 'issue-vague')!; assert.equal(vague.kind, 'triage');
+  s.cases.push({ ...JSON.parse(JSON.stringify(vague)), id: 'planted-missing-file', title: 'Planted: the attachment is missing', body: 'The log is in planted-missing.txt, attached to this issue.' });
+  const m = new Model((r) => {
+    const base = smart(r); const prompt = readPrompt(r);
+    if (r.task === 'triage' && /planted-missing\.txt/.test(prompt) && !existsSync(join(r.packetDir, 'planted-missing.txt'))) return { ...base, environmentProblem: { kind: 'missing-input', detail: 'planted-missing.txt, named in the issue, is not in the packet' } };
+    if (r.task === 'triage' && /Saving crashes/.test(prompt)) return { ...base, environmentProblem: { kind: 'environment', detail: 'everything felt slow' } };
+    return base;
+  });
+  const rep = await runReplay(s, o(m)); const by = new Map(rep.results.map((x) => [x.id, x]));
+  assert.deepEqual(by.get('planted-missing-file')!.environmentProblems, [{ kind: 'missing-input', detail: 'planted-missing.txt, named in the issue, is not in the packet' }], 'the broken case records the report');
+  assert.deepEqual(by.get('issue-crash')!.environmentProblems, [{ kind: 'environment', detail: 'everything felt slow' }], 'a healthy case that reports anyway is recorded too');
+  assert.equal(by.get('pr-off-by-one')!.environmentProblems, undefined); assert.equal(by.get('issue-vague')!.environmentProblems, undefined);
+  assert.equal(by.get('issue-crash')!.outcome, 'accepted', 'a report is not an item failure'); assert.equal(by.get('planted-missing-file')!.outcome, 'accepted'); assert.equal(by.get('issue-crash')!.attempts, 1, 'and it uses no attempt');
+  assert.deepEqual(rep.metrics.environmentProblems, { total: 2, byKind: { environment: 1, 'missing-input': 1, 'tool-failure': 0, 'contract-ambiguous': 0 } });
+  const none = await runReplay(set(), o(new Model(smart))); assert.equal(none.metrics.environmentProblems, undefined, 'a replay with no report carries no count');
 });

@@ -164,7 +164,7 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
   // estimated window: the session records its prompt length and token counts, and a prompt the model's window cannot take fails the session, recorded. With a cap set,
   // the room for the files is measured from this review's own prompt (audit 2026-11-29 items 8 and 9): task text, rules, labels, and the output contract the runner appends.
   const maxPrompt = o.cfg.maxPromptChars;
-  const contract = outputContract({ repoContext: !!o.context, tools: { allow: tools }, resultSchema: reviewResultSchema }).length + 1;
+  const contract = outputContract({ repoContext: !!o.context, tools: { allow: tools }, resultSchema: reviewResultSchema, budgets: o.cfg.budgets }, o.runner.contextWindow).length + 1;
   const promptFor = (views?: FileView[], pack?: string) => buildReviewPrompt(pull, mode, m?.head ?? null, priorModel, o.context ? repoAt : false, pack, fullBecause, views, o.cfg.diagnosticEvidence, priorRul);
   const NO_TEXT = '(no patch text available)';
   const bare = buildReviewPrompt({ ...pull, files: pull.files.map((f) => ({ ...f, patch: '' })) }, mode, m?.head ?? null, priorModel, o.context ? repoAt : false, undefined, fullBecause, undefined, o.cfg.diagnosticEvidence).length - pull.files.length * NO_TEXT.length;
