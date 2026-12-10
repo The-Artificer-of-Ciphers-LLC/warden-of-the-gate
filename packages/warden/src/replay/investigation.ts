@@ -10,6 +10,7 @@ import type { ReviewCase } from './replay.ts';
 import { runChecks } from '../verify/executor.ts';
 import type { Check, CheckResult } from '../verify/executor.ts';
 import type { ProbeEvidencePacket } from '../review/prompt.ts';
+import { environmentProblemSchema } from '../runner/environment-problem.ts';
 
 export const investigationSchema = {
   type: 'object', additionalProperties: false, required: ['summary', 'hypotheses', 'probes'],
@@ -21,6 +22,7 @@ export const investigationSchema = {
     probes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['scenario', 'check', 'supports', 'contradicts'], properties: {
       scenario: { type: 'string' }, check: { type: 'string' }, supports: { type: 'string' }, contradicts: { type: 'string' },
     } } },
+    environmentProblem: environmentProblemSchema,
   },
 };
 
@@ -119,7 +121,7 @@ export async function investigateReview(o: {
   ].join('\n');
   writeFileSync(join(work, 'prompt.txt'), prompt, { mode: 0o600 });
   const req: SessionRequest = { task: 'investigate-review', item: 1, packetDir: work, repoContext: true, tools: { allow: ['read', 'glob', 'grep'] }, resultSchema: investigationSchema, budgets: o.budgets, expectedModel: o.model };
-  const fullPrompt = [prompt, outputContract(req)].join('\n');
+  const fullPrompt = [prompt, outputContract(req, o.runner.contextWindow)].join('\n');
   writeFileSync(join(o.output, 'initial-prompt.txt'), fullPrompt, { mode: 0o600 });
   save(join(o.output, 'input.json'), { ...input, inputSha256: digest(JSON.stringify(input)), initialPromptSha256: digest(fullPrompt), attemptPolicy: SESSION_ATTEMPTS,
     execution: { model: o.model, runner: o.runner.name, acceptedRunnerVersions: o.runner.pinnedVersion, budgets: o.budgets, configuration: o.configuration ?? null } });

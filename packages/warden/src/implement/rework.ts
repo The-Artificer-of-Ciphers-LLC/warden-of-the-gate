@@ -5,6 +5,7 @@ import type { Store, PullInfo } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
 import { runValidated } from '../runner/agent-runner.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
+import { environmentProblemSchema } from '../runner/environment-problem.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import type { ReviewKV } from '../review/slice.ts';
 import type { Finding } from '../review/schema.ts';
@@ -30,7 +31,7 @@ import type { PreflightReport } from '../runner/agent-runner.ts';
  *  a failed launch uses its own budget, and a replacement PR inherits the counts. Nothing here merges anything or advances the review marker. */
 export const reworkResultSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', additionalProperties: false, required: ['summary', 'addressed'],
   properties: { summary: { type: 'string', minLength: 1 }, addressed: { type: 'array', items: { type: 'string' } },
-    /** ADR 0014 `test-dispute`: a frozen test judged wrong is reported, never edited around. */ testDispute: { type: 'object', additionalProperties: false, required: ['path', 'reason'], properties: { path: { type: 'string', minLength: 1 }, reason: { type: 'string', minLength: 1 } } } } } as const;
+    /** ADR 0014 `test-dispute`: a frozen test judged wrong is reported, never edited around. */ testDispute: { type: 'object', additionalProperties: false, required: ['path', 'reason'], properties: { path: { type: 'string', minLength: 1 }, reason: { type: 'string', minLength: 1 } } }, environmentProblem: environmentProblemSchema } } as const;
 /** ADR 0035 d5: one entry per model session a Rework attempt opened, with the provenance it ran under (see `SessionProvenance` in implement/slice.ts): written when the session ends, so a rejected session still has its entry. */
 export interface ReworkSession { cycle: number; at: string; provenance: Provenance }
 export interface ReworkRecord { v: 1; item: number; started: number; /** Absent on records written before skills could be assigned to Rework. */ sessions?: ReworkSession[]; log: Array<{ at: string; event: string; detail?: string }> }

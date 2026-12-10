@@ -3,6 +3,7 @@
  *  representable here. A bug is only ever `likely-bug` from model output: confirmation needs trusted executor evidence (verification work). */
 import { TRIAGE_RULES } from './rules.ts';
 import type { TriageCtx } from './rules.ts';
+import { environmentProblemSchema } from '../runner/environment-problem.ts';
 export const KINDS = ['bug', 'enhancement', 'feature', 'question', 'other'] as const;
 export const OUTCOMES = ['likely-bug', 'needs-info', 'feature-proposal', 'escalate', 'not-actionable'] as const;
 export type Kind = (typeof KINDS)[number]; export type Outcome = (typeof OUTCOMES)[number];
@@ -23,6 +24,7 @@ export const triageResultSchema = {
     proposal: { anyOf: [{ type: 'null' }, { type: 'object', additionalProperties: false, required: ['scope', 'acceptance', 'approach', 'affectedAreas', 'interfaces', 'migration', 'blastRadius', 'alternatives', 'unresolved'],
       properties: { scope: str, acceptance: { type: 'array', items: str }, approach: str, affectedAreas: { type: 'array', items: str }, interfaces: str, migration: str, blastRadius: str, alternatives: { type: 'array', items: str }, unresolved: { type: 'array', items: str } } }] },
     escalation: { type: ['string', 'null'] },
+    environmentProblem: environmentProblemSchema,
   },
 } as const;
 /** The schema a session is given. The `prior-decision` evidence kind is offered only when a prior decision is shown for the case, so the model is never invited to cite one that is absent

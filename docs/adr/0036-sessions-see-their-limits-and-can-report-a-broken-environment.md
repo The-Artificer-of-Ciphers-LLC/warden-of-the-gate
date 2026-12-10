@@ -42,7 +42,7 @@ Since the owner's ruling of 2026-11-29 ("i want every limit removed that isn't m
 
 - The prompt text that states limits is part of the configuration a qualification covers (ADR 0022), so turning it on is a requalification.
 - Replay records each session's problem reports, so a replay can show whether the pool model reports real breakage or invents it. A model that reports problems on healthy cases is a finding about the prompt, measured like any other.
-- Follow-ups, not built: state limits in `outputContract` and in `checkFeedback`; remove or state the takeover cut; add the result field and its routing; check whether OpenCode's own `max_completion_tokens` is overridden by the `null` the adapter sends (`runner/opencode.ts`), since a hidden output cap would be both an undersized budget and a hidden limit.
+- Follow-ups, built in #309 (except counting a report with an outage when the endpoint also failed): state limits in `outputContract` and in `checkFeedback`; remove or state the takeover cut; add the result field and its routing; check whether OpenCode's own `max_completion_tokens` is overridden by the `null` the adapter sends (`runner/opencode.ts`), since a hidden output cap would be both an undersized budget and a hidden limit.
 
 ## Open
 

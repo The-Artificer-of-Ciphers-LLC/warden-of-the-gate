@@ -9,6 +9,7 @@ import { encodeIntent, encodeLedger, encodeReceipt, makeIntent, LEDGER_MARK } fr
 import { budgetsOf, pilotGateLines, pilotGateOf } from '../src/metrics/pilot.ts';
 import type { StoredReport } from '../src/metrics/pilot.ts';
 import { reviewRecordIntent } from '../src/review/record.ts';
+import { recordProblem } from '../src/runner/environment-problem.ts';
 
 /** PRD section 10/11 (owner ruling 2026-11-27): `warden status` shows the pilot gate, the must-be-zero counters and the measured budgets; the rest is `warden metrics`. */
 const REPORT = (over: Partial<StoredReport> = {}): StoredReport => ({ set: 'curated-1', curatedBy: 'trek-e', synthetic: false, cases: 3, prs: 2, issues: 1, model: 'beamster/Qwen3.8-Flash-Next-Sushi-2bpw', harnessVersion: '2.2.7',
@@ -76,4 +77,14 @@ test('metrics shows how often a frozen test was disputed (W-27, ADR 0014 trial),
   st.writeJson(st.path('implement', '3.json'), { v: 1, item: 3, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }, { event: 'test-dispute' }] }); st.writeJson(st.path('implement', '4.json'), { v: 1, item: 4, log: [{ event: 'attempt-started' }, { event: 'tests-frozen' }] });
   const m = await e.json('metrics'); assert.equal(m.code, 0, m.out); assert.deepEqual(m.data.testDisputeTrial.implement, { records: 2, attempts: 2, frozenAttempts: 2, disputedAttempts: 1, disputes: 1 }); assert.equal(m.data.testDisputeTrial.rework.records, 0);
   assert.match((await e.run('metrics')).out, /test-dispute trial: Implement 1 of 2 attempt\(s\) that froze tests ended in a dispute/); assert.ok(!m.data.notTracked.some((x: string) => /test-dispute/.test(x)));
+});
+
+// ADR 0036 d4: environmentProblem reports go where the maintainer already reads: `warden status`, counted by kind with identical details grouped.
+test('status counts environmentProblem reports by kind and groups identical details; with none recorded it says nothing about them', async () => {
+  const e = await cliEnv(); const none = await e.json('status'); assert.deepEqual(none.data.environmentProblems, { total: 0, byKind: { environment: 0, 'missing-input': 0, 'tool-failure': 0, 'contract-ambiguous': 0 }, groups: [] }); assert.doesNotMatch((await e.run('status')).out, /environment problem/);
+  const st = InstanceStorage.open(e.home, 'acme/widgets', { create: false });
+  recordProblem(st, { task: 'triage', item: 3, kind: 'missing-input', detail: 'the issue names a log that is not in the packet' }, '2026-12-09T09:00:00.000Z'); recordProblem(st, { task: 'triage', item: 5, kind: 'missing-input', detail: 'the issue names a log that is not in the packet' }, '2026-12-09T09:10:00.000Z'); recordProblem(st, { task: 'review', item: 8, kind: 'tool-failure', detail: 'grep returns nothing for a name in the diff' }, '2026-12-09T09:20:00.000Z');
+  const s = await e.json('status'); assert.equal(s.code, 0, s.out); assert.equal(s.data.environmentProblems.total, 3); assert.deepEqual(s.data.environmentProblems.byKind, { environment: 0, 'missing-input': 2, 'tool-failure': 1, 'contract-ambiguous': 0 });
+  assert.deepEqual(s.data.environmentProblems.groups[0], { kind: 'missing-input', detail: 'the issue names a log that is not in the packet', count: 2 });
+  const t = (await e.run('status')).out; assert.match(t, /3 environment problem report\(s\): missing-input 2, tool-failure 1/); assert.match(t, /2x missing-input: the issue names a log that is not in the packet/);
 });
