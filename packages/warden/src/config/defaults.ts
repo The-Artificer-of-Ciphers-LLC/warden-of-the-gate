@@ -29,6 +29,9 @@ export interface ModelProfile {
 /** Review and triage attempts per item, live and in replay alike: no cap (owner ruling 2026-12-05: no limit unless the model's window defines it). The earlier 3 was a guess; replay records the attempts each case used. */
 export const SESSION_ATTEMPTS = Infinity;
 
+/** ADR 0018 (W-41) scorecard settings. Every key is optional and none has a default: absent stays absent, and the scorecard says "not configured" in words. */
+export interface ScorecardConfig { weights?: Record<string, number>; minSample?: number; baselineRuns?: number; shortWindowRuns?: number; ewma?: { lambda?: number; L?: number }; limits?: Record<string, number>; pauses?: string[] }
+
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,
   defaultBranch: 'main',
@@ -88,6 +91,8 @@ export const DEFAULT_WARDEN = {
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },
   retention: { transcriptDays: undefined as number | undefined, securityAuditDays: undefined as number | undefined },
   inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
+  /** ADR 0018 scorecard: empty, every key absent until the maintainer sets it. */
+  scorecard: {} as ScorecardConfig,
   mode: 'shadow',
   credentials: { automation: 'enabled' },
 };
