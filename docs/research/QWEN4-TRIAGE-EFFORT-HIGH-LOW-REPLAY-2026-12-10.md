@@ -14,6 +14,7 @@
 - Policy: each arm read the pool from a local scratch ref (never pushed) that differs from `main`'s `.github/warden.yml` in the model line and in `runtime.profiles.<model>.reasoning: { effort: high | low, sentVia: reasoning_effort }`. The two refs differ from each other in the effort word only.
 - What is recorded about the effort: each saved report's `configurationKey.effort` is `{ word: high, sentVia: reasoning_effort }` and `{ word: low, sentVia: reasoning_effort }`. **Not observed:** the request on the wire, and the effort the server applied (it does not report one).
 - Structured output `prompt-only` in both arms (`configurationKey.structuredOutput`). No sampling, output limit, attempt cap or budget was set.
+- Server state, read after the run: the mlx-serve process started 2026-12-10 06:30:08 EST with `--no-mtp --no-pld` and was still that process afterwards, so both arms ran with MTP and PLD off.
 - The arms ran concurrently, so wall times are not comparable with a sequential run, and each arm's wall time depends on the other arm's load.
 
 ## 2. Results

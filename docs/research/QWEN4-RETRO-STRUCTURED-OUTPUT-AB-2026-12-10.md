@@ -51,7 +51,7 @@
 - **Shown:** it costs time. The median run took 2.8 times as long, and the model reasoned about ten times as many tokens before answering. The cause was not investigated.
 - **Shown:** the end-to-end gain is small on this fixture: 28 usable runs against 27.
 - **Not shown:** whether the verdicts are as good. The outcome mix differs (3 proposed against 1) and no ground truth exists for this fixture, so recall and precision are not measured. ADR 0033 does not adopt `json-schema` without them.
-- **Not run:** the `prompt-only` arm with MTP and PLD off. The server documents no per-request switch for either (PLD has only a server start flag) and Warden's profile sends no extra body fields; the server was not restarted. Whether MTP or PLD was active in these runs is unknown.
+- **Run later the same day (section 6):** both arms again on a server started with `--no-mtp --no-pld`. Whether MTP or PLD was active in the runs of sections 2 to 4 is unknown: that server process had ended before its flags were read.
 - **Not run:** the second step, the final reply of a session that used tools.
 - One tiny fixture, one environment.
 
@@ -59,3 +59,32 @@
 
 - Retro's schema could express "proposals or noChange, not both" (`oneOf`), so the grammar and the repair prompt both carry the rule. Not changed here.
 - The `noChange` shape accounts for all 12 `prompt-only` schema misfits; the prompt's description of it is worth a look before any mode is changed.
+
+## 6. Rerun with MTP and PLD off (2026-12-10, 10:41 to 11:20 EST)
+
+ADR 0033's speculation control asks for the `prompt-only` arm again with MTP and PLD off. The owner had restarted the server with both off; the same script was run unchanged, so both arms were repeated, 30 runs each, interleaved.
+
+- Server state, observed: the mlx-serve process started 2026-12-10 06:30:08 EST with `--no-mtp --no-pld`; `/props` read before and after the run gives `mtp.loaded: false`, `mtp.default_on: false`, `pld.default_on: false`, server version 26.12.2.
+- Code: `main` at 7e608c7. `packages/` is unchanged since the first run's commit (f082be1); the commits between change documents only.
+- Everything else as in section 1. The seeding Implement run was `prepared`.
+
+| Measure | `prompt-only`, first run | `prompt-only`, MTP and PLD off | `json-schema`, first run | `json-schema`, MTP and PLD off |
+|---|---|---|---|---|
+| First reply valid JSON | 20 of 30 | 26 of 30 | 30 of 30 | 30 of 30 |
+| First reply valid and fitting the schema | 16 of 30 | 23 of 30 | 30 of 30 | 30 of 30 |
+| Runs with a repair round | 14 | 7 | 0 | 0 |
+| Rejected replies, unclosed brace | 13 | 5 | 0 | 0 |
+| Rejected replies, schema misfit | 12 | 6 | 0 | 0 |
+| Runs ending with exit code 0 | 27 | 28 | 28 | 28 |
+| Finish reason `stop` | 30 of 30 | 30 of 30 | 30 of 30 | 30 of 30 |
+| Wall time per run, median | 14.6 s | 16.0 s | 41.2 s | 32.8 s |
+| Reasoning tokens of the last turn, median | 225 | 541 | 2450.5 | 1758 |
+| Session requests carrying `tools` | 0 of 54 | 0 of 40 | 0 of 30 | 0 of 30 |
+
+The runs that ended with exit code 1 in the rerun: `prompt-only`, one run that failed on a reply that was not JSON and one proposal citing evidence not in the packet; `json-schema`, two replies refused by "proposals and no-change cannot both be given", the same check and the same count as in the first run.
+
+- **Shown:** the unclosed-brace failure still occurs with MTP and PLD off (5 rejected replies in 30 `prompt-only` runs). Speculative decoding is not its only cause.
+- **Shown:** with speculation off in both arms, `json-schema` still gave 30 of 30 valid first replies against 23 of 30, so the difference between the arms is not only a difference in speculation.
+- **Shown:** `json-schema` was again slower (2.05 times the median wall time) and used more reasoning tokens (3.2 times the median).
+- **Not shown:** that turning MTP and PLD off reduced the failures. The first run's MTP and PLD state is unknown, and 16 against 23 of 30 is one pair of runs on different server processes.
+- **Unchanged:** nothing is adopted; verdict quality is still not measured.
