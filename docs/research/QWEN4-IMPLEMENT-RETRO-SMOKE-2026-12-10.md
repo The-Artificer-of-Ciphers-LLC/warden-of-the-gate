@@ -33,7 +33,7 @@
 ## 3. What this shows and does not show
 
 - **Shown:** Implement and Retro complete on the pool model at this commit. The restart plan's exit criterion 1 holds for all four tasks (triage and review are covered by the replays).
-- **Shown:** the missing-brace reply is still produced by the model through OpenCode (1 of 4 Retro first replies across both runs' rounds; finish reason `stop`, 685 characters, far below any limit), and one repair round fixed the brace. The cause is not established. This is the capture ADR 0033's "A/B by replay" section asks for before the structured-output arm.
+- **Shown:** the missing-brace reply is still produced by the model through OpenCode (1 of the 4 Retro replies across the two runs; finish reason `stop`, 685 characters, far below any limit), and one repair round fixed the brace. The cause is not established. This is the capture ADR 0033's "A/B by replay" section asks for before the structured-output arm.
 - **Gap found:** `warden run` does not report or store a session's finish reason or token counts. Replay reports carry them; a live run does not. The issue's "recorded diagnostic with finish reason and token counts" was met here only through the measurement wrapper.
 - **Not shown:** behaviour on a real repository or a larger change; repeatability beyond two runs; anything about quality of the Retro verdict.
 - **Not determined:** why the second run's trace holds duplicated reply events for one Implement session.
