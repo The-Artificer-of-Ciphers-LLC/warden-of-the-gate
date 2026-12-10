@@ -14,6 +14,15 @@ const ledgerOf = async (r: Rig, n: number) => parseLedger((await r.world.view('x
 const attempt = (r: Rig, n: number, payload: Record<string, unknown>, id: string) => r.send({ kind: 'rework-attempt', item: n, itemKind: 'pr', origin: 'deterministic', actor: 'warden-runner', payload, source: { kind: 'run', id, observedAt: new Date(r.world.now()).toISOString() } });
 const w = (r: Rig) => r.writer({ assignable: () => true });
 
+test('with no clocks configured, the third unresolved rework cycle escalates and the second does not (owner ruling 2026-12-09; PRD §11 evidence item 15)', async () => {
+  const two = rig(); const a = await seedPr(two, { attempts: { launchRetries: 0, reworkCycles: 1, contributorFixRounds: 0, review: 0 } });
+  await attempt(two, a, { outcome: 'completed', openFindings: 2 }, 'c2'); await w(two).drain();
+  assert.equal((await ledgerOf(two, a)).state, 'needs-review', 'cycle two of three goes back to Review');
+  const three = rig(); const b = await seedPr(three, { attempts: { launchRetries: 0, reworkCycles: 2, contributorFixRounds: 0, review: 0 } });
+  await attempt(three, b, { outcome: 'completed', openFindings: 2 }, 'c3'); await w(three).drain();
+  const l = await ledgerOf(three, b); assert.equal(l.attempts.reworkCycles, 3); assert.equal(l.state, 'needs-decision', 'the default is three cycles, not unlimited');
+});
+
 test('rework accounting: three completed cycles (progress or not) are persisted; success returns to Review; unresolved after the last cycle escalates', async () => {
   const CAP3 = { clocks: { reworkCycles: 3 } }; const r = rig(CAP3); const n = await seedPr(r);
   await attempt(r, n, { outcome: 'completed', openFindings: 2 }, 'a1'); await w(r).drain();

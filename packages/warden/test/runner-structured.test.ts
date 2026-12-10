@@ -145,3 +145,14 @@ test('a constrained reply that fails the schema is still rejected by Ajv', async
   assert.equal(out.accepted, false);
   assert.match((out as { reason: string }).reason, /structured output rejected/);
 });
+
+test('a preflight that hangs ends through the run\'s own wall-time budget or the caller\'s signal, and says which; with neither it has no deadline of its own', async () => {
+  const hangs = (seen: { signal?: AbortSignal }) => ({ name: 'fake', pinnedVersion: '0', preflight: (signal?: AbortSignal) => new Promise<never>((_r, rej) => { seen.signal = signal; signal?.addEventListener('abort', () => rej(signal.reason), { once: true }); }), run: async () => { throw new Error('a session must not start after a failed preflight'); } });
+  const req = (wallTimeMs: number): SessionRequest => ({ task: 'triage', packetDir: '/nonexistent', resultSchema: schema, tools: { allow: [] }, budgets: { ...NO_BUDGETS, wallTimeMs } } as unknown as SessionRequest);
+  const a = { signal: undefined as AbortSignal | undefined }; const budget = await runValidated(hangs(a) as never, req(40), { stopped: () => false });
+  assert.equal(budget.accepted, false); assert.match((budget as { reason: string }).reason, /^preflight failed: .*wall-time budget 40ms exceeded/);
+  const b = { signal: undefined as AbortSignal | undefined }; const ac = new AbortController(); setTimeout(() => ac.abort(new Error('operator interrupt')), 20);
+  const stopped = await runValidated(hangs(b) as never, req(Infinity), { stopped: () => false, signal: ac.signal });
+  assert.equal(stopped.accepted, false); assert.match((stopped as { reason: string }).reason, /^preflight failed: .*operator interrupt/);
+  assert.ok(b.signal, 'the runner is handed the run\'s signal');
+});

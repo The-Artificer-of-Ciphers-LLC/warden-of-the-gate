@@ -69,7 +69,8 @@ export const DEFAULT_WARDEN = {
   },
   clocks: {
     initialDeliveryHours: 48, fixWindowHours: 48, responseNudgeHours: [48, 72], responseCloseDays: 5, reproductionDays: 14, otherInfoDays: 28,
-    contributorFixRounds: undefined as number | undefined, reworkCycles: undefined as number | undefined,
+    /** PRD §5 Claim and Rework: how many timely contributor fix rounds, and how many rework cycles, run before the item goes to the maintainer. Owner ruling 2026-12-09: "Keep them at three". These are limits a rule requires, so the 2026-11-29 limits ruling keeps them; a configured value wins. */
+    contributorFixRounds: 3 as number | undefined, reworkCycles: 3 as number | undefined,
   },
   drafts: { allowed: false },
   /** The repository's own checks, run by the trusted executor inside the boundary. Taken from the DEFAULT-BRANCH config only. Empty => Implement refuses (no evidence is possible). */

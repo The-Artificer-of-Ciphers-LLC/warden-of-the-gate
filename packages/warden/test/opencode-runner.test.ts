@@ -79,6 +79,20 @@ test('preflight fails closed when the harness is missing or the endpoint is not 
   assert.equal(remote.ok, false); assert.ok(remote.failures.some((f) => /not loopback/.test(f)));
 });
 
+test('the endpoint health check has no timeout of its own: a slow answer is waited for, and a hang ends when the caller\'s signal does (2026-11-29 limits ruling)', async (t) => {
+  const { createServer } = await import('node:http');
+  let delay = 3300; const held = new Set<import('node:http').ServerResponse>();
+  const srv = createServer((_q, res) => { if (delay < 0) { held.add(res); return; } setTimeout(() => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'm' }] })); }, delay); });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); t.after(() => { for (const r of held) r.destroy(); srv.close(); });
+  const baseURL = `http://127.0.0.1:${(srv.address() as import('node:net').AddressInfo).port}/v1`;
+  const runner = () => new OpenCodeRunner({ bin: '/nonexistent/opencode', modelId: 'm', contextLimit: 65536, baseURL });
+  const slow = await runner().preflight();
+  assert.ok(!slow.failures.some((f) => /unreachable|unhealthy/.test(f)), `an answer after ${delay}ms is still an answer: ${slow.failures.join('; ')}`);
+  delay = -1; const ac = new AbortController(); setTimeout(() => ac.abort(new Error('wall-time budget 50ms exceeded')), 50);
+  const hung = await runner().preflight(ac.signal);
+  assert.equal(hung.ok, false); assert.ok(hung.failures.some((f) => /health check ended before the endpoint answered: wall-time budget 50ms exceeded/.test(f)), hung.failures.join('; '));
+});
+
 test('parseVersion reads the real `opencode --version` output shape and rejects garbage', () => {
   assert.equal(parseVersion('opencode v2.2.7\n'), '2.2.7'); assert.equal(parseVersion('2.2.7'), '2.2.7'); assert.equal(parseVersion('no version'), undefined);
 });
