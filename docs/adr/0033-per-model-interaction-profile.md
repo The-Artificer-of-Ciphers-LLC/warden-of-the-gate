@@ -42,6 +42,8 @@ The words and channels stay the model's own (decision 1); nothing here maps Clau
 
 Built in #311 (W-66): decision 5 as a `warden status` line for every pool model with no named effort (unset, or `default`) and a per-session record of the word sent; decision 7 as `reasoning.canTurnOff: false`, which refuses `off` when `warden.yml` loads; decision 8 as `reasoning.perTask`. Decision 6 is a replay method and has no code.
 
+First effort arm, 2026-12-10 ([report](../research/QWEN4-TRIAGE-EFFORT-HIGH-LOW-REPLAY-2026-12-10.md), issue 313), bearing on owner question 4: Triage on the same 30 cases at `high` and at `low` agreed with the recorded decisions in 21 and 22 cases (paired difference −0.03, 95% interval −0.10 to +0.03); `high` used 534 model turns and 923 tool calls against 446 and 767. One run per arm, Triage only, and the request on the wire was not captured, so no starting effort is chosen from it.
+
 ## A/B by replay (ADR 0018)
 
 - **Arms:** `prompt-only` and `json-schema` on the same replay set, model, harness version, effort and sampling; one variable changes.
