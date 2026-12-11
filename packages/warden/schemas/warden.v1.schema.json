@@ -112,6 +112,16 @@
         "maxClosuresPerDay": {
           "type": "integer",
           "minimum": 0
+        },
+        "missedAfterHours": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "PRD section 5: when the last successful sweep is older than this many hours, `warden status` reports the schedule as missed and `warden status --check sweep` exits non-zero. No default: unset, no age is called missed."
+        },
+        "workflow": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.ya?ml$",
+          "description": "File name of the sweep workflow in .github/workflows, whose successful runs and state `warden status` reads. Default warden-sweep.yml."
         }
       }
     },

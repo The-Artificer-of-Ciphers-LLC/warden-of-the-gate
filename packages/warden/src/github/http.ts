@@ -1,4 +1,4 @@
-import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
+import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun, WorkflowHealth } from './store.ts';
 import { NetworkError, sleep } from '../util.ts';
 import { RateLimited, pauseBeforeMutation, rateLimitOf } from './rate-limit.ts';
 import type { Pace } from './rate-limit.ts';
@@ -120,6 +120,14 @@ export class HttpStore implements Store {
     return out;
   }
   async getRun(runId: number): Promise<WaitingRun | null> { const r = await this.req('GET', `/actions/runs/${runId}`, undefined, { okStatuses: [404] }); return r.status === 404 ? null : this.run(r.json); }
+  /** W-16. GitHub REST: "You can replace workflow_id with the workflow file name"; `status=success` filters the run list. GitHub's page does not state the order of the list (observed 2026-12-11: newest first), so the newest of the page returned is taken, never the first entry. */
+  async getWorkflow(file: string): Promise<WorkflowHealth | null> {
+    const p = `/actions/workflows/${encodeURIComponent(file)}`; const w = await this.req('GET', p, undefined, { okStatuses: [404] }); if (w.status === 404) return null;
+    const rs = ((await this.req('GET', `${p}/runs`, undefined, { query: 'status=success&per_page=100' })).json?.workflow_runs ?? []) as any[];
+    let best: WorkflowHealth['lastSuccess'] = null;
+    for (const r of rs) { const at = String(r.run_started_at ?? r.created_at ?? ''); if (!Number.isFinite(Date.parse(at))) continue; if (!best || Date.parse(at) > Date.parse(best.at)) best = { at: new Date(Date.parse(at)).toISOString(), runId: Number(r.id), event: String(r.event ?? ''), ...(r.html_url ? { url: String(r.html_url) } : {}) }; }
+    return { state: String(w.json?.state ?? 'unknown'), lastSuccess: best };
+  }
   async approveRun(runId: number) { await this.req('POST', `/actions/runs/${runId}/approve`); }
   async getBranchHead(branch: string) { return String((await this.req('GET', `/branches/${encodeURIComponent(branch)}`)).json.commit.sha); }
   async mergePull(n: number, expectedHead: string) { await this.req('PUT', `/pulls/${n}/merge`, { sha: expectedHead, merge_method: 'merge' }); }

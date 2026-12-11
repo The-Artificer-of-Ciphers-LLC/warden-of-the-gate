@@ -1,9 +1,9 @@
-import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
+import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun, WorkflowHealth } from './store.ts';
 import { Faults, NetworkError, iso, jitter, sleep } from '../util.ts';
 import { GITHUB_NO_HEADER_WAIT_MS, RateLimited } from './rate-limit.ts';
 
 interface FakeIssue extends IssueState { events: IssueEvent[]; pull?: Omit<PullInfo, 'number' | 'title' | 'author' | 'draft' | 'state' | 'merged' | 'approvals' | 'headRef'> & { headRef?: string } & { merged?: boolean; approvals?: string[]; commits?: PullCommit[] } }
-export interface WorldSnapshot { nextId: number; nextEvent: number; nextIssue: number; comments: { issue: number; c: Comment }[]; labels: Label[]; issues: FakeIssue[]; clock?: number }
+export interface WorldSnapshot { nextId: number; nextEvent: number; nextIssue: number; comments: { issue: number; c: Comment }[]; labels: Label[]; issues: FakeIssue[]; clock?: number; workflows?: Record<string, WorkflowHealth> }
 
 /** Shared in-memory "GitHub": monotonic comment ids, edit timestamps, atomic unique label create, labeled/unlabeled events with
  *  actors, randomized latency so concurrent callers really interleave. Serializable for the file-backed sim backend. */
@@ -33,6 +33,8 @@ export class FakeWorld {
   /** Workflow runs the simulated repository holds for approval, and the ids approved (the world keeps both so tests can read them back). */
   runs: WaitingRun[] = [];
   approvedRuns: number[] = [];
+  /** W-16: the simulated repository's workflows by file name: state and newest successful run. A file not listed does not exist. */
+  workflows: Record<string, WorkflowHealth> = {};
   checkRuns: Array<{ id: number; name: string; headSha: string; externalId: string; conclusion: string; title: string; summary: string }> = [];
   view(actor: string, faults = new Faults()): FakeStore { return new FakeStore(this, actor, faults); }
   now() { return this.clock ?? Date.now(); }
@@ -41,9 +43,9 @@ export class FakeWorld {
     this.issues.set(n, { number: n, assignees: [], labels: [], state: 'open', title: o.title ?? `issue ${n}`, body: o.body ?? '', author: o.author ?? 'contributor1', isPr: o.isPr ?? false, draft: o.draft, head: o.head, createdAt: t, updatedAt: t, events: [], ...(o as object) } as FakeIssue);
     return n;
   }
-  snapshot(): WorldSnapshot { return { nextId: this.nextId, nextEvent: this.nextEvent, nextIssue: this.nextIssue, comments: [...this.comments.values()], labels: [...this.labels.values()], issues: [...this.issues.values()], clock: this.clock ?? undefined }; }
+  snapshot(): WorldSnapshot { return { nextId: this.nextId, nextEvent: this.nextEvent, nextIssue: this.nextIssue, comments: [...this.comments.values()], labels: [...this.labels.values()], issues: [...this.issues.values()], clock: this.clock ?? undefined, ...(Object.keys(this.workflows).length ? { workflows: this.workflows } : {}) }; }
   static restore(s: WorldSnapshot): FakeWorld {
-    const w = new FakeWorld(); w.nextId = s.nextId; w.nextEvent = s.nextEvent; w.nextIssue = s.nextIssue; w.clock = s.clock ?? null;
+    const w = new FakeWorld(); w.nextId = s.nextId; w.nextEvent = s.nextEvent; w.nextIssue = s.nextIssue; w.clock = s.clock ?? null; w.workflows = s.workflows ?? {};
     for (const x of s.comments) w.comments.set(x.c.id, x); for (const l of s.labels) w.labels.set(l.name, l); for (const i of s.issues) w.issues.set(i.number, i);
     return w;
   }
@@ -89,6 +91,7 @@ export class FakeStore implements Store {
   async createCheckRun(o: { name: string; headSha: string; conclusion: 'success' | 'neutral' | 'action_required'; title: string; summary: string; externalId: string }) { await this.lat(); this.mut('createCheckRun'); const id = this.w.nextId++; this.w.checkRuns.push({ id, name: o.name, headSha: o.headSha, externalId: o.externalId, conclusion: o.conclusion, title: o.title, summary: o.summary }); this.touch(); await this.maybeLost('createCheckRun'); return { id }; }
   async listCheckRuns(headSha: string) { await this.lat(); return this.w.checkRuns.filter((c) => c.headSha === headSha).map((c) => ({ id: c.id, name: c.name, externalId: c.externalId, conclusion: c.conclusion })); }
   async listWaitingRuns(headSha: string) { await this.lat(); return this.w.runs.filter((r) => r.headSha === headSha && r.status === 'action_required').map((r) => ({ ...r, pullNumbers: [...r.pullNumbers] })); }
+  async getWorkflow(file: string): Promise<WorkflowHealth | null> { await this.lat(); const x = this.w.workflows[file]; return x ? { state: x.state, lastSuccess: x.lastSuccess ? { ...x.lastSuccess } : null } : null; }
   async getRun(runId: number) { await this.lat(); const r = this.w.runs.find((x) => x.id === runId); return r ? { ...r, pullNumbers: [...r.pullNumbers] } : null; }
   async approveRun(runId: number) { await this.lat(); this.mut('approveRun'); const r = this.w.runs.find((x) => x.id === runId); if (!r || r.status !== 'action_required') { const e: Error & { status?: number } = new Error('403 run is not waiting for approval'); e.status = 403; throw e; } r.status = 'queued'; this.w.approvedRuns.push(runId); this.touch(); }
   async canAssign(login: string) { await this.lat(); return !this.w.nonAssignable.has(login); }

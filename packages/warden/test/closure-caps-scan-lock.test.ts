@@ -45,7 +45,8 @@ test('closure caps: at most `perRun` closures are submitted, the day allowance i
 });
 
 test('config: the closure cap keys validate; there is no default cap, a set value applies', () => {
-  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: undefined, maxClosuresPerDay: undefined });
+  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: undefined, maxClosuresPerDay: undefined, missedAfterHours: undefined, workflow: 'warden-sweep.yml' });   // W-16: the missed-sweep interval has no default either
   const ok = (o: unknown) => validateWardenSchema({ schemaVersion: 1, repository: 'a/b', maintainers: ['m'], ...(o as object) }) === true;
   assert.equal(ok({ sweep: { maxClosuresPerRun: 0, maxClosuresPerDay: 3 } }), true); assert.equal(ok({ sweep: { maxClosuresPerRun: -1 } }), false); assert.equal(ok({ sweep: { other: 1 } }), false);
+  assert.equal(ok({ sweep: { missedAfterHours: 12, workflow: 'sweep.yaml' } }), true); assert.equal(ok({ sweep: { missedAfterHours: 0 } }), false); assert.equal(ok({ sweep: { workflow: '../x.yml' } }), false);
 });

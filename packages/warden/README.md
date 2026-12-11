@@ -23,7 +23,7 @@ Requirements: Node >= 26. Any model-backed task also needs macOS (Seatbelt `sand
 | `warden run --task claim [--dry-run]` | finds the earliest unedited `/warden claim` comment on ready, unowned issues and submits it as a claim intent attributed to that comment's author; the writer re-verifies the comment and GitHub ownership. Items already assigned on GitHub are skipped |
 | `warden run --task retro` | manual local retrospective: narrow, evidence-cited proposals or an explicit no-change; nothing applied (see the quickstart) |
 | `warden adopt --dry-run [--out f]` / `--selection f --confirm` | inventory existing items, then adopt only the selected ones (existing owners kept, new clocks start at the adoption notice) |
-| `warden status [--json]` | state, ownership, approvals, evidence freshness, pending operations, credentials, stop acknowledgements; no model, no secrets |
+| `warden status [--json] [--check sweep]` | state, ownership, approvals, evidence freshness, pending operations, credentials, stop acknowledgements, the last successful sweep and whether its schedule was missed; no model, no secrets. `--check sweep` exits 1 when the sweep is missed, 2 when `sweep.missedAfterHours` is not set |
 | `warden stop [--global]` / `warden resume --confirm [--global]` | local stop first, then shared stop, confirmed by re-read |
 | `warden writer drain` / `warden journal reconcile` / `warden event handle` | the one serialized effect path, durable-journal recovery, and the Actions doorbell for `/warden` commands |
 | `warden approvals request\|revise\|list\|check` | action and feature-design approvals bound to revision, policy and evidence |
