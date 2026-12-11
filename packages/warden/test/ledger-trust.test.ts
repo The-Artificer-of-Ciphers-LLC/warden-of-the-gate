@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pinLedgerAuthors, splitLookalikes } from '../src/github/ledger-trust.ts';
 import type { Lookalike } from '../src/github/ledger-trust.ts';
 import { fakeUserId } from '../src/github/fake.ts';
 import { Writer } from '../src/writer/writer.ts';
 import { encodeLedger, encodeReceipt, LEDGER_MARK, parseLedger, parseReceipt } from '../src/writer/protocol.ts';
 import { newLedger } from '../src/state/model.ts';
-import { WRITER_LOGIN } from '../src/commands/common.ts';
+import { SUBMIT_LOGIN, WRITER_LOGIN } from '../src/commands/common.ts';
 import { InstanceStorage } from '../src/storage/instance.ts';
 import { rig, WRITER } from './helpers.ts';
 import { cliEnv } from './cli-env.ts';
@@ -67,4 +68,22 @@ test('warden status says whether the ledger author is pinned, lists an ignored l
   const after = await e.json('status'); assert.deepEqual(after.data.remote.ledgerAuthor.lookalikes.map((l: Lookalike) => [l.issue, l.mark, l.author]), [[n, 'ledger', 'reporter1']]); assert.equal(after.data.remote.items.find((i: { item: number }) => i.item === n).state, 'not-adopted');
   const text = (await e.run('status')).out; assert.match(text, /ledger author: pinned to user id \d+; 1 look-alike comment\(s\) ignored/); assert.match(text, new RegExp(`IGNORED look-alike ledger comment \\d+ on #${n} by reporter1`));
   assert.match(readFileSync(InstanceStorage.open(e.home, 'acme/widgets', { create: false }).auditPath, 'utf8'), /"event":"ledger-lookalike"/);
+});
+
+// PRD section 4 [R]: "Events caused by Warden's own App must not re-trigger Warden work loops; workflows filter on the App's ID before acting."
+test("warden event handle ignores an event sent by Warden's own identity: by numeric id when configured, by login when not; anyone else's event is handled", async () => {
+  const e = await cliEnv(); const made = await e.sim('sim', 'issue', '--title', 'x'); const n = Number(/#(\d+)/.exec(made.out)![1]); const path = join(e.dir, 'ev.json');
+  const comment = (sender: object) => { writeFileSync(path, JSON.stringify({ action: 'created', issue: { number: n }, comment: { id: 900, body: '/warden claim', user: { login: 'contributor1' }, created_at: new Date(e.clock.now).toISOString() }, repository: { full_name: 'acme/widgets' }, sender })); return e.json('event', 'handle', '--event-path', path); };
+  const opened = (sender: object) => { writeFileSync(path, JSON.stringify({ action: 'opened', issue: { number: n }, repository: { full_name: 'acme/widgets' }, sender })); return e.json('event', 'handle', '--event-path', path, '--event-name', 'issues'); };
+  const intents = () => e.worldJson().comments.filter((x: { c: { body: string } }) => x.c.body.startsWith('<!-- warden-intent')).length;
+  // not configured: the login is compared
+  let r = await comment({ login: SUBMIT_LOGIN, id: 41 }); assert.equal(r.data.ignored, 'self-event'); assert.match(r.data.why, /inbox\.appUserIds is not set, so the login was compared/); assert.equal(intents(), 0);
+  r = await opened({ login: WRITER_LOGIN, id: 42 }); assert.equal(r.data.ignored, 'self-event'); assert.equal(intents(), 0, 'no intake was submitted for an event Warden caused');
+  r = await comment({ login: 'contributor1', id: 77 }); assert.equal(r.code, 0); assert.notEqual(r.data.ignored, 'self-event'); assert.equal(intents(), 1, "a contributor's command is handled");
+  // configured: the numeric id decides, whatever the login says
+  const cfg = e.read('.github/warden.yml'); e.write('.github/warden.yml', cfg.replace(/^inbox:\n/m, 'inbox:\n  appUserIds: [555]\n  ledgerAuthorIds: [556]\n'));
+  r = await opened({ login: 'renamed-app[bot]', id: 555 }); assert.equal(r.data.ignored, 'self-event'); assert.match(r.data.why, /user id 555/);
+  r = await opened({ login: 'someone', id: 556 }); assert.equal(r.data.ignored, 'self-event', 'a ledger author is also Warden');
+  assert.equal(intents(), 1);
+  r = await opened({ login: SUBMIT_LOGIN, id: 600 }); assert.notEqual(r.data.ignored, 'self-event', 'with the id configured, a matching login under another id is not Warden'); assert.equal(intents() > 1, true);
 });

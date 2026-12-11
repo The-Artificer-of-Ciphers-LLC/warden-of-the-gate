@@ -15,6 +15,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   doorbell:
+    # Events caused by Warden's own App never start Warden work (PRD section 4). Set the repository variable WARDEN_APP_USER_ID to the App's numeric user id
+    # (`gh api users/<app-login> --jq .id`) to skip them here, before a runner starts. Not set, the job runs and `warden event handle` makes the same check.
+    if: ${{ vars.WARDEN_APP_USER_ID == '' || format('{0}', github.event.sender.id) != vars.WARDEN_APP_USER_ID }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

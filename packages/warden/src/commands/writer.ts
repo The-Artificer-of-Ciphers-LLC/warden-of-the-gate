@@ -1,4 +1,4 @@
-import { handleOtherEvent } from './events.ts';
+import { handleOtherEvent, selfEvent } from './events.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { Writer, defaultWriterConfig } from '../writer/writer.ts';
 import { Journal, reconcileJournal, submit } from '../writer/journal.ts';
@@ -55,6 +55,8 @@ export async function eventHandle(c: Ctx): Promise<Result> {
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'event: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; const path = str(c.flags, 'event-path') ?? c.env.GITHUB_EVENT_PATH; const name = str(c.flags, 'event-name') ?? c.env.GITHUB_EVENT_NAME ?? 'issue_comment';
   if (!path || !existsSync(path)) return { code: 2, data: {}, text: 'event: --event-path (or GITHUB_EVENT_PATH) is required' };
+  const own = selfEvent(c, cfg, JSON.parse(readFileSync(path, 'utf8')));   // W-13: Warden's own events never start Warden work
+  if (own) return { code: 0, data: { ignored: 'self-event', why: own }, text: `event: ${own}; ignored` };
   if (name !== 'issue_comment') { const raw = JSON.parse(readFileSync(path, 'utf8')); const r = await handleOtherEvent(c, cfg, name, raw); if (c.flags.drain && r.code === 0) await writerDrain(c); return r; }
   const ev = JSON.parse(readFileSync(path, 'utf8')) as { action: string; issue: { number: number; pull_request?: unknown }; comment: { id: number; body: string; user: { login: string }; created_at?: string }; repository?: { full_name: string } };
   if (ev.action !== 'created') return { code: 0, data: { ignored: ev.action }, text: `event: comment ${ev.action} ignored (only newly created comments carry decisions; edits grant nothing)` };
