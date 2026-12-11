@@ -291,6 +291,8 @@ Review candidate changes against relevant base context, approved requirements, r
 
 **Decided 2026-11-24 (@trek-e).** A finding is a finding, no matter when it is found: a later review round may raise a finding on code that was already reviewed and has not changed.
 
+*Evidence (2026-12-11, [Kiro Crew talk note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md)).* A vendor team reports that a reviewer whose every comment had to be fixed never settled, and that it now lets non-blocking findings pass; its public review prompts require a concrete trigger, path and outcome for any block and name already-ruled findings as not to be raised again. The ruling above is unchanged. Proposal, not applied: when the pilot ledger exists, report rework cycles caused only by nit or minor findings, so the nit ruling can be checked against Warden's own data.
+
 **Decided 2026-11-24 (@trek-e), revised 2026-11-25.** Red CI does not skip review. Review finds what is failing in the repository's GitHub Actions checks. On factory PRs Rework applies the fix. On contributor PRs Warden is a review agent only ("Yes, review only", 2026-11-25): it reports the cause as a finding, and may include a suggested change, but it never pushes commits to the contributor's branch; addressing it is up to the contributor. This replaces the 2026-11-24 ruling that let Warden push fixes for failing checks to contributor branches.
 
 - Where the repository requires maintainer approval before workflows run on a contributor's PR, the most Warden does is approve or not approve that run ("at most we would approve/not approve CI runs"). A run Warden does not approve stays waiting for the maintainer.
