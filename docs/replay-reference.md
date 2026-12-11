@@ -124,6 +124,9 @@ trial:
   and the cost (model turns, tool calls, wall time) over the cases both passed in every
   trial, with that count.
 
+The maintainer set's tiers are in `proof/p7/decisions.proposed.json` (`tiers` gives the rule
+and the trials they rest on); `proof/p7/build-set.ts` copies them into the set it builds.
+
 A triage case passes when its result was accepted and matched. A review case passes
 when it was accepted, found every known defect, made no false finding and, where it has
 a mutation report, judged it as expected. A regression drop is shown as a pause request

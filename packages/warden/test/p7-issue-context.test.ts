@@ -45,3 +45,13 @@ test('no matching event: the expectation date cannot be established, and no cont
   assert.deepEqual(issueTimeContext([ev('2026-09-22T00:20:06Z', 'labeled', 'maint', 'confirmed-bug')], [], decision), { ok: false, reason: 'no labeled event for confirmed-bug by maint on 2026-09-21' });
   assert.equal(issueTimeContext('not events' as never, [], decision).ok, false);
 });
+
+// W-53 (issue 113): "Every label is marked agent-decided, and each label the owner changes on a spot-check is recorded with the change." The decided set also carries each kept case's tier (ADR 0018 model scorecard).
+test('the decided set is marked agent-decided on every label, records each owner change against a case it holds, and gives every kept case a tier', async () => {
+  const { readFileSync } = await import('node:fs'); const { CASE_TIERS } = await import('../src/replay/replay.ts');
+  const d = JSON.parse(readFileSync(new URL('../../../proof/p7/decisions.proposed.json', import.meta.url), 'utf8')) as { status: string; curatedBy: string; drop: string[]; ownerChanges: Array<{ id: string; on: string; change: string; before: string; after: string }>; holdout: { clean: boolean }; cases: Array<{ id: string; proposal: string; labelledBy: string; ownerReviewed: boolean; tier?: string }> };
+  assert.match(d.status, /^AGENT-DECIDED/); assert.equal(d.curatedBy, 'agent-decided'); assert.ok(d.cases.every((c) => c.labelledBy === 'agent-decided' && c.ownerReviewed === false));
+  const ids = new Set(d.cases.map((c) => c.id)); assert.ok(d.ownerChanges.length > 0 && d.ownerChanges.every((o) => ids.has(o.id) && o.change && o.before && o.after && !Number.isNaN(Date.parse(o.on))));
+  const kept = d.cases.filter((c) => c.proposal === 'keep'); assert.ok(kept.every((c) => (CASE_TIERS as readonly string[]).includes(c.tier ?? '')), 'every kept case has a tier'); assert.ok(d.cases.filter((c) => c.proposal === 'drop').every((c) => c.tier === undefined && d.drop.includes(c.id)));
+  assert.equal(d.holdout.clean, false, 'every kept case has been run: the file must not claim a clean holdout');
+});
