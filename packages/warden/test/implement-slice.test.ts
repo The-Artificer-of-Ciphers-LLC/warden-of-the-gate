@@ -639,3 +639,30 @@ test('an environmentProblem in a fix session is reported, never counted as a fai
   const quiet = await setup(); t.after(quiet.cleanup); let k = 0; const mq = new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); else writeFileSync(join(ws, 'sum.js'), ++k === 1 ? WRONG : FIXED); }); await quiet.run(mq);
   assert.ok(!mq.sessions[2].prompt.includes(ENVIRONMENT_PROBLEM_ACK), 'no report, no acknowledgment');
 });
+
+// W-15 (issue 76; PRD section 9 [R]): "A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success."
+// The runner below passes a budget and still returns a completed session with a valid result: the result must not be used.
+const budgetHitter = (kind: 'timed-out' | 'budget-exhausted', output: unknown): AgentRunner => ({ name: 'hit', pinnedVersion: '0', preflight: async () => GOOD,
+  run: async (_r, _s, m) => { if (kind === 'timed-out') await new Promise((ok) => setTimeout(ok, 30)); m.observe(kind === 'timed-out' ? {} : { modelTurns: 1000 }); return { outcome: 'completed', structuredOutput: output, usage: m.usage() }; } });
+const hitBudgets = (kind: 'timed-out' | 'budget-exhausted') => (kind === 'timed-out' ? { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: 5 } : { maxToolCalls: Infinity, maxModelTurns: 3, wallTimeMs: Infinity });
+
+test('an Implement session that hits a budget ends as timed-out or budget-exhausted: nothing is published, the attempt is given back and the hit is counted on its own', async (t) => {
+  for (const kind of ['timed-out', 'budget-exhausted'] as const) {
+    const s = await setup(); t.after(s.cleanup);
+    const o = await s.run(budgetHitter(kind, { summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] }), { cfg: { ...s.cfg, budgets: hitBudgets(kind) } });
+    assert.equal(o.kind, kind, JSON.stringify(o)); assert.equal(o.attempts.completed, 0); assert.equal(s.published.length, 0); assert.match(o.notice, new RegExp(`The implementation session ended as ${kind}: .* not an item failure.*Nothing was published and its attempt was given back`));
+    const rec = s.rec()!; assert.equal(rec.attempts.completed, 0, 'the attempt was given back'); assert.deepEqual(rec.budgetHits, kind === 'timed-out' ? { timedOut: 1, budgetExhausted: 0 } : { timedOut: 0, budgetExhausted: 1 }); assert.ok(rec.log.some((e) => e.event === kind)); assert.ok(!rec.log.some((e) => e.event === 'rejected'));
+    const good = await s.run(new Model(goodEdit)); assert.equal(good.kind, 'opened', 'the next run starts its first attempt and opens the pull request'); assert.equal(good.attempts.completed, 1);
+  }
+});
+
+test('a Rework session that hits a budget ends as timed-out or budget-exhausted: no rework cycle is spent and nothing is pushed', async (t) => {
+  for (const kind of ['timed-out', 'budget-exhausted'] as const) {
+    const { s, pr, rw, wrec } = await openedPr(t); const before = git(s.bare, ['rev-parse', `refs/heads/warden/bug-${s.n}`]).trim();
+    const o = await rw(budgetHitter(kind, { summary: 'x', addressed: ['f1'] }), { cfg: { ...s.cfg, reworkCycles: 3, budgets: hitBudgets(kind) } });
+    assert.equal(o.kind, kind, JSON.stringify(o)); assert.match(o.notice, new RegExp(`The rework session ended as ${kind}: .* not an item failure.*no rework cycle was spent`));
+    const l = await ledgerOf(s.r, pr.number); assert.equal(l.attempts.reworkCycles, 0); assert.equal(l.state, 'needs-rework');
+    assert.equal(wrec()!.started, 0); assert.deepEqual(wrec()!.budgetHits, kind === 'timed-out' ? { timedOut: 1, budgetExhausted: 0 } : { timedOut: 0, budgetExhausted: 1 });
+    assert.equal(git(s.bare, ['rev-parse', `refs/heads/warden/bug-${s.n}`]).trim(), before);
+  }
+});

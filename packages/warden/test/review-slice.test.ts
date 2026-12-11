@@ -144,10 +144,10 @@ test('7 no isolation: refuses to run rather than assume; unknown resolved model 
   const b = new FakeRunner({ ok: true, isolation: 'seatbelt', failures: [] }, () => done(CLEAN)); assert.match((await r.scan(b)).notice, /unknown/); assert.equal(b.calls, 0);
 });
 
-test('runner-enforced budget overrun and a non-PR target are rejected without fabricating a review', async (t) => {
+test('a runner-enforced budget overrun ends as budget-exhausted and a non-PR target is blocked, neither fabricating a review', async (t) => {
   const r = rig({ budgets: { maxToolCalls: 2, maxModelTurns: 10, wallTimeMs: 60_000 } }); t.after(r.cleanup);
   const hog = new FakeRunner(GOOD, (_q, _s, mon) => { mon.observe({ toolCalls: 5 }); return done(CLEAN); });
-  const a = await r.scan(hog); assert.equal(a.kind, 'rejected'); assert.match(a.reason!, /tool-call budget 2 exceeded/); assert.equal(a.marker, null);
+  const a = await r.scan(hog); assert.equal(a.kind, 'budget-exhausted'); assert.match(a.reason!, /tool-call budget 2 exceeded/); assert.equal(a.marker, null);
   const issue = r.world.addIssue({ title: 'not a pr' });
   const b = await runReview({ store: r.world.view('operator'), item: issue, runner: new FakeRunner(GOOD, () => done(CLEAN)), kv: memKV(), cfg: { maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 1000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot: tmpdir() }, stopped: () => false });
   assert.equal(b.kind, 'blocked'); assert.equal(b.reason, 'not-a-pull-request');
@@ -270,4 +270,23 @@ test('a first review of a pull request that changes CODEOWNERS is full and its c
   const r = rig(); t.after(r.cleanup); r.pull.pull!.files.push({ path: 'CODEOWNERS', status: 'modified', patch: '@@ -1 +1 @@\n-* @a\n+* @b' });
   const o = await r.scan(new FakeRunner(GOOD, () => done(CLEAN)));
   assert.equal(o.mode, 'full'); assert.deepEqual(o.trustedInputs, ['CODEOWNERS']); assert.match(o.card!.text, /Maintainer decision required/);
+});
+
+// W-15 (issue 76; PRD section 9 [R]): "A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success."
+// The runner below passes a budget and still returns a completed session with a valid result: the result must not be used.
+const budgetHitter = (kind: 'timed-out' | 'budget-exhausted', output: unknown): AgentRunner => ({ name: 'hit', pinnedVersion: '0', preflight: async () => GOOD,
+  run: async (_r, _s, m) => { if (kind === 'timed-out') await new Promise((ok) => setTimeout(ok, 30)); m.observe(kind === 'timed-out' ? {} : { modelTurns: 1000 }); return { outcome: 'completed', structuredOutput: output, usage: m.usage() }; } });
+const hitBudgets = (kind: 'timed-out' | 'budget-exhausted') => (kind === 'timed-out' ? { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: 5 } : { maxToolCalls: Infinity, maxModelTurns: 3, wallTimeMs: Infinity });
+
+test('a review session that hits a budget ends as timed-out or budget-exhausted: its valid-looking result is not used, the attempt is given back, and the hit is counted apart from rejections', async (t) => {
+  for (const kind of ['timed-out', 'budget-exhausted'] as const) {
+    const r = rig({ budgets: hitBudgets(kind) }); t.after(r.cleanup); const before = r.snapshot();
+    const o = await r.scan(budgetHitter(kind, CLEAN));
+    assert.equal(o.kind, kind); assert.equal(o.marker, null, 'no review was accepted'); assert.equal(o.card, null); assert.deepEqual(o.attempts, { used: 0, max: 3 }, 'the attempt was given back');
+    assert.match(o.notice, new RegExp(`The review session ended as ${kind}: .*budget .* exceeded.* not an item failure.*attempt was given back`)); assert.match(o.reason!, kind === 'timed-out' ? /^wall-time budget 5ms exceeded/ : /^model-turn budget 3 exceeded/);
+    const rec = r.kv.rec()!; assert.equal(rec.attempts.used, 0); assert.deepEqual(rec.budgetHits, kind === 'timed-out' ? { timedOut: 1, budgetExhausted: 0 } : { timedOut: 0, budgetExhausted: 1 }); assert.ok(rec.log.some((e) => e.event === kind)); assert.ok(!rec.log.some((e) => e.event === 'rejected'));
+    await r.scan(budgetHitter(kind, CLEAN)); assert.equal(r.kv.rec()!.attempts.used, 0); assert.equal((r.kv.rec()!.budgetHits!.timedOut + r.kv.rec()!.budgetHits!.budgetExhausted), 2, 'a second hit is counted, still with no attempt used');
+    assert.equal(r.snapshot(), before, 'nothing was written to GitHub');
+    const bad = await r.scan(new FakeRunner(GOOD, () => done({ verdict: 'nonsense' }))); assert.equal(bad.kind, 'rejected'); assert.equal(bad.attempts.used, 1, 'a rejected result still uses an attempt');
+  }
 });

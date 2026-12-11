@@ -20,7 +20,9 @@ export interface PreflightReport { ok: boolean; /** The interaction profile the 
 /** The harness as a run records it: its name plus the version the preflight observed (e.g. "opencode 2.4.1"). A configured label that already
  *  carries a version keeps it only when nothing was observed; an observed version always replaces it. */
 export const harnessLabel = (harness: string, observed?: string) => observed ? `${harness.split(' ')[0]} ${observed}` : harness;
-export type SessionOutcome = 'completed' | 'interrupted' | 'budget-exceeded' | 'failed';
+/** W-15 (PRD section 9 [R]): a session that hits a budget ends as `timed-out` (the wall-time budget) or `budget-exhausted` (the model-turn or tool-call budget), apart from `failed`. Neither is an item failure. */
+export type BudgetOutcome = 'timed-out' | 'budget-exhausted';
+export type SessionOutcome = 'completed' | 'interrupted' | BudgetOutcome | 'failed';
 /** `usage`: what the session used. A harness that can see them adds the prompt's length in characters and the largest input and output token counts of any one turn, so the window and the output limit can be set from measured runs. */
 export interface SessionUsage { toolCalls: number; modelTurns: number; wallMs: number; promptChars?: number; maxInputTokens?: number; maxOutputTokens?: number; /** The last assistant turn's finish reason as the harness reported it (e.g. `stop`, `length`), so an output-cap cut is distinguishable from a malformed reply. Never carries reply text. */ finishReason?: string; /** The last assistant turn's token counts, as reported. */ tokens?: { input: number; output: number; reasoning: number } }
 export interface SessionResult { outcome: SessionOutcome; structuredOutput?: unknown; transcriptPath?: string; usage: SessionUsage; reason?: string; /** ADR 0035 d5: the ids of the offered skills the session loaded (a completed `skill` tool call in the harness's own record), sorted. Present only when skills were offered; an empty list means none was loaded. A runner that cannot observe a load leaves it out. */ skillsLoaded?: string[] }
@@ -47,14 +49,14 @@ export interface AgentRunner {
 /** Runner-enforced budget. P0 finding: the harness step cap bounds model steps only, not tool calls (one step can batch many), so the
  *  runner owns tool-call and wall-clock budgets and aborts the session when exceeded. */
 export class BudgetMonitor {
-  toolCalls = 0; modelTurns = 0; exceeded: string | null = null; private started: number; private budgets: Budgets; private abort: AbortController; private clock: () => number;
+  toolCalls = 0; modelTurns = 0; exceeded: string | null = null; /** Which outcome the budget hit names; null until a budget is hit. */ kind: BudgetOutcome | null = null; private started: number; private budgets: Budgets; private abort: AbortController; private clock: () => number;
   constructor(budgets: Budgets, abort: AbortController, clock: () => number = Date.now) { this.budgets = budgets; this.abort = abort; this.clock = clock; this.started = clock(); }
   observe(d: { toolCalls?: number; modelTurns?: number }): string | null {
     this.toolCalls += d.toolCalls ?? 0; this.modelTurns += d.modelTurns ?? 0;
     const why = this.toolCalls > this.budgets.maxToolCalls ? `tool-call budget ${this.budgets.maxToolCalls} exceeded`
       : this.modelTurns > this.budgets.maxModelTurns ? `model-turn budget ${this.budgets.maxModelTurns} exceeded`
       : this.clock() - this.started > this.budgets.wallTimeMs ? `wall-time budget ${this.budgets.wallTimeMs}ms exceeded` : null;
-    if (why && !this.exceeded) { this.exceeded = why; this.abort.abort(new Error(why)); }
+    if (why && !this.exceeded) { this.exceeded = why; this.kind = why.startsWith('wall-time') ? 'timed-out' : 'budget-exhausted'; this.abort.abort(new Error(why)); }
     return this.exceeded;
   }
   usage(): SessionUsage { return { toolCalls: this.toolCalls, modelTurns: this.modelTurns, wallMs: this.clock() - this.started }; }
@@ -89,8 +91,9 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   if (o.stopped()) return { accepted: false, reason: 'stopped: no new local model work' };
   // Preflight has no deadline of its own (2026-11-29 limits ruling). It ends through the run's limits: the caller's signal, and the session's wall time when one is configured.
   const ac = new AbortController(); const onStop = () => ac.abort(o.signal!.reason); if (o.signal?.aborted) onStop(); else o.signal?.addEventListener('abort', onStop);
-  const wall = req.budgets.wallTimeMs; const timer = Number.isFinite(wall) ? setTimeout(() => ac.abort(new Error(`wall-time budget ${wall}ms exceeded`)), wall) : undefined;
+  const wall = req.budgets.wallTimeMs; let preflightTimedOut = false; const timer = Number.isFinite(wall) ? setTimeout(() => { preflightTimedOut = true; ac.abort(new Error(`wall-time budget ${wall}ms exceeded`)); }, wall) : undefined;
   const pf = await runner.preflight(ac.signal).catch((e) => ({ ok: false, failures: [e instanceof Error ? e.message : String(e)] } as PreflightReport)).finally(() => clearTimeout(timer));
+  if (!pf.ok && preflightTimedOut) return { accepted: false, reason: `wall-time budget ${wall}ms exceeded during preflight`, result: { outcome: 'timed-out', usage: { toolCalls: 0, modelTurns: 0, wallMs: wall } } };
   if (!pf.ok) return { accepted: false, reason: 'preflight failed: ' + pf.failures.join('; ') };
   const off = surfaceProblems(recordSurface(req.tools.allow, req.tools.servers), pf.surface); if (off.length) return { accepted: false, reason: 'preflight failed: ' + off.join('; ') };   // ADR 0030 d1: fail closed
   let validate: ValidateFunction; try { validate = ajv.compile(req.resultSchema); } catch (e) { return { accepted: false, reason: 'result schema invalid: ' + String(e) }; }
@@ -98,12 +101,20 @@ export async function runValidated(runner: AgentRunner, req: SessionRequest, o: 
   const res = await runner.run({ ...req, check: (v) => (validate(v) ? (o.semantic?.(v) ?? null) : ajvMessages(validate).join('; ')) }, ac.signal, mon);
   const told = (v: ValidatedResult): ValidatedResult => { const r = v.result ?? res; try { runner.reportSession?.({ task: req.task, item: req.item, outcome: r.outcome, accepted: v.accepted, ...(v.accepted ? {} : { reason: v.reason }), usage: r.usage }); } catch { /* a sink that fails never fails the item */ } return v; };
   // A runner may add what filled the turns to the budget reason (OpenCode: turnShape); it is kept when it names the same budget the monitor recorded.
-  if (mon.exceeded) return told({ accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: 'budget-exceeded', usage: { ...res.usage, ...mon.usage() } } });
+  if (mon.exceeded) return told({ accepted: false, reason: res.reason?.startsWith(mon.exceeded) ? res.reason : mon.exceeded, result: { ...res, outcome: mon.kind ?? 'budget-exhausted', usage: { ...res.usage, ...mon.usage() } } });
   if (res.outcome !== 'completed') return told({ accepted: false, reason: `session ${res.outcome}${res.reason ? ': ' + res.reason : ''}`, result: res });
   if (!validate(res.structuredOutput)) return told({ accepted: false, reason: 'structured output rejected: ' + ajvMessages(validate).join('; '), result: res });
   const problem = problemOf(res.structuredOutput); if (problem) { try { runner.reportProblem?.({ task: req.task, item: req.item, ...problem }); } catch { /* a sink that fails never fails the item: a report is not a verdict */ } }
   return told({ accepted: true, output: res.structuredOutput, result: res, ...(problem ? { problem } : {}) });
 }
+
+/** The budget outcome of a result that was not accepted, or undefined when it ended another way. */
+export const budgetOutcomeOf = (res: ValidatedResult): BudgetOutcome | undefined => (!res.accepted && (res.result?.outcome === 'timed-out' || res.result?.outcome === 'budget-exhausted') ? res.result.outcome : undefined);
+/** How many sessions of one item ended on a budget, kept on the item's record apart from its attempts (owner decision 2026-12-11: the attempt is given back). */
+export interface BudgetHits { timedOut: number; budgetExhausted: number }
+export const countBudgetHit = (h: BudgetHits | undefined, k: BudgetOutcome): BudgetHits => ({ timedOut: (h?.timedOut ?? 0) + (k === 'timed-out' ? 1 : 0), budgetExhausted: (h?.budgetExhausted ?? 0) + (k === 'budget-exhausted' ? 1 : 0) });
+/** What a task says when its session ended on a budget. `what` names the task; `kept` says what happened to its attempt. */
+export const budgetNotice = (k: BudgetOutcome, what: string, reason: string, kept: string): string => `${what} ended as ${k}: ${reason}. This is a budget outcome, not an item failure: no partial result was used. ${kept}`;
 
 /** The one repair prompt, shared by every harness: says what was wrong, never what the answer should be. A parse problem and a schema problem read differently so the model fixes the right thing. */
 export type ReplyFault = 'markup' | 'truncated' | 'prose';

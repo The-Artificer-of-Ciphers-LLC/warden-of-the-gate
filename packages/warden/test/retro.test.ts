@@ -74,3 +74,16 @@ test('report branch: documentation only, on a warden/retro-* branch in the local
   const files = spawnSync('git', ['--git-dir', join(d, 'outbox.git'), 'diff', '--name-only', sha, out.branch], { encoding: 'utf8' }).stdout.trim(); assert.equal(files, 'docs/retro/RETRO-2026-11-18.md');
   assert.match(readFileSync(join(d, 'src/a.txt'), 'utf8'), /x/);
 });
+
+// W-15 (issue 76; PRD section 9 [R]): "A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success."
+// The runner below passes a budget and still returns a completed session with a valid result: the result must not be used.
+const budgetHitter = (kind: 'timed-out' | 'budget-exhausted', output: unknown): AgentRunner => ({ name: 'hit', pinnedVersion: '0', preflight: async () => GOOD,
+  run: async (_r, _s, m) => { if (kind === 'timed-out') await new Promise((ok) => setTimeout(ok, 30)); m.observe(kind === 'timed-out' ? {} : { modelTurns: 1000 }); return { outcome: 'completed', structuredOutput: output, usage: m.usage() }; } });
+const hitBudgets = (kind: 'timed-out' | 'budget-exhausted') => (kind === 'timed-out' ? { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: 5 } : { maxToolCalls: Infinity, maxModelTurns: 3, wallTimeMs: Infinity });
+
+test('a retro session that hits a budget ends as timed-out or budget-exhausted, apart from rejected, and nothing is proposed', async () => {
+  for (const kind of ['timed-out', 'budget-exhausted'] as const) {
+    const r = await runRetro({ packet: packet(), runner: budgetHitter(kind, { proposals: [prop()] }), budgets: hitBudgets(kind), localModels: ['local-default'], packetRoot: mkdtempSync(join(tmpdir(), 'warden-retro-hit-')), stopped: () => false });
+    assert.equal(r.kind, kind); assert.equal(r.output, undefined); assert.match(r.notice, new RegExp(`The retro session ended as ${kind}: .* not an item failure.*Nothing was written`));
+  }
+});

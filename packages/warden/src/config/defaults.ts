@@ -66,7 +66,7 @@ export const DEFAULT_WARDEN = {
        *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
       maxModelTurns: undefined as number | undefined, maxToolCalls: undefined as number | undefined, wallTimeSeconds: undefined as number | undefined,
       /** PRD budgets [R]: per task, from measured runs. Empty until a replay on the tested model and hardware measures them. */
-      perTask: {} as Partial<Record<'review' | 'triage', { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> },
+      perTask: {} as Partial<Record<'review' | 'triage' | 'implement' | 'rework' | 'retro', { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> },
     /** Sampling sent with every request, keyed by a modelPool id (the model card's recommended values). A model with no entry, and any key left out, sends nothing, so the server's defaults apply. */
     sampling: {} as Record<string, Sampling>,
     /** ADR 0033 per-model interaction profile, keyed by a modelPool id. None by default: no profile means no override, and a window limit left unset or null stays unbounded (owner ruling 2026-11-29). */

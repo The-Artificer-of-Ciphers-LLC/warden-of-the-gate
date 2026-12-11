@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runValidated } from '../runner/agent-runner.ts';
-import type { AgentRunner, Budgets } from '../runner/agent-runner.ts';
+import { budgetNotice, budgetOutcomeOf, runValidated } from '../runner/agent-runner.ts';
+import type { AgentRunner, BudgetOutcome, Budgets } from '../runner/agent-runner.ts';
 import { environmentProblemSchema } from '../runner/environment-problem.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import { hasEvidence, packetIds } from './gather.ts';
@@ -54,7 +54,7 @@ export function validateRetro(out: RetroOutput, p: RetroPacket): string | null {
   return null;
 }
 export interface RetroOpts { packet: RetroPacket; runner: AgentRunner; budgets: Budgets; localModels: string[]; packetRoot: string; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number }
-export type RetroKind = 'proposed' | 'no-change' | 'no-data' | 'rejected' | 'blocked' | 'interrupted';
+export type RetroKind = 'proposed' | 'no-change' | 'no-data' | 'rejected' | 'blocked' | 'interrupted' | BudgetOutcome;
 export interface RetroResult { kind: RetroKind; notice: string; reason?: string; output?: RetroOutput; needsMaintainer: string[] }
 export async function runRetro(o: RetroOpts): Promise<RetroResult> {
   const b = (notice: string, reason: string): RetroResult => ({ kind: 'blocked', notice, reason, needsMaintainer: [] });
@@ -63,6 +63,7 @@ export async function runRetro(o: RetroOpts): Promise<RetroResult> {
   const pf = await o.runner.preflight().catch((e) => ({ ok: false, failures: [String(e)] })); const refusal = classifyPreflight(pf, o.localModels); if (refusal) return b(refusal, 'preflight');
   const dir = mkdtempSync(join(o.packetRoot.length ? (mkdirSync(o.packetRoot, { recursive: true }), o.packetRoot) : tmpdir(), 'retro-')); writeFileSync(join(dir, 'prompt.txt'), buildRetroPrompt(o.packet));
   const res = await runValidated(o.runner, { task: 'retro', item: 0, packetDir: dir, tools: { allow: [] }, resultSchema: retroResultSchema, budgets: o.budgets, expectedModel: o.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
+  const hit = budgetOutcomeOf(res); if (hit) return { kind: hit, notice: budgetNotice(hit, 'The retro session', (res as { reason: string }).reason, 'Nothing was written.'), reason: (res as { reason: string }).reason, needsMaintainer: [] };   // W-15: a budget outcome, apart from rejected
   if (!res.accepted) return o.signal?.aborted || res.result?.outcome === 'interrupted' ? { kind: 'interrupted', notice: 'The retro was cancelled; nothing was written.', reason: res.reason, needsMaintainer: [] } : { kind: 'rejected', notice: `The retro did not complete: ${res.reason}.`, reason: res.reason, needsMaintainer: [] };
   const out = res.output as RetroOutput; const why = validateRetro(out, o.packet); if (why) return { kind: 'rejected', notice: `Rejected whole: ${why}.`, reason: why, needsMaintainer: [] };
   const exp = out.proposals.filter((x) => x.authorityExpansion).map((x) => x.id);

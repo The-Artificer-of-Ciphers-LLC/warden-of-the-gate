@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Store, PullInfo } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
-import { runValidated } from '../runner/agent-runner.ts';
-import type { AgentRunner } from '../runner/agent-runner.ts';
+import { budgetNotice, budgetOutcomeOf, countBudgetHit, runValidated } from '../runner/agent-runner.ts';
+import type { AgentRunner, BudgetHits, BudgetOutcome } from '../runner/agent-runner.ts';
 import { environmentProblemSchema } from '../runner/environment-problem.ts';
 import { classifyPreflight } from '../review/slice.ts';
 import type { ReviewKV } from '../review/slice.ts';
@@ -34,10 +34,10 @@ export const reworkResultSchema = { $schema: 'https://json-schema.org/draft/2020
     /** ADR 0014 `test-dispute`: a frozen test judged wrong is reported, never edited around. */ testDispute: { type: 'object', additionalProperties: false, required: ['path', 'reason'], properties: { path: { type: 'string', minLength: 1 }, reason: { type: 'string', minLength: 1 } } }, environmentProblem: environmentProblemSchema } } as const;
 /** ADR 0035 d5: one entry per model session a Rework attempt opened, with the provenance it ran under (see `SessionProvenance` in implement/slice.ts): written when the session ends, so a rejected session still has its entry. */
 export interface ReworkSession { cycle: number; at: string; provenance: Provenance }
-export interface ReworkRecord { v: 1; item: number; started: number; /** Absent on records written before skills could be assigned to Rework. */ sessions?: ReworkSession[]; log: Array<{ at: string; event: string; detail?: string }> }
+export interface ReworkRecord { v: 1; item: number; started: number; /** W-15: sessions of this item that ended on a budget; they use no attempt. Absent: none. */ budgetHits?: BudgetHits; /** Absent on records written before skills could be assigned to Rework. */ sessions?: ReworkSession[]; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ReworkKV { read(item: number): ReworkRecord | null; write(item: number, r: ReworkRecord): void }
 export interface ReworkOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig & { reworkCycles: number }; runner: AgentRunner; kv: ReworkKV; reviews: ReviewKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number }
-export type ReworkKind = 'reworked' | 'no-progress' | 'blocked' | 'rejected' | 'interrupted';
+export type ReworkKind = 'reworked' | 'no-progress' | 'blocked' | 'rejected' | 'interrupted' | BudgetOutcome;
 export interface ReworkOutcome { kind: ReworkKind; notice: string; reason?: string; open?: number; cycles?: { used: number; max: number } }
 
 export function buildReworkPrompt(pull: PullInfo, findings: Finding[], frozen: string[] = []): string {
@@ -86,6 +86,8 @@ export async function runRework(o: ReworkOpts): Promise<ReworkOutcome> {
     const res = await runValidated(o.runner, { task: 'rework', item: o.item, packetDir: packet, workspace: { dir: ws, writable: true, denyWrite: deny }, tools: { allow: IMPL_TOOLS }, ...(c.skills?.rework?.length ? { skills: c.skills.rework } : {}), resultSchema: reworkResultSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock });
     if (res.result) { rec.sessions = [...(rec.sessions ?? []), { cycle: l.attempts.reworkCycles + 1, at: iso(now()), provenance: provenanceOf(pf as PreflightReport, c.harness, undefined, recordSurface(IMPL_TOOLS), undefined, skillRecords(c.skills?.rework), res.result.skillsLoaded, 'rework') }]; o.kv.write(o.item, rec); }
     if (!res.accepted) { if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return { kind: 'interrupted', notice: 'The rework session was cancelled and checkpointed; nothing was pushed.', reason: res.reason }; }
+      const hit = budgetOutcomeOf(res);   // W-15: a budget outcome is not an item failure; no rework cycle is spent, nothing is pushed and the hit is counted on its own
+      if (hit) { rec.started--; rec.budgetHits = countBudgetHit(rec.budgetHits, hit); note(hit, res.reason); return { kind: hit, notice: budgetNotice(hit, 'The rework session', res.reason, 'Nothing was pushed and no rework cycle was spent.'), reason: res.reason, open: findings.length }; }
       await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'no-progress', notice: `The session did not complete (${res.reason}); this consumes a rework cycle.`, reason: res.reason, open: findings.length }; }
     const out = res.output as { summary: string; addressed: string[]; testDispute?: { path: string; reason: string } }; const ch = changes(ws, pull.head);
     if (out.testDispute) { note('test-dispute', `${out.testDispute.path}: ${out.testDispute.reason}`); await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'rejected', notice: `The rework session disputes a frozen test (${out.testDispute.path}: ${out.testDispute.reason}). Nothing was pushed, this consumes a rework cycle, and a maintainer decides which is right.`, reason: 'test-dispute', open: findings.length }; }

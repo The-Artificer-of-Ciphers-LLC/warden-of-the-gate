@@ -20,7 +20,7 @@ test('config: the review keys validate; unknown or out-of-range values are refus
 
 test('config: per-task session budgets validate and override the shared ones for that task only (PRD budgets [R])', () => {
   assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 60, maxToolCalls: 400, wallTimeSeconds: 2400 }, triage: { maxModelTurns: 8 } } } } }), true);
-  assert.equal(ok({ runtime: { budgets: { perTask: { implement: { maxModelTurns: 8 } } } } }), false); assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 0 } } } } }), false);
+  assert.equal(ok({ runtime: { budgets: { perTask: { implement: { maxModelTurns: 8 }, rework: { wallTimeSeconds: 900 }, retro: { maxToolCalls: 1 } } } } }), true, 'W-15: every model task has its own budget keys'); assert.equal(ok({ runtime: { budgets: { perTask: { deploy: { maxModelTurns: 8 } } } } }), false); assert.equal(ok({ runtime: { budgets: { perTask: { review: { maxModelTurns: 0 } } } } }), false);
   const cfg = structuredClone(DEFAULT_WARDEN) as never as Parameters<typeof budgetsFor>[0]; (cfg.runtime.budgets as { perTask: object }).perTask = { review: { maxModelTurns: 60 } };
   assert.deepEqual(budgetsFor(cfg, 'review'), { maxToolCalls: Infinity, maxModelTurns: 60, wallTimeMs: Infinity }); assert.deepEqual(budgetsFor(cfg, 'triage'), { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: Infinity });
   // Owner ruling 2026-11-29: no session budget is set until a run measures it, so an unset budget is no cap; no schema maximum caps one either.
