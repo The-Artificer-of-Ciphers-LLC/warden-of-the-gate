@@ -106,6 +106,8 @@ These parts follow Anthropic's guidance on agent evals and on eval statistics, a
   - Retro samples session transcripts each window.
   - Retro flags a regression set that has sat at 100%, so new cases get added.
 
+**Built so far (2026-12-11, issue 102):** case tiers in the replay set, pass^k per tier over repeated replay reports, regression drops, the 100% flag, graduation candidates, and the paired comparison with cost over the cases both passed, all in `warden metrics` ([replay reference](../replay-reference.md)). Not built: live rates per model, scheduled runs on every change, grader calibration and transcript sampling. No set carries tiers yet.
+
 ### Decided (2026-11-28): cost compared only where both passed
 
 **Decided 2026-11-28 (@trek-e): "Merge" on PR 175, in answer to "Merging it is your yes to the four proposals."** Research: [Hugging Face, "Introducing harness adapters"](../research/HARNESS-ADAPTERS-AT-SCALE.md), lesson C. The post reports tool calls and tokens "on tasks both solve" when it compares two models (Adapter merging evaluation results). A model that gives up early spends little, so a cost figure over all cases can reward failure.

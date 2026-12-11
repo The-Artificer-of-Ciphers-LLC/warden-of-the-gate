@@ -798,7 +798,8 @@
         "shortWindowRuns": { "type": "integer", "minimum": 1, "description": "Length of the short recent window of the multiwindow rule." },
         "ewma": { "type": "object", "additionalProperties": false, "properties": { "lambda": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "L": { "type": "number", "exclusiveMinimum": 0 } } },
         "limits": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "additionalProperties": { "type": "number" }, "description": "Each metric's own limit, in the unit of the metric." },
-        "pauses": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "description": "The metrics whose breach pauses auto-merge for the model (W-40). The composite never does." }
+        "pauses": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "description": "The metrics whose breach pauses auto-merge for the model (W-40). The composite never does." },
+        "graduateAfterPasses": { "type": "integer", "minimum": 1, "description": "ADR 0018 model scorecard (W-42): how many consecutive latest replay trials a capability case must pass to be listed as ready to move to the regression set. No default: unset, no case is listed." }
       }
     }
   }
