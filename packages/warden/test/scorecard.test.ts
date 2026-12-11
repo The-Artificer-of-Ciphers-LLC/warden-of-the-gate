@@ -121,3 +121,8 @@ test('config: the scorecard block validates in full; a zero weight, a lambda of 
   assert.equal(ok({ scorecard: { minSample: 0 } }), false); assert.equal(ok({ scorecard: { baselineRuns: 1 } }), false); assert.equal(ok({ scorecard: { baselineRuns: 2 } }), true); assert.equal(ok({ scorecard: { shortWindowRuns: 0 } }), false); assert.equal(ok({ scorecard: { surprise: 1 } }), false);
   assert.deepEqual(DEFAULT_WARDEN.scorecard, {}, 'every key absent by default');
 });
+
+test('scorecard.graduateAfterPasses is an optional positive integer with no default (W-42)', () => {
+  assert.ok(ok({ scorecard: { graduateAfterPasses: 3 } })); assert.ok(!ok({ scorecard: { graduateAfterPasses: 0 } })); assert.ok(!ok({ scorecard: { graduateAfterPasses: 1.5 } }));
+  assert.equal('graduateAfterPasses' in (DEFAULT_WARDEN.scorecard as object), false);
+});

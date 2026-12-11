@@ -30,7 +30,7 @@ export interface ModelProfile {
 export const SESSION_ATTEMPTS = Infinity;
 
 /** ADR 0018 (W-41) scorecard settings. Every key is optional and none has a default: absent stays absent, and the scorecard says "not configured" in words. */
-export interface ScorecardConfig { weights?: Record<string, number>; minSample?: number; baselineRuns?: number; shortWindowRuns?: number; ewma?: { lambda?: number; L?: number }; limits?: Record<string, number>; pauses?: string[] }
+export interface ScorecardConfig { weights?: Record<string, number>; minSample?: number; baselineRuns?: number; shortWindowRuns?: number; ewma?: { lambda?: number; L?: number }; limits?: Record<string, number>; pauses?: string[]; /** ADR 0018 model scorecard (W-42): how many consecutive latest trials a capability case must pass to be listed as ready to move to the regression set. No default: unset, no case is listed and the scorecard says so. */ graduateAfterPasses?: number }
 
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,

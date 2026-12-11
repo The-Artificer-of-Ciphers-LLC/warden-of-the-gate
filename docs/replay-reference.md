@@ -101,6 +101,34 @@ null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
 
+### Case tiers and the model scorecard (W-42, ADR 0018)
+
+A case may carry `"tier": "regression"` or `"tier": "capability"`. A regression case is
+expected to pass every time; a capability case is a hard one. Any other value rejects
+the set. A case with no tier is scored apart and is never counted as either set. The
+tier is copied to the case's result in the report.
+
+`warden metrics` reads every replay report in the instance and shows one scorecard per
+configuration (the report's configuration key) and per set contents. Each report is one
+trial:
+
+- per tier, the cases that passed every trial (pass^k), with review cases, which decide
+  auto-merge, counted separately, and the share of trials passed with a 95% interval
+  clustered by case. Below `scorecard.minSample`, or with none set, the interval reads
+  "insufficient data";
+- regression cases that failed any trial, by id and report;
+- a note when the regression set passed every trial, so new cases get added;
+- capability cases that passed their latest `scorecard.graduateAfterPasses` trials. With
+  no count set, none is listed. The maintainer edits the set; Warden does not;
+- for two configurations on the same set contents, the paired difference in pass rate
+  and the cost (model turns, tool calls, wall time) over the cases both passed in every
+  trial, with that count.
+
+A triage case passes when its result was accepted and matched. A review case passes
+when it was accepted, found every known defect, made no false finding and, where it has
+a mutation report, judged it as expected. A regression drop is shown as a pause request
+only when `scorecard.pauses` lists `model-regression`; the report does not submit it.
+
 ### Mutation cases (W-32, ADR 0016)
 
 A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the

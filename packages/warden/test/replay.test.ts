@@ -396,3 +396,11 @@ test('replay records each case\'s environmentProblem reports, on a healthy case 
   assert.deepEqual(rep.metrics.environmentProblems, { total: 2, byKind: { environment: 1, 'missing-input': 1, 'tool-failure': 0, 'contract-ambiguous': 0 } });
   const none = await runReplay(set(), o(new Model(smart))); assert.equal(none.metrics.environmentProblems, undefined, 'a replay with no report carries no count');
 });
+
+// ADR 0018 model scorecard (W-42): "The §11 replay corpus is split into a regression set ... and a capability set (hard cases)."
+test('a case may name its tier, regression or capability; anything else is refused, and the tier is copied to the case result', async () => {
+  const s = set(); const [a, b] = s.cases; (a as { tier?: string }).tier = 'regression'; (b as { tier?: string }).tier = 'capability'; assert.equal(validateSet(s), null);
+  const bad = set(); (bad.cases[0] as { tier?: string }).tier = 'easy'; assert.match(validateSet(bad)!, /tier must be regression or capability/);
+  const rep = await runReplay(s, o(new Model(smart))); const byId = new Map(rep.results.map((r) => [r.id, r.tier]));
+  assert.equal(byId.get(a.id), 'regression'); assert.equal(byId.get(b.id), 'capability'); assert.ok(rep.results.filter((r) => r.id !== a.id && r.id !== b.id).every((r) => !('tier' in r)), 'a case with no tier gets none');
+});

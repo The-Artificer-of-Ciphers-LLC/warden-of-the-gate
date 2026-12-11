@@ -12,12 +12,14 @@ import { loopReplayLine, replayLoops } from '../replay/loop.ts';
 import type { ImplRecord } from '../implement/slice.ts';
 import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
 import { problemMetricLines, problemMetrics, readMarks, readProblems } from '../runner/environment-problem.ts';
+import { comparisons, modelScorecardLines, modelScorecards, regressionBreaches } from '../metrics/model-scorecard.ts';
+import { readReplayReports } from '../merge/model-pause.ts';
 
 /** PRD section 11 (owner ruling 2026-11-27): the on-demand metrics report. `warden status` shows only the pilot gate, the must-be-zero counters and the measured budgets; everything else of the
  *  tracking list is here. Only what Warden actually records is reported; the rest is listed as not tracked, never filled with an estimate. */
 export const NOT_TRACKED = ['assignment-to-ready, active execution, review wait, CI wait and fix time separately', 'claim, takeover and extension outcomes', 'auto-merge and human-escalation rates', 'maintainer effort and maintainer decisions per completed item',
   'escapes, reverts and escaped defects after merge', 'duplicate review attempts versus accepted duplicates', 'operation recovery', 'local tokens and resource usage (no source in a session result)', 'code-lookup quality and overhead',
-  'time to first response and distinct returning contributors', 'mutation score and survivors, frozen-test violations', 'boundary-change escalations', 'how often review ran on the same model family as the writer'];
+  'time to first response and distinct returning contributors', 'mutation score and survivors, frozen-test violations', 'boundary-change escalations', 'how often review ran on the same model family as the writer', 'live rates per model and task contract (maintainer overrides, findings dismissed or acted on, abstentions, rework loops, reverted merges)'];
 const days = (ms: number) => Math.round((ms / 86_400_000) * 10) / 10;
 
 export async function metrics(c: Ctx): Promise<Result> {
@@ -64,6 +66,9 @@ export async function metrics(c: Ctx): Promise<Result> {
   out.verifyLoop = { attempts: loopAttempts.length, stoppedAtLimit: atLimit, inconsistent: bad, recordsWithoutTurnLog: noTurnLog, perAttempt: loopAttempts };
   lines.push(`verify-and-continue loop: ${loopAttempts.length} attempt(s) with a turn log${loopAttempts.length ? `, fix sessions per attempt ${loopAttempts.map((x) => `#${x.item}.${x.attempt}=${x.fixSessions}`).join(' ')}; ${atLimit} stopped at the limit; ${bad} inconsistent` : ''}${noTurnLog ? `; ${noTurnLog} record(s) predate the turn log` : ''}`, ...loopAttempts.map((x) => `  #${x.item} ${loopReplayLine(x)}`));
   const trial = readDisputeTrial(st); out.testDisputeTrial = trial; lines.push(disputeLine(trial));
+  // ADR 0018 model scorecard (W-42): every replay report on record, one scorecard per configuration and set. A report, never a gate: a breach is shown and not submitted here.
+  const scores = modelScorecards(readReplayReports(st.path('replay')), { minSample: cfg.scorecard.minSample, graduateAfterPasses: cfg.scorecard.graduateAfterPasses }); const compared = comparisons(scores, cfg.scorecard.minSample); const breaches = regressionBreaches(scores, cfg.scorecard.pauses);
+  out.modelScorecard = { scores, comparisons: compared, breaches }; lines.push(...modelScorecardLines(scores, compared, breaches));
   // PRD section 11 [U]: `environmentProblem` reports per kind and per configuration, with how many the maintainer judged real (`warden problems judge`). Reports from live runs only: a replay's are in its own report.
   const envProblems = problemMetrics(readProblems(st), readMarks(st)); out.environmentProblems = envProblems; lines.push(...problemMetricLines(envProblems));
   out.notTracked = NOT_TRACKED; lines.push('not tracked yet (no instrumentation, so no number is shown):', ...NOT_TRACKED.map((x) => `  - ${x}`));
