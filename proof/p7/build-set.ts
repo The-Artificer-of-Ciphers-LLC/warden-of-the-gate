@@ -13,9 +13,14 @@ const out = arg('out'); if (!out) throw new Error('--out is required');
 const repoRoot = resolve(new URL('../..', import.meta.url).pathname);
 if (!relative(repoRoot, resolve(out)).startsWith('..')) throw new Error('refusing to write the set inside the repository: it contains third-party text');
 const here = (f: string) => new URL(f, import.meta.url);
-const issues = JSON.parse(readFileSync(here('./candidates/issues.json'), 'utf8')); const prs = JSON.parse(readFileSync(here('./candidates/prs.json'), 'utf8'));
-const dec: { curatedBy?: string; drop?: Array<number | string>; override?: Record<string, unknown>; cases?: Array<{ id: string; tier?: string; provenance?: { expectationLabelledBy?: { label: string; by: string; on: string } } }> } = arg('decisions') ? JSON.parse(readFileSync(resolve(arg('decisions')!), 'utf8')) : {};
+const dec: { curatedBy?: string; setName?: string; sourceCandidates?: string[]; withoutCommentsBy?: string[]; drop?: Array<number | string>; override?: Record<string, unknown>; cases?: Array<{ id: string; tier?: string; provenance?: { expectationLabelledBy?: { label: string; by: string; on: string } } }> } = arg('decisions') ? JSON.parse(readFileSync(resolve(arg('decisions')!), 'utf8')) : {};
 const drop = new Set((dec.drop ?? []).map(String));
+// The candidate lists are the ones the decisions file names (`sourceCandidates`, paths from the repository root); with none named, the main set's. A decisions file that names no PR list builds a set with no review case (the holdout, proof/p7/holdout/decisions.json).
+const source = (name: string) => { const named = dec.sourceCandidates; if (!named) return here(`./candidates/${name}`); const p = named.find((x) => x.endsWith(`/${name}`)); return p ? resolve(repoRoot, p) : undefined; };
+const load = (name: string) => { const p = source(name); return p ? JSON.parse(readFileSync(p, 'utf8')) : { cases: [] }; };
+const issues = load('issues.json'); const prs = load('prs.json');
+// `withoutCommentsBy`: accounts whose comments are left out of a case's context (the holdout leaves out the labelling account's, which state the outcome).
+const mute = new Set(dec.withoutCommentsBy ?? []);
 const curatedBy = arg('curated-by') ?? dec.curatedBy; if (!curatedBy) throw new Error('--curated-by is required when the decisions file names no curatedBy');
 const tiers = new Map((dec.cases ?? []).flatMap((c) => (c.tier ? [[c.id, c.tier] as const] : []))); const tier = (id: string) => (tiers.has(id) ? { tier: tiers.get(id) } : {});
 const gh = (a: string[]) => JSON.parse(execFileSync('gh', a, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
@@ -29,7 +34,7 @@ for (const c of issues.cases as Array<{ number: number; expect: unknown }>) {
   if (!d) contextSummary.push({ id, context: false, reason: 'no expectation provenance in the decisions file' });
   else {
     const r = issueTimeContext(ghPages(['api', `repos/${issues.repo}/issues/${c.number}/events?per_page=100`]) as never, ghPages(['api', `repos/${issues.repo}/issues/${c.number}/comments?per_page=100`]) as never, d);
-    if (r.ok) { ctx = { labels: r.labels, comments: r.comments }; contextSummary.push({ id, context: true, decidedAt: r.at, labels: r.labels.length, comments: r.comments.length }); } else contextSummary.push({ id, context: false, reason: r.reason });
+    if (r.ok) { const kept = r.comments.filter((m) => !mute.has(m.author)); r.comments.length = 0; r.comments.push(...kept); ctx = { labels: r.labels, comments: r.comments }; contextSummary.push({ id, context: true, decidedAt: r.at, labels: r.labels.length, comments: r.comments.length }); } else contextSummary.push({ id, context: false, reason: r.reason });
   }
   cases.push({ id, kind: 'triage', ...tier(id), title: i.title, body: String(i.body ?? ''), ...(ctx ?? {}), expect: c.expect });
 }
@@ -42,6 +47,6 @@ for (const c of prs.cases as Array<{ number: number; kind: string; title: string
     expect: c.kind === 'clean' ? { clean: true } : { mustFind: [{ path: c.path!, lineMin: c.lineMin!, lineMax: c.lineMax! }] } });
 }
 mkdirSync(dirname(resolve(out)), { recursive: true, mode: 0o700 });
-writeFileSync(resolve(out), JSON.stringify({ name: 'gsd-core-maintainer-set', curatedBy, synthetic: false, cases }, null, 1), { mode: 0o600 });
+writeFileSync(resolve(out), JSON.stringify({ name: dec.setName ?? 'gsd-core-maintainer-set', curatedBy, synthetic: false, cases }, null, 1), { mode: 0o600 });
 if (arg('context-summary')) writeFileSync(resolve(arg('context-summary')!), JSON.stringify({ rule: 'proof/p7/context.ts', cases: contextSummary }, null, 1));
 console.log(JSON.stringify({ out: resolve(out), prs: cases.filter((c: any) => c.kind === 'review').length, issues: cases.filter((c: any) => c.kind === 'triage').length, withContext: contextSummary.filter((c) => c.context).length, withoutContext: contextSummary.filter((c) => !c.context).map((c) => c.id) }));

@@ -127,6 +127,12 @@ trial:
 The maintainer set's tiers are in `proof/p7/decisions.proposed.json` (`tiers` gives the rule
 and the trials they rest on); `proof/p7/build-set.ts` copies them into the set it builds.
 
+The clean holdout is `proof/p7/holdout/`: 20 triage cases no model has been given. Its
+`decisions.json` gives the selection rule and the rule of use; it stays clean only while
+its `runs` list is empty. Build it with
+`node proof/p7/build-set.ts --out /abs/path/holdout.json --decisions proof/p7/holdout/decisions.json`.
+There is no review holdout.
+
 A triage case passes when its result was accepted and matched. A review case passes
 when it was accepted, found every known defect, made no false finding and, where it has
 a mutation report, judged it as expected. A regression drop is shown as a pause request

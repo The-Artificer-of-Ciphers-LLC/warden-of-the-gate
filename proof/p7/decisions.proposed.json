@@ -152,6 +152,7 @@
  },
  "holdout": {
   "clean": false,
+  "cleanHoldoutAt": "proof/p7/holdout/decisions.json (20 triage cases no model has been given; no review cases)",
   "reason": "Every kept case was run in the replay of 2026-12-06 (proof/p7/results/qwen4-replay-2026-12-06.json) and the triage cases in many later runs, so no case here is unobserved. `warden replay --split holdout` on this set is a previously observed half, not a clean holdout."
  },
  "drop": [
