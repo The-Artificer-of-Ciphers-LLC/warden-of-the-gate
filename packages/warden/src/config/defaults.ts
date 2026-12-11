@@ -5,6 +5,7 @@ import { DEFAULT_DIFFERENTIAL_RUN } from '../verify/differential-run.ts';
 import type { DifferentialRunCfg } from '../verify/differential-run.ts';
 import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
 import { DEFAULT_ENDPOINT_ID } from './endpoints.ts';
+import { GITHUB_MUTATION_PAUSE_MS, GITHUB_NO_HEADER_WAIT_MS } from '../github/rate-limit.ts';
 import type { Endpoint } from './endpoints.ts';
 
 /** Real default materialization. JSON Schema `default` does NOT populate values (PRD section 10), so defaults live here,
@@ -50,6 +51,9 @@ export const DEFAULT_WARDEN = {
   voice: { style: 'neutral', signature: '' },
   /** Closure caps for one sweep run and per calendar day (UTC): none by default; a configured value still defers the excess and reports it. */
   sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined },
+  /** W-14 (PRD section 4 [R]): pacing of GitHub requests. Both numbers are GitHub's own, from its REST documentation, shipped as defaults by owner ruling 2026-12-11 (github/rate-limit.ts quotes the passages):
+   *  at least one second between mutating requests, and at least one minute after a rate limit response that carries no wait header. */
+  github: { mutationPauseMs: GITHUB_MUTATION_PAUSE_MS as number, rateLimitWaitMs: GITHUB_NO_HEADER_WAIT_MS as number },
   /** What one review shows; the ledger keeps every finding either way. */
   review: { maxPostedFindings: undefined as number | undefined, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {

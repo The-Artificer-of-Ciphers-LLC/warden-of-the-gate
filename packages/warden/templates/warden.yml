@@ -16,6 +16,12 @@ inbox:
   # ledgerAuthorIds: [123456]
   # The numeric user ids of Warden's own App. An event sent by one of them (or by a ledger author) never starts Warden work. Not set: the sender's login is compared.
   # appUserIds: [123456]
+# Pacing of GitHub requests. The defaults are GitHub's documented values: 1000 ms between mutating requests, and 60000 ms assumed after a rate limit
+# response that carries no wait header. A mutation GitHub refuses with a rate limit is not retried in the same run: the writer halts, the remaining
+# intents stay pending in the inbox, and `warden status` shows them.
+# github:
+#   mutationPauseMs: 1000
+#   rateLimitWaitMs: 60000
 # Optional per-model interaction profile (ADR 0033, Proposed), keyed by a runtime.modelPool id. None by default: no profile means no override,
 # an unset key sends nothing, and a null window limit is unbounded. Sampling stays in runtime.sampling. Effort is a closed set
 # (default | off | xhigh | high | medium | low; "default" sends nothing, "off" is rendered per channel) and needs a sentVia other than none. Effort, structured-output method and sampling are part of a model's

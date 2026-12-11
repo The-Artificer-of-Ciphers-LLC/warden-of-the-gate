@@ -187,3 +187,40 @@ test('content-creation budget halts the drain with intents left pending', async 
   const rep2 = await r.writer({ maxCreatesPerRun: 500 }).drain(); assert.equal(rep2.pendingAfter.length, 0);
 });
 void WRITER;
+
+// W-14 (issue 75; PRD section 4 [R]): "Pace mutations to respect GitHub's secondary rate limits; honor `retry-after` and back off, leaving the remaining operations visibly pending rather than dropping them."
+test('rate limit: at every point a drain can be cut off, the refused mutation halts it at once, nothing is retried, counted as an attempt or dropped, and the next drain applies each intent exactly once', async () => {
+  const T0 = Date.parse('2026-12-11T12:00:00Z'); let cuts = 0;
+  for (let allow = 0; ; allow++) {
+    const r = rig(); r.world.clock = T0; const items = [r.world.addIssue(), r.world.addIssue(), r.world.addIssue()];
+    for (const n of items) await r.send({ kind: 'note', item: n, payload: { text: `note for item ${n}` } });
+    r.world.rateLimit = { allow, retryAfterSeconds: 30 };
+    const rep = await r.writer().drain();
+    if (rep.halted !== 'rate-limited') { assert.equal(rep.halted, undefined); assert.equal(rep.pendingAfter.length, 0); assert.ok(allow > 0, 'an unlimited drain makes at least one mutation'); break; }
+    cuts++;
+    assert.equal(r.world.rateLimit.refused, 1, `allow ${allow}: one refused mutation, then no further mutation in that drain (the lease release included)`);
+    assert.deepEqual(rep.rateLimit, { kind: 'secondary', from: 'retry-after', waitMs: 30_000, notBefore: new Date(T0 + 30_000).toISOString(), request: rep.rateLimit!.request });
+    assert.match(rep.haltReason!, /secondary rate limit .* no retry before 2026-12-11T12:00:30.000Z .*remaining intents stay pending/);
+    assert.ok(rep.processed.every((p) => p.result === 'applied'), `allow ${allow}: nothing failed, retried or quarantined: ${JSON.stringify(rep.processed)}`);
+    assert.ok(rep.pendingAfter.length >= 1 && rep.pendingAfter.length + rep.processed.length >= 3, `allow ${allow}: what was not finished is still pending`);
+    for (const n of items) { const cs = (await r.world.view('x').listComments(n)).filter((c) => c.body.startsWith(LEDGER_MARK)); const l = cs.length ? parseLedger(cs[0].body)! : null; for (const op of Object.values(l?.ops ?? {})) { assert.notEqual(op.status, 'failed'); assert.equal(op.attempts, 0, `allow ${allow}: a rate limit is not a failed attempt`); } }
+    r.world.rateLimit = null; r.world.clock = T0 + 31_000;                       // GitHub's wait has passed, and so has the lease the halted drain did not release
+    const again = await r.writer().drain(); assert.equal(again.halted, undefined, `allow ${allow}: ${again.haltReason}`); assert.equal(again.pendingAfter.length, 0);
+    for (const n of items) {
+      assert.equal((await r.world.view('x').listComments(n)).filter((c) => c.body.includes(`note for item ${n}`) && !c.body.startsWith(LEDGER_MARK)).length, 1, `allow ${allow}: item ${n} has its note exactly once`);
+      const l = await ledger(r, n); assert.deepEqual(Object.values(l.ops).map((o) => o.status), ['applied']);
+    }
+  }
+  assert.ok(cuts > 10, `the drain was cut at ${cuts} points`);
+});
+
+test('rate limit: an intent post GitHub refuses is not dropped; it stays pending in the local journal and is posted once by the next reconcile', async (t) => {
+  const r = rig(); const n = r.world.addIssue(); const dir = mkdtempSync(join(tmpdir(), 'wj-limit-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const journal = new Journal(join(dir, 'j.jsonl')); const intent = r.intent({ kind: 'note', item: n, payload: { text: 'held back by a rate limit' } });
+  r.world.rateLimit = { allow: 0, retryAfterSeconds: 30 };
+  await assert.rejects(submit(r.submitStore, r.inbox, intent, journal), /secondary rate limit/);
+  assert.deepEqual(journal.unacked().map((e) => [e.opid, e.state]), [[intent.opid, 'pending']]); assert.equal((await r.world.view('x').listComments(r.inbox)).length, 0, 'nothing was posted');
+  r.world.rateLimit = null;
+  assert.equal((await reconcileJournal(r.submitStore, r.inbox, journal, [WRITER])).resubmitted, 1); assert.equal((await r.world.view('x').listComments(r.inbox)).length, 1);
+  await r.writer().drain(); assert.equal((await reconcileJournal(r.submitStore, r.inbox, journal, [WRITER])).acked, 1); assert.equal(journal.unacked().length, 0);
+});

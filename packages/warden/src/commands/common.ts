@@ -103,7 +103,9 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
   if (spec.startsWith('sim:')) {
     const path = resolve(c.cwd, spec.slice(4));
     const op = str(c.flags, 'as') ?? cfg.operators[0] ?? cfg.maintainers[0];
-    return { name: 'sim', open: (role) => openSim(path, role === 'operator' ? op : role === 'submit' ? SUBMIT_LOGIN : WRITER_LOGIN, c.env.WARDEN_SIM_DOWN === '1').store };
+    // W-14: `WARDEN_SIM_RATE_LIMIT=<allowed mutations>[:<retry-after seconds>]` puts each store this process opens under a simulated secondary rate limit.
+    const rl = /^(\d+)(?::(\d+))?$/.exec(c.env.WARDEN_SIM_RATE_LIMIT ?? '');
+    return { name: 'sim', open: (role) => openSim(path, role === 'operator' ? op : role === 'submit' ? SUBMIT_LOGIN : WRITER_LOGIN, c.env.WARDEN_SIM_DOWN === '1', rl ? { allow: Number(rl[1]), ...(rl[2] === undefined ? {} : { retryAfterSeconds: Number(rl[2]) }) } : null).store };
   }
   if (spec !== 'github') throw new Error(`unknown backend: ${spec}`);
   for (const [flag, expected] of [['operator-auth', 'gh'], ['writer-auth', 'actions'], ['submit-auth', 'actions-secret'], ['control-auth', 'actions-secret']]) {
@@ -112,6 +114,7 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
   const be: Backend = { name: 'github', unavailable: 'GitHub backend unavailable: configure an App installation and protected operator ceiling; no ambient/PAT fallback is used', open };
   let controller: CredentialController | undefined;
   let operatorToken: string | undefined;
+  const pace = { mutationPauseMs: cfg.github.mutationPauseMs, noHeaderWaitMs: cfg.github.rateLimitWaitMs };   // W-14: GitHub's documented values unless warden.yml sets others
   const source = (get: (r: CredentialRequest) => Promise<string>): CredentialProvider => ({ token: get, status: () => [] });
   function open(role: Role, repository = cfg.repository): Store | null {
     if (repository !== cfg.repository && repository !== cfg.inbox.globalControl?.repository) throw new CredentialUnavailable('denied', 'repository is outside this instance');
@@ -132,7 +135,7 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
         }
         return operatorToken;
       });
-      return new HttpStore(repository, provider, req, str(c.flags, 'as') ?? cfg.maintainers[0]);
+      return new HttpStore(repository, provider, req, str(c.flags, 'as') ?? cfg.maintainers[0], undefined, pace);
     }
     if (str(c.flags, 'operator-auth') && str(c.flags, 'operator-auth') !== 'gh') throw new CredentialUnavailable('denied', 'unknown operator authentication source');
     const st = openStorage(c, cfg.repository);
@@ -151,7 +154,7 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
         if (!c.env[secretName]) throw new CredentialUnavailable('none', `explicit runner credential ${secretName} is missing`);
         return c.env[secretName];
       });
-      return new HttpStore(repository, provider, req, !control && role === 'writer' ? 'github-actions[bot]' : installation.appLogin);
+      return new HttpStore(repository, provider, req, !control && role === 'writer' ? 'github-actions[bot]' : installation.appLogin, undefined, pace);
     }
     if (role === 'writer' && !control) { be.unavailable = 'writer requires explicit --writer-auth actions; the App submit identity cannot become the writer'; return null; }
     if (!controller) {
@@ -159,7 +162,7 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
       if (!ceiling) return null;
       controller = new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     }
-    return new HttpStore(repository, controller, req, installation.appLogin);
+    return new HttpStore(repository, controller, req, installation.appLogin, undefined, pace);
   }
   be.publish = () => {
     const st = openStorage(c, cfg.repository); const installation = st.readJson<unknown>(st.path('github.json'));
@@ -172,7 +175,7 @@ function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
     controller ??= new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     const ctl = controller;
     ctl.preflight(req);   // W-43: a sticky denied/revoked/backing-off publish credential stops the run here, before any model session
-    return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin), token: () => ctl.token(req) };
+    return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin, undefined, pace), token: () => ctl.token(req) };
   };
   return be;
 }

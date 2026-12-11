@@ -115,6 +115,21 @@
         }
       }
     },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pacing of GitHub requests (PRD section 4). The defaults are GitHub's documented values: 1000 ms between mutating requests, and 60000 ms after a rate limit response that carries no wait header. A rate-limited mutation is never retried in the same run: the writer halts and the remaining operations stay pending.",
+      "properties": {
+        "mutationPauseMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rateLimitWaitMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "runtime": {
       "type": "object",
       "additionalProperties": false,
