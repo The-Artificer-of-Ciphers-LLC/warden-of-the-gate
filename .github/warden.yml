@@ -13,4 +13,14 @@ inbox:
   controlIssue: 2
 runtime:
   modelPool:
-    - pipenetwork/Inkling-2-Mini-MLX-bf16
+    - ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit
+  # Owner ruling 2026-12-09 (D1): the pool moves to Qwen4 once W-66 names the effort.
+  # high is the server's default for this model, so every replay and smoke run so far ran on it; naming it records that.
+  # The context window is the length mlx-serve reports for the loaded model (docs/research/QWEN4-IMPLEMENT-RETRO-SMOKE-2026-12-10.md).
+  profiles:
+    ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit:
+      reasoning:
+        effort: high
+        sentVia: reasoning_effort
+      window:
+        context: 1048576
