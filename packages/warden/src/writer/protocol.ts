@@ -59,9 +59,12 @@ export function macValid(l: Ledger, key: string): boolean {
   const a = Buffer.from(macOf(l, key), 'hex'); const b = Buffer.from(l.mac, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
 }
+/** W-13 (PRD section 4 [R]): "Encode the ledger payload so item text cannot terminate or forge its marker." The payload is canonical JSON, where a newline or a backtick fence inside any string is escaped, so no string in it can close the fence.
+ *  The one-line heading above the fence is for people; values shown there lose line breaks, backticks and angle brackets, so the heading cannot open a fence or a marker of its own. */
+const plain = (v: unknown) => String(v).replace(/[\r\n`<>]/g, '?');
 export function encodeLedger(l: Ledger, key?: string): string {
   const out: Ledger = { ...l, mac: undefined }; if (key) out.mac = macOf(l, key);
-  const body = `${LEDGER_MARK}\n**Warden item ledger** (machine-owned; ${l.kind} state \`${l.state}\`, owner \`${l.owner ? l.owner.id : 'none'}\`, seq ${l.seq})\n\`\`\`json\n${canonical(out)}\n\`\`\``;
+  const body = `${LEDGER_MARK}\n**Warden item ledger** (machine-owned; ${plain(l.kind)} state \`${plain(l.state)}\`, owner \`${l.owner ? plain(l.owner.id) : 'none'}\`, seq ${Number(l.seq)})\n\`\`\`json\n${canonical(out)}\n\`\`\``;
   if (body.length > GITHUB_COMMENT_MAX_CHARS) throw new Error('ledger exceeds comment capacity');   // imposed by GitHub (HTTP 422, maximum is 65536 characters)
   return body;
 }

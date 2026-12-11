@@ -10,6 +10,8 @@ import type { SkillOffers } from '../skills/skills.ts';
 import { InstanceStorage, wardenHome } from '../storage/instance.ts';
 import { openSim } from '../github/filesim.ts';
 import type { Store } from '../github/store.ts';
+import { pinLedgerAuthors } from '../github/ledger-trust.ts';
+import type { Lookalike } from '../github/ledger-trust.ts';
 import type { AuthorityCeiling } from '../credentials/types.ts';
 import { CredentialUnavailable } from '../credentials/types.ts';
 import type { CredentialProvider, CredentialRequest } from '../credentials/types.ts';
@@ -81,10 +83,22 @@ export function loadConfigs(c: Ctx, opts: { stopping?: boolean } = {}): Loaded |
 
 export type Role = 'operator' | 'submit' | 'writer';
 export interface Backend { name: string; open(role: Role, repository?: string): Store | null; unavailable?: string; submitLogin?: string;
+  /** W-13: ledger and receipt comments this process left out because their author is not a configured ledger author (`inbox.ledgerAuthorIds`). Absent when the key is not set. */
+  lookalikes?: Lookalike[];
   /** Factory publishing access (contents + pull-request write on THIS repository only), issued by the App through the controller and bounded by the protected ceiling; never a PAT or the operator token. */
   publish?(): { store: Store; token: () => Promise<string> } | null }
 /** Each live credential source is explicitly selected; App failure never selects a human or runner credential. */
+/** W-13 (PRD section 4 [R]): with `inbox.ledgerAuthorIds` set, every store this backend opens leaves out ledger and receipt comments by any other author, and each one is written to the security audit (`ledger-lookalike`) and listed on the backend for `warden status`. Unset, stores are returned as they are (owner decision 2026-12-11: fall back and warn). */
 export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
+  const be = openBackendUnpinned(c, cfg); const ids = cfg.inbox.ledgerAuthorIds;
+  if (!ids?.length) return be;
+  const seen = new Set<number>(); const found: Lookalike[] = []; be.lookalikes = found;
+  const report = (l: Lookalike) => { if (seen.has(l.commentId)) return; seen.add(l.commentId); found.push(l); try { openStorage(c, cfg.repository).securityAudit('ledger-lookalike', { ...l }); } catch { /* no instance storage yet: the look-alike is still left out and listed */ } };
+  const open = be.open.bind(be);
+  be.open = (role, repository) => { const s = open(role, repository); return s ? pinLedgerAuthors(s, ids, report) : s; };
+  return be;
+}
+function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
   const spec = str(c.flags, 'backend') ?? c.env.WARDEN_BACKEND ?? 'github';
   if (spec.startsWith('sim:')) {
     const path = resolve(c.cwd, spec.slice(4));
