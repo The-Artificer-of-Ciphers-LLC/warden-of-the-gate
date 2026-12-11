@@ -210,6 +210,9 @@ test('run --task triage: one issue per invocation, dry-run plans without a model
   const before = worldHash(e);
   const plan = await e.json('run', '--task', 'triage', '--item', '3', '--dry-run'); assert.equal(plan.code, 0); assert.equal(plan.data.plan.action, 'run'); assert.equal(plan.data.mutations, 0);
   const live = await e.json('run', '--task', 'triage', '--item', '3'); assert.equal(live.code, 4); assert.equal(live.data.outcome, 'blocked'); assert.equal(live.data.marker, null);
+  // W-15 (PRD section 9 [R]): a model task says how the host was kept awake; a dry-run holds nothing; WARDEN_KEEP_AWAKE=off turns it off
+  assert.equal(live.data.keepAwake.state, process.platform === 'darwin' ? 'on' : 'unsupported'); if (process.platform === 'darwin') assert.equal(live.data.keepAwake.via, `/usr/bin/caffeinate -i -w ${process.pid}`); assert.equal(plan.data.keepAwake, undefined);
+  e.envVars.WARDEN_KEEP_AWAKE = 'off'; assert.deepEqual((await e.json('run', '--task', 'triage', '--item', '3')).data.keepAwake, { state: 'unsupported', reason: 'turned off by WARDEN_KEEP_AWAKE=off' }); delete e.envVars.WARDEN_KEEP_AWAKE;
   assert.equal(worldHash(e), before, 'nothing posted, labelled or closed');
 });
 

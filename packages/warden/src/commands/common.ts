@@ -53,7 +53,7 @@ export const promptChars = (f: Flags): number | undefined => { const v = str(f, 
 /** Session budgets: `runtime.budgets.perTask.<task>` where it is set, then the shared value, and no cap (`Infinity`) where neither is set. PRD budgets [R]: per task, from measured
  *  runs; owner ruling 2026-11-29: no limit that is not measured. */
 type BudgetKeys = { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number };
-export const budgetsFor = (cfg: WardenConfig, task?: 'review' | 'triage'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
+export const budgetsFor = (cfg: WardenConfig, task?: 'review' | 'triage' | 'implement' | 'rework' | 'retro'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
   const b = cfg.runtime.budgets as BudgetKeys & { perTask?: Partial<Record<string, BudgetKeys>> }; const t = (task && b.perTask?.[task]) || {};
   return { maxToolCalls: t.maxToolCalls ?? b.maxToolCalls ?? Infinity, maxModelTurns: t.maxModelTurns ?? b.maxModelTurns ?? Infinity, wallTimeMs: (t.wallTimeSeconds ?? b.wallTimeSeconds ?? Infinity) * 1000 };
 };

@@ -59,3 +59,20 @@ test('triage scan revisits an eligible issue when its accepted result predates r
   assert.equal(report.completed[0].outcome, 'accepted');
   assert.match(report.completed[0].notice, /triage rules changed or were not recorded/);
 });
+
+// W-15 (issue 76; PRD section 9 [R]): "A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success."
+// The runner below passes a budget and still returns a completed session with a valid result: the result must not be used.
+const budgetHitter = (kind: 'timed-out' | 'budget-exhausted', output: unknown): AgentRunner => ({ name: 'hit', pinnedVersion: '0', preflight: async () => GOOD,
+  run: async (_r, _s, m) => { if (kind === 'timed-out') await new Promise((ok) => setTimeout(ok, 30)); m.observe(kind === 'timed-out' ? {} : { modelTurns: 1000 }); return { outcome: 'completed', structuredOutput: output, usage: m.usage() }; } });
+const hitBudgets = (kind: 'timed-out' | 'budget-exhausted') => (kind === 'timed-out' ? { maxToolCalls: Infinity, maxModelTurns: Infinity, wallTimeMs: 5 } : { maxToolCalls: Infinity, maxModelTurns: 3, wallTimeMs: Infinity });
+
+test('triage scan: a session that hits a budget is reported under its own name, uses no attempt, is not a rejection, and the scan goes on to the next issue', async (t) => {
+  for (const kind of ['timed-out', 'budget-exhausted'] as const) {
+    const r = rig(); t.after(r.cleanup); const a = await r.issue(5); const b = await r.issue(3);
+    const cfg = { maxAttempts: 3, budgets: hitBudgets(kind), localModels: ['local-default'], expectedModel: 'local-default', packetRoot: mkdtempSync(join(tmpdir(), 'warden-tscan-hit-')) }; t.after(() => rmSync(cfg.packetRoot, { recursive: true, force: true }));
+    const rep = await r.run(budgetHitter(kind, NA), { cfg, clock: undefined });
+    assert.deepEqual(rep.completed.map((x) => [x.item, x.outcome]), [[a, kind], [b, kind]], 'both issues ran; the first hit did not end the scan'); assert.equal(rep.stoppedEarly, undefined);
+    assert.ok(!rep.completed.some((x) => x.outcome === 'rejected')); assert.match(rep.completed[0].notice, new RegExp(`The triage session ended as ${kind}`));
+    for (const n of [a, b]) { const rec = r.kvs.get(n)!; assert.equal(rec.attempts.used, 0); assert.equal(rec.marker, null); assert.deepEqual(rec.budgetHits, kind === 'timed-out' ? { timedOut: 1, budgetExhausted: 0 } : { timedOut: 0, budgetExhausted: 1 }); }
+  }
+});

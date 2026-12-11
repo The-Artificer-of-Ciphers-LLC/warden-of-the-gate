@@ -238,7 +238,7 @@ export async function runReplay(set: ReplaySet, o: ReplayOpts): Promise<ReplayRe
   try {
     let uses: SessionUse[] = []; let problems: EnvironmentProblem[] = [];
     const runner: AgentRunner = { name: o.runner.name, pinnedVersion: o.runner.pinnedVersion, get observedVersion() { return o.runner.observedVersion; }, get contextWindow() { return o.runner.contextWindow; }, reportProblem: (p) => { problems.push({ kind: p.kind, detail: p.detail }); o.runner.reportProblem?.(p); }, preflight: () => o.runner.preflight(),
-      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? 'budget-exceeded' : r.outcome, repoContext: !!req.repoContext, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
+      run: async (req, signal, mon) => { const r = await o.runner.run(req, signal, mon); const u = r.usage; uses.push({ modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: u.wallMs, outcome: mon.exceeded ? (mon.kind ?? 'budget-exhausted') : r.outcome, repoContext: !!req.repoContext, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}),
         ...(u.promptChars !== undefined ? { promptChars: u.promptChars } : {}), ...(u.maxInputTokens ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens ? { maxOutputTokens: u.maxOutputTokens } : {}), ...(r.reason ? { reason: r.reason } : {}) }); return r; } };
     const max = o.maxAttempts ?? SESSION_ATTEMPTS;
     for (const c of counted) {

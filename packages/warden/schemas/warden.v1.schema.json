@@ -258,6 +258,33 @@
                     "maxToolCalls": { "type": "integer", "minimum": 1 },
                     "wallTimeSeconds": { "type": "integer", "minimum": 1 }
                   }
+                },
+                "implement": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "rework": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "retro": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
                 }
               }
             }

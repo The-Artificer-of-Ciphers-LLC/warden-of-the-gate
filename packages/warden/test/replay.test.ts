@@ -218,7 +218,7 @@ test('replay enforces the wall-time budget with a REAL clock (the fake world clo
   const t0 = Date.now();
   const rep = await runReplay(set, { runner: runner as never, localModels: ['local-default'], maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 150 } });
   assert.ok(Date.now() - t0 < 5000, 'the session was cut off by the budget instead of running forever');
-  assert.equal(rep.results[0].outcome, 'rejected'); assert.match(rep.results[0].reason ?? '', /wall-time budget/);
+  assert.equal(rep.results[0].outcome, 'timed-out', 'W-15: reported under its own name, not as a rejection; the case is not run again'); assert.match(rep.results[0].reason ?? '', /wall-time budget/);
 });
 
 test('a finding outside mustFind that evidence showed to be real is counted as a real extra, not a false positive; an unverified extra stays one', async () => {

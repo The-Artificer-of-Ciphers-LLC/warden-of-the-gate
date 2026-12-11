@@ -2,13 +2,13 @@ import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { PullInfo, Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
-import { outputContract, runValidated } from '../runner/agent-runner.ts';
+import { budgetNotice, budgetOutcomeOf, countBudgetHit, outputContract, runValidated } from '../runner/agent-runner.ts';
 import { provenanceOf } from '../runner/provenance.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
 import { skillRecords } from '../skills/skills.ts';
 import type { SkillOffers } from '../skills/skills.ts';
 import type { Provenance } from '../runner/provenance.ts';
-import type { AgentRunner, Budgets, PreflightReport } from '../runner/agent-runner.ts';
+import type { AgentRunner, BudgetHits, BudgetOutcome, Budgets, PreflightReport } from '../runner/agent-runner.ts';
 import { iso } from '../util.ts';
 import type { PriorRuling } from '../retro/prior.ts';
 import { reviewResultSchema } from './schema.ts';
@@ -47,7 +47,7 @@ export interface Marker { head: string; base: string; /** W-21: the patch-equiva
   /** ADR 0015 (issue 88): each check of the test-diff scan list with its result, a pass or the findings it produced. Computed by Warden from the diff, never by the model. */
   testScan?: ScanCheckResult[] }
 export interface Card { text: string; posted: false; head: string }
-export interface ReviewRecord { v: 1; item: number; attempts: { used: number }; marker: Marker | null; card: Card | null; log: Array<{ at: string; event: string; detail?: string }> }
+export interface ReviewRecord { v: 1; item: number; attempts: { used: number }; /** W-15: sessions of this item that ended on a budget; they use no attempt. Absent: none. */ budgetHits?: BudgetHits; marker: Marker | null; card: Card | null; log: Array<{ at: string; event: string; detail?: string }> }
 export interface ReviewKV { read(item: number): ReviewRecord | null; write(item: number, r: ReviewRecord): void }
 
 /** `maxPatchChars`: a diff larger than the local reviewer can read whole is refused BEFORE any attempt is spent ("split into smaller PRs"), never silently truncated. Absent: the room this
@@ -106,7 +106,7 @@ export interface ReviewOpts {
    *  the code around the change (no shell, no write, no network). */
   context?: (dest: string, pull: PullInfo) => void | Promise<void>; contextAt?: 'head' | 'base'; requireContext?: boolean;
 }
-export type ReviewKind = 'reused' | 'checks-only' | 'accepted' | 'rejected' | 'interrupted' | 'blocked';
+export type ReviewKind = 'reused' | 'checks-only' | 'accepted' | 'rejected' | 'interrupted' | 'blocked' | BudgetOutcome;
 export interface ReviewOutcome { kind: ReviewKind; notice: string; reason?: string; mode?: 'full' | 'delta'; baseAdvanced?: boolean; /** W-21: the head moved but the changed lines are the same (patch equivalence): the accepted review followed it and no model ran. */ rebased?: boolean; invalidated?: string; attempts: { used: number; max: number }; marker: Marker | null; card: Card | null; context?: ContextSummary; trustedInputs?: string[]; /** How many changed files the reviewer got whole, and how many as a patch only. */ files?: { whole: number; patch: number }; /** Findings left out because they cite a file the reviewer was not shown (rules.ts `cite-path-and-line`). */ dropped?: number }
 
 const fresh = (item: number): ReviewRecord => ({ v: 1, item, attempts: { used: 0 }, marker: null, card: null, log: [] });
@@ -231,6 +231,8 @@ export async function runReview(o: ReviewOpts): Promise<ReviewOutcome> {
     { stopped: () => false, signal: o.signal, clock: o.clock });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running scan was cancelled and checkpointed: its attempt stays counted, the review marker is unchanged, and no external model request was in flight.', { reason: res.reason, mode }); }
+    const hit = budgetOutcomeOf(res);   // W-15: a budget outcome is not an item failure; the attempt is given back and the hit is counted on its own
+    if (hit) { rec.attempts.used--; rec.budgetHits = countBudgetHit(rec.budgetHits, hit); note(hit, res.reason); return out(hit, budgetNotice(hit, 'The review session', res.reason, 'Its attempt was given back and the review marker is unchanged.'), { reason: res.reason, mode, context: ctx, files: fileCounts }); }
     return fail(`The review did not complete: ${res.reason}.`, res.reason);
   }
   const output = res.output as ReviewOutput;

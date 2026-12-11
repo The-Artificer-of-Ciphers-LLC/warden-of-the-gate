@@ -5,6 +5,8 @@ import { differentialCheck } from '../verify/differential-run.ts';
 import { runMutation } from '../verify/mutation.ts';
 import type { PullInfo } from '../github/store.ts';
 import { acquireScanLock, ScanLocked } from '../storage/scan-lock.ts';
+import { keepAwake } from '../storage/keep-awake.ts';
+import type { KeepAwake } from '../storage/keep-awake.ts';
 import { lastSweepRecord } from '../sweep/last.ts';
 import { mustReviewAgain } from '../review/force.ts';
 import { reviewPostIntent, reviewRecordIntent } from '../review/record.ts';
@@ -57,12 +59,18 @@ import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 
 /** `warden run --task <name> [--dry-run]`. Preflight refuses when stopped (local or shared) or when control state is unknown (fail closed).
  *  Dry-run reads through a read-only store, so no repository mutation can occur; unimplemented tasks return `unsupported`, never success. */
+/** `warden run`. W-15 (PRD section 9 [R]): a model task holds the scan lock and keeps the host awake while it runs, where the OS allows it; the result says how (`keepAwake`). `WARDEN_KEEP_AWAKE=off` turns it off. */
 export async function run(c: Ctx): Promise<Result> {
+  const host: { awake?: KeepAwake } = {};
+  try { const r = await runTask0(c, host); const a = host.awake; return a ? { ...r, data: { ...(r.data as object), keepAwake: { state: a.state, ...(a.via ? { via: a.via } : {}), ...(a.reason ? { reason: a.reason } : {}) } } } : r; }
+  finally { host.awake?.release(); }
+}
+async function runTask0(c: Ctx, host: { awake?: KeepAwake }): Promise<Result> {
   const seen: StoredProblem[] = [];   // ADR 0036 d4: the environmentProblem reports this run's sessions made; the run report names them and the exit code is never changed by them
   const sessions: StoredSession[] = [];   // W-68: every model session this run started, with its finish reason and token counts; stored in the instance and named in the result
   const forwarders: Forwarder[] = [];   // W-67: the loopback forwarders this run started; stopped when the command ends, and their failed requests are reported as an endpoint outage
   const identities: ModelIdentityData[] = [];   // W-61: the identity of the model this run prepared; named in the result, and flagged when the endpoint reports none
-  const late: { mark?: (p: StoredProblem, reason: string) => void } = {};   // set once the instance storage is open: how a stored report is marked as counted with this run's endpoint outage
+  const late: { mark?: (p: StoredProblem, reason: string) => void; host?: { awake?: KeepAwake } } = { host };   // set once the instance storage is open: how a stored report is marked as counted with this run's endpoint outage
   try {
     return reportRun(await runCommand(c, seen, forwarders, identities, sessions, late), seen, sessions, forwarders, identities, late.mark);
   } finally { await Promise.all(forwarders.map((f) => f.stop())); }
@@ -74,7 +82,7 @@ export function reportRun(r: Result, seen: readonly StoredProblem[], sessions: r
   if (outage) for (const p of withOutage) { try { mark?.(p, outage.reason); } catch { /* this run's own report still counts it with the outage */ } }
   return withIdentityReport(withOutageReport(withProblemReport(withSessionReport(r, sessions), own), forwarders, withOutage), identities);
 }
-async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[], identities: ModelIdentityData[], sessions: StoredSession[], late: { mark?: (p: StoredProblem, reason: string) => void }): Promise<Result> {
+async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[], identities: ModelIdentityData[], sessions: StoredSession[], late: { mark?: (p: StoredProblem, reason: string) => void; host?: { awake?: KeepAwake } }): Promise<Result> {
   emitDeprecations(c);
   const task = str(c.flags, 'task');
   if (!task) return { code: 2, data: {}, text: `run: --task <${TASK_NAMES.join('|')}> is required (a bounded all-task scan arrives with P3)` };
@@ -109,6 +117,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
   const modelTask = ['triage', 'review', 'implement', 'rework', 'retro'].includes(task) && !c.flags['dry-run'];
   let releaseLock: (() => void) | undefined;
   if (modelTask) { try { releaseLock = acquireScanLock(st.path('scan.lock'), { pid: process.pid, task, now: new Date(c.now()).toISOString() }); } catch (e) { if (e instanceof ScanLocked) return { code: 4, data: { task, outcome: 'blocked', reason: 'scan-already-running', holder: e.holder }, text: `run --task ${task} blocked: ${e.message}. One scan at a time per instance; wait for it to finish or stop it with \`warden stop\`.` }; throw e; } }
+  if (modelTask && late.host) late.host.awake = c.env.WARDEN_KEEP_AWAKE === 'off' ? { state: 'unsupported', reason: 'turned off by WARDEN_KEEP_AWAKE=off', release: () => {} } : keepAwake();
   const abort = new AbortController(); const onTerm = () => abort.abort(); process.once('SIGTERM', onTerm);
   try {
     const skip = new Set<number>([cfg.inbox.inboxIssue, cfg.inbox.controlIssue, ...(cfg.inbox.globalControl?.repository === cfg.repository ? [cfg.inbox.globalControl.issue] : [])]);
@@ -173,7 +182,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       const digest = { entries: dg.entries, items: dg.items, file: dg.file ?? null, branch: digestBranch };
       if (c.flags['dry-run']) return { code: 0, data: { task, outcome: 'proposed', mode: 'dry-run', packet: { decisions: packet.decisions.length, denials: packet.denials.length, escapes: packet.escapes.length, outcomes: packet.outcomes }, digest, mutations: 0 }, text: `task retro (dry-run): ${packet.decisions.length} decision(s), ${packet.denials.length} denial(s), ${packet.escapes.length} escape(s) in the last ${days} day(s); ${dg.entries} read-after change(s) would go in the digest; no model call, nothing written` };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
-      const r = await rs.runRetro({ packet, runner, budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, packetRoot: st.path('retro', 'packets'), stopped: () => ctl.stopped || local.stopped, signal: abort.signal, clock: c.now });
+      const r = await rs.runRetro({ packet, runner, budgets: budgetsFor(cfg, 'retro'), localModels: cfg.runtime.modelPool, packetRoot: st.path('retro', 'packets'), stopped: () => ctl.stopped || local.stopped, signal: abort.signal, clock: c.now });
       let branch: unknown = null;
       if ((r.kind === 'proposed' || r.kind === 'no-change') && str(c.flags, 'source')) {
         const baseSha = str(c.flags, 'base-sha') ?? await store.getBranchHead(cfg.defaultBranch).catch(() => ''); if (baseSha) branch = await rs.prepareRetroBranch({ source: String(str(c.flags, 'source')), baseSha, report: rs.renderRetroReport(packet, r, c.now()), now: c.now(), author: { name: 'warden', email: 'warden@users.noreply.invalid' }, publisher: new LocalOutboxPublisher(st.path('outbox.git')), workRoot: st.path('retro', 'work') });
@@ -193,7 +202,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       if (!baseSha) return { code: 2, data: { task, outcome: 'refused' }, text: `run --task implement could not resolve the ${cfg.defaultBranch} tip; pass --base-sha SHA` };
       const implCfg = { repository: cfg.repository, source: str(c.flags, 'source') ?? `https://github.com/${cfg.repository}.git`, baseSha, factoryLogins: cfg.merge.factoryLogins, factoryAuthor: { name: cfg.merge.factoryLogins[0], email: `${cfg.merge.factoryLogins[0]}@users.noreply.invalid` },
         model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, maxAttempts: SESSION_ATTEMPTS, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries ?? Infinity,
-        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, skills: cfgs.skills, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns ?? Infinity, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
+        budgets: budgetsFor(cfg, 'implement'), localModels: cfg.runtime.modelPool, skills: cfgs.skills, workRoot: st.path('implement', 'work'), checks: cfg.verify.checks, testPaths: cfg.verification.testPaths, loopTurns: cfg.verification.loopTurns ?? Infinity, mutation: cfg.verification.mutation, holdouts: cfg.verification.holdouts, holdoutDir: st.path('holdouts'), boundaries: cfg.boundaries.classes };
       if (c.flags['dry-run']) { const p = await planImplement({ store, item, policy: pol, cfg: implCfg, kv: ikv, stopped: () => ctl.stopped || local.stopped, intents }); return { code: p.eligible ? 0 : 4, data: { task, outcome: 'proposed', mode: 'dry-run', plan: p, mutations: 0 }, text: `task implement (dry-run) #${item}: ${p.eligible ? `eligible (${p.kind}${p.resume ? ', resuming own claim' : ''})` : `blocked: ${p.notice}`}; no claim, no session, no repository mutation` }; }
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runImplement({ store, item, policy: pol, cfg: implCfg, runner, kv: ikv, publisher: pubr.publisher!, intents, stopped: () => ctl.stopped || local.stopped, signal: abort.signal, pause: async (b) => {
@@ -202,7 +211,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
         const fam = familyFromConfig(cfg)(b.model); if (cur?.modelPauses?.[b.model] || (fam && cur?.familyPauses?.[fam])) return { kind: 'already-paused' };
         await intents.submit(pauseIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...b })); return { kind: 'requested' };
       } });
-      return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'owner-decision' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
+      return { code: o.kind === 'opened' || o.kind === 'prepared' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'owner-decision' || o.kind === 'timed-out' || o.kind === 'budget-exhausted' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task implement #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     if (task === 'rework') {
       // P4 Rework: FACTORY branches only, against the named findings of the accepted review of the current head; cycle accounting is writer-owned.
@@ -214,10 +223,10 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       const rk = fileKV(st); const reviews = { read: () => rk.read(item), write: (_i: number, rec: Parameters<typeof rk.write>[1]) => rk.write(item, rec) };
       const implCfg = { repository: cfg.repository, source: str(c.flags, 'source') ?? `https://github.com/${cfg.repository}.git`, baseSha: '', factoryLogins: cfg.merge.factoryLogins, factoryAuthor: { name: cfg.merge.factoryLogins[0], email: `${cfg.merge.factoryLogins[0]}@users.noreply.invalid` },
         model: cfg.runtime.modelPool[0], harness: 'opencode', maxFactoryPrs: cfg.runtime.budgets.maxFactoryImplementationPrs ?? Infinity, maxAttempts: SESSION_ATTEMPTS, maxLaunchRetries: cfg.runtime.budgets.maxOperationRetries ?? Infinity, reworkCycles: cfg.clocks.reworkCycles ?? Infinity,
-        budgets: budgetsFor(cfg), localModels: cfg.runtime.modelPool, skills: cfgs.skills, workRoot: st.path('rework', 'work'), checks: cfg.verify.checks };
+        budgets: budgetsFor(cfg, 'rework'), localModels: cfg.runtime.modelPool, skills: cfgs.skills, workRoot: st.path('rework', 'work'), checks: cfg.verify.checks };
       const mr = await modelRun(); if ('refusal' in mr) return mr.refusal; const runner: AgentRunner = mr.runner; const conf = mr.conf;
       const o = await runRework({ store, item, policy: pol, cfg: implCfg, runner, kv: wkv, reviews, publisher: pubr.publisher!, intents: makeSink(), stopped: () => ctl.stopped || local.stopped, signal: abort.signal });
-      return { code: o.kind === 'reworked' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task rework #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
+      return { code: o.kind === 'reworked' ? 0 : o.kind === 'blocked' || o.kind === 'interrupted' || o.kind === 'timed-out' || o.kind === 'budget-exhausted' ? 4 : 1, data: { task, outcome: o.kind, ...o, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task rework #${item}: ${o.kind.toUpperCase()}: ${o.notice}` };
     }
     if (task === 'triage') {
       // P3 Triage (shadow): ONE issue per invocation, local only. Nothing is posted, labelled or closed; the result is a draft proposal card.
