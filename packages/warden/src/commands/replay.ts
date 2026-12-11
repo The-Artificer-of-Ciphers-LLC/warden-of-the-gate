@@ -13,6 +13,8 @@ import { NotReadyRunner } from '../runner/agent-runner.ts';
 import { emitDeprecations, identityOfPrep, modelUrlFlag, noIdentityLine, prepareModel } from './model-endpoint.ts';
 import type { ModelPrep } from './model-endpoint.ts';
 import { outageOf, withOutageReport } from '../runner/forwarder.ts';
+import { countedWithOutage, splitByOutage } from '../runner/environment-problem.ts';
+import type { EnvironmentProblemKind } from '../runner/environment-problem.ts';
 import type { Forwarder } from '../runner/forwarder.ts';
 import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
@@ -25,7 +27,8 @@ import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
 export async function replay(c: Ctx): Promise<Result> {
   const forwarders: Forwarder[] = [];   // W-67: stopped when the command ends; requests they could not pass on are reported as an endpoint outage
   const flags: string[] = [];   // W-61 (#121): lines for the maintainer that the report text ends with (an endpoint that reports no identity)
-  try { const r = withOutageReport(await replayCommand(c, forwarders, flags), forwarders); return flags.length ? { ...r, text: `${r.text}\n${flags.join('\n')}` } : r; } finally { await Promise.all(forwarders.map((f) => f.stop())); }
+  try { const r0 = await replayCommand(c, forwarders, flags); const reports = splitByOutage(((r0.data.results ?? []) as Array<{ environmentProblems?: Array<{ kind: EnvironmentProblemKind; detail: string }> }>).flatMap((x) => x.environmentProblems ?? []), true).withOutage;   // counted with the outage when there is one (ADR 0036 d4)
+    const r = withOutageReport(r0, forwarders, reports); return flags.length ? { ...r, text: `${r.text}\n${flags.join('\n')}` } : r; } finally { await Promise.all(forwarders.map((f) => f.stop())); }
 }
 async function replayCommand(c: Ctx, forwarders: Forwarder[], flags: string[]): Promise<Result> {
   emitDeprecations(c);
@@ -106,7 +109,11 @@ async function replayCommand(c: Ctx, forwarders: Forwarder[], flags: string[]): 
   mkdirSync(st.path('replay'), { recursive: true, mode: 0o700 }); const out = st.path('replay', `report-${stamp}.json`); const harness = runner.observedVersion ? { harnessVersion: runner.observedVersion } : {};
   // ADR 0014 trial: how often a frozen test was disputed, as recorded by Implement and Rework up to this replay (counts with denominators; the replay set itself has no Implement cases).
   const traceDir = rep.results.some((r) => r.trace) ? { traceDir: traceName } : {};   // absent when nothing was recorded (a runner that is not OpenCode, or no case ran)
-  const implementTrial = readDisputeTrial(st); const outage = outageOf(forwarders); st.writeJson(out, { ...rep, ...harness, ...traceDir, implementTrial, ...conf, ...(outage ? { endpointOutage: outage } : {}), execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
+  const implementTrial = readDisputeTrial(st); const outage = outageOf(forwarders);
+  // ADR 0036 d4: when the endpoint also failed during this replay, its sessions' `tool-failure` and `environment` reports are counted with the outage, not as a separate problem. The per-case reports stay on the cases.
+  const counted = countedWithOutage(rep.results.flatMap((x) => x.environmentProblems ?? []), outage); const outageRecord = counted.outage;
+  if (outage) { if (counted.own) rep.metrics.environmentProblems = counted.own; else delete rep.metrics.environmentProblems; }
+  st.writeJson(out, { ...rep, ...harness, ...traceDir, implementTrial, ...conf, ...(outageRecord ? { endpointOutage: outageRecord } : {}), execution, configurationKey: key, model: selectedModel, inferenceBackend: backend, ...(upstream ? { upstream } : {}) });   // the OpenCode version this replay actually used (ADR 0004)
   return { code: 0, data: { ...rep, ...harness, ...conf, ...traceDir, implementTrial, reportFile: out } as unknown as Record<string, unknown>, text: `replay "${rep.set}": ${rep.prs} PR / ${rep.issues} issue case(s); ${rep.rejected.length} rejected by validation; qualified: ${rep.qualification.qualified}\nconfiguration: ${configurationKeyText(key)}${rejectedLines(rep.rejected)}${rep.qualification.reasons.map((r) => `\n  - ${r}`).join('')}${perDefect(rep.metrics)}${measuredLine(rep.metrics)}${attemptLines(rep.results)}\n${disputeLine(implementTrial)}\nactivation: ${rep.activation}` };
 }
 

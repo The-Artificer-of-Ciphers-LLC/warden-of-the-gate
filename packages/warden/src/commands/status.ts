@@ -11,7 +11,7 @@ import { buildPolicy } from '../config/snapshot.ts';
 import { loadConfigs, openBackend, openStorage } from './common.ts';
 import type { Ctx, Result } from './common.ts';
 import { redact } from '../util.ts';
-import { problemLines, readProblems, tallyProblems } from '../runner/environment-problem.ts';
+import { marksById, problemId, problemLines, readMarks, readProblems, tallyProblems } from '../runner/environment-problem.ts';
 import { existsSync } from 'node:fs';
 import { CLI_VERSION } from '../version.ts';
 import type { Ledger } from '../state/model.ts';
@@ -29,7 +29,9 @@ export async function status(c: Ctx): Promise<Result> {
   const j = existsSync(st.journalPath) ? new Journal(st.journalPath) : null;
   out.journal = { unacked: j ? j.unacked().map((e) => ({ opid: e.opid, state: e.state, since: e.at })) : [] };
   out.decisionsRecorded = st.decisions().length;
-  const problems = tallyProblems(readProblems(st)); out.environmentProblems = problems;   // ADR 0036 d4: reports sessions made, by kind; never an item failure
+  // ADR 0036 d4: reports sessions made, by kind; never an item failure. A `tool-failure` or `environment` report from a run whose endpoint also failed is counted with that outage, not here.
+  const allProblems = readProblems(st); const problemMarks = marksById(readMarks(st)); const ownProblems = allProblems.filter((p) => problemMarks.get(problemId(p))?.outage === undefined); const withOutage = allProblems.length - ownProblems.length;
+  const problems = tallyProblems(ownProblems); out.environmentProblems = withOutage ? { ...problems, countedWithOutage: withOutage } : problems;
   out.storage = { permissionProblems: st.permissionProblems() };
   out.lastSweep = st.readJson(st.path('last-sweep.json')) ?? { state: 'none recorded (sweep lands in P2)' };
   // PRD section 10/11: `status` shows the pilot gate, the must-be-zero counters and the measured budgets, and nothing else of the section 11 tracking list (that is `warden metrics`).
@@ -84,7 +86,7 @@ export async function status(c: Ctx): Promise<Result> {
     `credentials: automation ${cfg.credentials.automation}; ${cs.length ? cs.map((x) => `${x.operation}=${x.state}`).join(', ') : 'none issued yet'}; ceiling ${(out.credentials as { ceiling: string }).ceiling}`,
     `journal: ${(out.journal as { unacked: unknown[] }).unacked.length} unacknowledged local operation(s)`, `decisions recorded locally: ${out.decisionsRecorded}`,
     ...(out.remote && (out.remote as { reachable: boolean }).reachable === false ? [`remote: UNREACHABLE (${(out.remote as { reason: string }).reason}); remote stop/pending state is UNKNOWN`] : lines),
-    ...problemLines(problems),
+    ...problemLines(problems), ...(withOutage ? [`${withOutage} environment report(s) counted with an endpoint outage, not as a separate problem`] : []),
     `last sweep: ${JSON.stringify(out.lastSweep)}`,
     ...pilotGateLines(replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : null), ...mustBeZeroLines(mustBeZero), ...budgetLines(out.budgets as ReturnType<typeof budgetsOf>), ...unknownEffortLines(unknownEffort)].join('\n');
   return { code: 0, data: out, text };

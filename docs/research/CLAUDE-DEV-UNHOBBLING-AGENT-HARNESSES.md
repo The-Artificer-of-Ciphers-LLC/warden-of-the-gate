@@ -157,7 +157,7 @@ These are recorded for issues; nothing in this documentation change alters code 
 
 1. Remove or state the 20,000-character takeover cut (`implement/slice.ts`); under the 2026-11-29 ruling, removing it is the default. Done in #309: removed.
 2. State limits in `outputContract` and in each verify-loop feedback turn (ADR 0036, part 1). Done in #309.
-3. Add the optional `environmentProblem` result field and its routing (ADR 0036, part 2). Done in #309, except counting a report with an outage when the endpoint also failed.
+3. Add the optional `environmentProblem` result field and its routing (ADR 0036, part 2). Done in #309, including counting a `tool-failure` or `environment` report with an outage when the loopback forwarder could not pass a request on.
 4. Correct the "(default 3)" comment on `loopTurns` in `implement/slice.ts`. Done in #310.
 5. A trimmed-prompt replay arm on the pool model: the capitals on enforced rules, and each method scaffold, one at a time (ADR 0028 amendment).
 6. Check on the live server whether OpenCode's own `max_completion_tokens` is fully overridden by the `null` the adapter sends (`runner/opencode.ts`); a hidden output cap would be the post's undersized budget and hidden limit at once. Done in #309 (2026-12-09, one request on mlx-serve, `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit`): the request OpenCode sends carries `max_completion_tokens: null` and no `max_tokens`. Whether the server applies a default cap of its own to a null was not checked.
