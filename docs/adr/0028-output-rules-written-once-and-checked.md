@@ -137,7 +137,7 @@ No owner accept is pending. Proposals 1, 2 and 3 are implemented and under test 
 
 The 2026-11-30 tool-boundary amendment is a separate proposal and is not implemented.
 
-The 2026-12-09 prompt-text amendment is a proposal. Its two Triage arms ran on 2026-12-10 ([report](../research/QWEN4-TRIAGE-TRIMMED-PROMPT-REPLAY-2026-12-10.md), issue 313): lowercasing the capitals in `triage/rules.ts` and deleting the diagnostic method in `triage/slice.ts` each left agreement at 22 of 30 against 21, with no difference in turns, tool calls or tokens outside the variation between two runs of the unchanged prompt (62 turns), and with more rejected replies (17 and 12 against 8). Nothing is removed on one run per arm. The Review, Implement, Rework and Retro arms have not run.
+The 2026-12-09 prompt-text amendment is a proposal. Its two Triage arms ran on 2026-12-10 ([report](../research/QWEN4-TRIAGE-TRIMMED-PROMPT-REPLAY-2026-12-10.md), issue 313): lowercasing the capitals in `triage/rules.ts` and deleting the diagnostic method in `triage/slice.ts` each left agreement at 22 of 30 against 21, with no difference in turns, tool calls or tokens outside the variation between two runs of the unchanged prompt (62 turns), and with more rejected replies (17 and 12 against 8). Nothing is removed on one run per arm. Five runs of the unchanged triage prompt ([report](../research/QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md)) gave agreement 21 or 22 of 30, 472 to 580 turns and 8 to 12 rejected replies, so a removal is judged against that spread and needs repeated runs of the trimmed arm. The Review, Implement, Rework and Retro arms have not run.
 
 ## Related
 

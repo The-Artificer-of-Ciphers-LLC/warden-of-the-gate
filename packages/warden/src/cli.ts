@@ -22,6 +22,7 @@ import { discord } from './commands/discord.ts';
 import { credentials } from './commands/credentials.ts';
 import { sim } from './commands/sim.ts';
 import { modelPause } from './commands/model-pause.ts';
+import { problems } from './commands/problems.ts';
 import { redact } from './util.ts';
 import { StorageError, InstanceMismatch } from './storage/instance.ts';
 import { CredentialUnavailable } from './credentials/types.ts';
@@ -48,6 +49,7 @@ const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION
   credentials configure --confirm --app-id N --installation-id N --app-login LOGIN [--key-path FILE] [--approve-control-read] [--replace]
   credentials status | ack-revocation --confirm | ack-denied --confirm
   model-pause list | lift --model ID [--as LOGIN --operator-auth gh] [--drain] | migrate [--drain]   (a model auto-merge pause, kept on the control issue ledger; only a maintainer lifts it, after a passing replay of that model)
+  problems list | judge --id ID --verdict real|not-real   (environment problem reports sessions made, and the maintainer's judgment of each; metrics counts them per kind and per configuration)
 common flags: --repo-dir DIR --trusted-ref REF --home DIR --backend github|sim:FILE --json
 explicit live sources: --operator-auth gh | --writer-auth actions | --submit-auth actions-secret | --control-auth actions-secret
 exit codes: 0 ok | 1 invalid/refused | 2 usage or unconfirmed | 3 unsupported task | 4 blocked | 5 writer halted`;
@@ -82,6 +84,7 @@ export async function main(argv: string[], io: { env?: NodeJS.ProcessEnv; cwd?: 
     else if (a === 'credentials') r = await credentials(c, b ?? '');
     else if (a === 'sim') r = await sim(c, b ?? '');
     else if (a === 'model-pause') r = await modelPause(c, b ?? '');
+    else if (a === 'problems') r = await problems(c, b ?? '');
     else { err(`unknown command: ${cmd.join(' ')}\n${HELP}`); return 2; }
   } catch (e) {
     if (e instanceof CredentialUnavailable) { err(`credential unavailable (${e.state}): ${e.message}`); return 4; }

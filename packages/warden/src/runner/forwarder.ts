@@ -4,6 +4,8 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { Endpoint } from '../config/endpoints.ts';
 import { ANTHROPIC_VERSION } from './conformance.ts';
+import { ENVIRONMENT_PROBLEM_KINDS, tallyProblems } from './environment-problem.ts';
+import type { EnvironmentProblemKind } from './environment-problem.ts';
 
 /** W-67 (#312), owner decision D9 2026-12-09 ("Loopback forwarder"): how a contained session reaches an endpoint that is not a bare loopback server. The session's sandbox allows one loopback port
  *  (the Seatbelt single-port rule, runner/opencode.ts `allowTcp`), so Warden listens on a loopback port of its own, outside the sandbox, and passes each request on to ONE registered endpoint:
@@ -68,9 +70,10 @@ export function outageOf(forwarders: readonly Forwarder[]): { failures: number; 
   const all = forwarders.map((f) => f.stats()); const failures = all.reduce((n, x) => n + x.failures, 0); if (!failures) return undefined;
   return { failures, requests: all.reduce((n, x) => n + x.requests, 0), reason: all.map((x) => x.lastFailure).filter(Boolean).pop() ?? 'unknown' };
 }
-/** A command's result with what its forwarders could not pass on: an endpoint that stopped answering during the run is an outage of the endpoint (MC-8, PRD §9 [R]), and the run report says so
+/** ADR 0036 d4: `reports` are the `tool-failure` and `environment` reports the run's sessions made (`splitByOutage`); on a run with an outage they are counted here.
+ *  A command's result with what its forwarders could not pass on: an endpoint that stopped answering during the run is an outage of the endpoint (MC-8, PRD §9 [R]), and the run report says so
  *  with the count and the reason. Untouched when every request went through; the exit code is never changed here. */
-export function withOutageReport<R extends { code: number; data: Record<string, unknown>; text: string }>(r: R, forwarders: readonly Forwarder[]): R {
-  const o = outageOf(forwarders); if (!o) return r; const { failures, requests, reason } = o;
-  return { ...r, data: { ...r.data, endpointOutage: o }, text: `${r.text}\nendpoint outage: ${failures} of ${requests} request(s) could not be passed to the registered endpoint (${reason}); there is no fallback to another endpoint or model` };
+export function withOutageReport<R extends { code: number; data: Record<string, unknown>; text: string }>(r: R, forwarders: readonly Forwarder[], reports: ReadonlyArray<{ kind: EnvironmentProblemKind; detail: string | null }> = []): R {
+  const o = outageOf(forwarders); if (!o) return r; const { failures, requests, reason } = o; const t = reports.length ? tallyProblems(reports) : undefined;
+  return { ...r, data: { ...r.data, endpointOutage: t ? { ...o, environmentReports: { total: t.total, byKind: t.byKind } } : o }, text: `${r.text}\nendpoint outage: ${failures} of ${requests} request(s) could not be passed to the registered endpoint (${reason}); there is no fallback to another endpoint or model${t ? `\n  ${t.total} environment report(s) from this run's sessions counted with the outage, not as a separate problem: ${ENVIRONMENT_PROBLEM_KINDS.filter((k) => t.byKind[k]).map((k) => `${k} ${t.byKind[k]}`).join(', ')}` : ''}` };
 }
