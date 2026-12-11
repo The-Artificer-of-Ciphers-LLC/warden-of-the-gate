@@ -1,5 +1,6 @@
 /** Minimal GitHub-shaped surface. Implemented by FakeStore (offline / sim backend) and HttpStore (real, credential-provider backed). */
-export interface Comment { id: number; body: string; author: string; createdAt: string; updatedAt: string }
+/** `authorId`: the author's numeric GitHub user id (`user.id`). A login can be renamed or look like another; the id cannot, so ledger trust goes by it (W-13, PRD section 4 [R]). Absent when GitHub sent none. */
+export interface Comment { id: number; body: string; author: string; authorId?: number; createdAt: string; updatedAt: string }
 export interface Label { name: string; description: string }
 export interface IssueState { number: number; assignees: string[]; labels: string[]; state: 'open' | 'closed'; title: string; body: string; author: string; isPr: boolean; draft?: boolean; head?: string; createdAt: string; updatedAt: string }
 export interface IssueEvent { id: number; event: string; actor: string; label?: string; createdAt: string }

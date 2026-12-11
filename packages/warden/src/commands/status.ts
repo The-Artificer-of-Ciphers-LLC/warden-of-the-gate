@@ -77,6 +77,11 @@ export async function status(c: Ctx): Promise<Result> {
     const mark = (s: string) => lines.push(s);
     mark(`remote: ${be.name}; stop ${ctl.unknown ? 'UNKNOWN (treated as stopped)' : ctl.stopped ? 'IN FORCE' : 'off'}; global dry-run ${ctl.dryRun ? 'ON' : 'off'}; ack envs: ${acks.map((a) => a.env).join(', ') || 'none'}`);
     mark(`inbox: ${pending.length} pending, ${badReceipts} failed/quarantined`);
+    // W-13: say whether the ledger author is pinned, and list what was left out because of it.
+    const pinned = cfg.inbox.ledgerAuthorIds ?? null; const lookalikes = be.lookalikes ?? [];
+    (out.remote as Record<string, unknown>).ledgerAuthor = { pinned: !!pinned, ids: pinned, lookalikes };
+    mark(pinned ? `ledger author: pinned to user id ${pinned.join(', ')}; ${lookalikes.length} look-alike comment(s) ignored` : 'ledger author: NOT PINNED (inbox.ledgerAuthorIds is not set): a ledger comment is accepted from any author by read paths, and by login by the writer');
+    for (const l of lookalikes) mark(`  IGNORED look-alike ${l.mark} comment ${l.commentId} on #${l.issue} by ${l.author}${l.authorId === undefined ? '' : ` (user id ${l.authorId})`}`);
     for (const it of items) mark(`  #${it.item} ${it.kind} ${it.state}${it.owner ? ` owner ${it.owner}` : ''}${(it.approvals as unknown[] | undefined)?.length ? ` approvals ${(it.approvals as { id: string; status: string }[]).map((a) => `${a.id}:${a.status}`).join(',')}` : ''}${it.blocker ? ` blocked(${(it.blocker as { reason: string }).reason})` : ''}`);
   } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)) }; }
   const cs = (out.credentials as { controller: { operation: string; state: string }[] }).controller;

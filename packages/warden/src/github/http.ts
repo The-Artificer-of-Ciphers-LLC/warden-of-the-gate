@@ -32,7 +32,7 @@ export class HttpStore implements Store {
     for (let page = 1; ; page++) { const r = await this.req('GET', path, undefined, { query: `per_page=100&page=${page}${query ? '&' + query : ''}` }); out.push(...r.json); if (r.json.length < 100) break; }
     return out;
   }
-  private cm = (c: any): Comment => ({ id: c.id, body: c.body, author: c.user?.login ?? 'unknown', createdAt: c.created_at, updatedAt: c.updated_at });
+  private cm = (c: any): Comment => ({ id: c.id, body: c.body, author: c.user?.login ?? 'unknown', ...(typeof c.user?.id === 'number' ? { authorId: c.user.id } : {}), createdAt: c.created_at, updatedAt: c.updated_at });
   private is = (j: any): IssueState => ({ number: j.number, assignees: (j.assignees ?? []).map((a: any) => a.login), labels: (j.labels ?? []).map((l: any) => (typeof l === 'string' ? l : l.name)), state: j.state, title: j.title, body: j.body ?? '', author: j.user?.login ?? 'unknown', isPr: !!j.pull_request, draft: j.draft, head: j.head?.sha, createdAt: j.created_at, updatedAt: j.updated_at });
   async listComments(issue: number) { return (await this.paged(`/issues/${issue}/comments`)).map(this.cm).sort((a, b) => a.id - b.id); }
   async createComment(issue: number, body: string) { return this.cm((await this.req('POST', `/issues/${issue}/comments`, { body })).json); }

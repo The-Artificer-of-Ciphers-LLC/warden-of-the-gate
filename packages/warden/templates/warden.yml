@@ -11,6 +11,9 @@ mode: shadow
 inbox:
   inboxIssue: 1
   controlIssue: 2
+  # The numeric GitHub user ids allowed to write ledger and receipt comments (the App's own id; find one with `gh api users/<login> --jq .id`).
+  # A ledger or receipt comment by anyone else is ignored and reported. Not set: the author is not pinned, and `warden status` says so.
+  # ledgerAuthorIds: [123456]
 # Optional per-model interaction profile (ADR 0033, Proposed), keyed by a runtime.modelPool id. None by default: no profile means no override,
 # an unset key sends nothing, and a null window limit is unbounded. Sampling stays in runtime.sampling. Effort is a closed set
 # (default | off | xhigh | high | medium | low; "default" sends nothing, "off" is rendered per channel) and needs a sentVia other than none. Effort, structured-output method and sampling are part of a model's

@@ -538,6 +538,15 @@
           "type": "integer",
           "minimum": 1
         },
+        "ledgerAuthorIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "globalControl": {
           "type": "object",
           "additionalProperties": false,

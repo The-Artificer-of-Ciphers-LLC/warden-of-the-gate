@@ -6,6 +6,9 @@ export interface WorldSnapshot { nextId: number; nextEvent: number; nextIssue: n
 
 /** Shared in-memory "GitHub": monotonic comment ids, edit timestamps, atomic unique label create, labeled/unlabeled events with
  *  actors, randomized latency so concurrent callers really interleave. Serializable for the file-backed sim backend. */
+/** The numeric user id the simulated GitHub gives a login: stable, and different for different logins. */
+export const fakeUserId = (login: string): number => { let h = 7; for (const ch of login) h = (h * 31 + ch.charCodeAt(0)) % 2_000_000_011; return h + 1; };
+
 export class FakeWorld {
   nextId = 1000; nextEvent = 1; nextIssue = 1;
   comments = new Map<number, { issue: number; c: Comment }>();
@@ -19,6 +22,9 @@ export class FakeWorld {
   down = false;
   /** Test knob: logins GitHub would refuse to assign on this repository. */
   nonAssignable = new Set<string>();
+  /** Test knob: the numeric user id of a login. A login not listed gets a stable id made from its name, as GitHub gives every account one. */
+  userIds: Record<string, number> = {};
+  userId(login: string): number { return this.userIds[login] ?? fakeUserId(login); }
   /** Posted reviews and check runs (the simulated GitHub keeps them so tests can read them back). */
   reviews: Array<{ id: number; item: number; body: string; commitId: string; author: string; comments: Array<{ path: string; line: number; body: string }> }> = [];
   /** Workflow runs the simulated repository holds for approval, and the ids approved (the world keeps both so tests can read them back). */
@@ -54,7 +60,7 @@ export class FakeStore implements Store {
   async listComments(issue: number) { await this.lat(); return [...this.w.comments.values()].filter((x) => x.issue === issue).map((x) => ({ ...x.c })).sort((a, b) => a.id - b.id); }
   async createComment(issue: number, body: string) {
     await this.lat(); const id = this.w.nextId++; const t = iso(this.w.now());
-    const c: Comment = { id, body, author: this.who, createdAt: t, updatedAt: t };
+    const c: Comment = { id, body, author: this.who, authorId: this.w.userId(this.who), createdAt: t, updatedAt: t };
     this.w.comments.set(id, { issue, c }); this.touch(); await this.maybeLost('createComment'); return { ...c };
   }
   async getComment(id: number) { await this.lat(); const x = this.w.comments.get(id); if (!x) throw new Error('404 comment ' + id); return { ...x.c }; }
