@@ -32,7 +32,7 @@ try {
   const version = spawnSync(bin, ['--version'], { encoding: 'utf8' }); step('--version from the installed executable', version.stdout.trim() === info.version, version.stdout.trim());
   const help = spawnSync(bin, ['--help'], { encoding: 'utf8' }).stdout; step('help lists every command family', ['setup', 'config validate', 'run --task', 'status', 'stop', 'adopt', 'data', 'upgrade', 'writer drain'].every((c) => help.includes(c)));
   execFileSync(bin, ['sim', 'init', '--world', world], { encoding: 'utf8' }); execFileSync(bin, ['sim', 'issue', '--title', 'Saving crashes the app', '--body', 'Steps: open, save, crash.', '--world', world]);
-  run(['setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', 'maint1,maint2', '--create-orders', '--approve-ceiling', '--create-labels'], 0);
+  run(['setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', 'maint1,maint2', '--create-orders', '--create-explanation', '--approve-ceiling', '--create-labels'], 0);
   run(['config', 'validate'], 0); run(['status'], 0);
   for (const [t, extra, want] of [['intake', [], 0], ['triage', ['--item', '3'], 0], ['claim', [], 0], ['implement', ['--item', '3'], 4], ['review', [], 0], ['rework', ['--item', '3'], 4], ['sweep', [], 0], ['retro', [], 0]] as const) run(['run', '--task', t, '--dry-run', ...extra], want, `run --task ${t} --dry-run`);
   run(['adopt', '--dry-run'], 0); run(['data', 'status'], 0); run(['upgrade', '--dry-run'], 0);
