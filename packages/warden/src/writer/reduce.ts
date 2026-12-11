@@ -125,8 +125,11 @@ function sweepAction(l: Ledger, i: Intent, c: ReduceCtx): Decision {
   if (!same) return rej(`stale-sweep:expected-${pl.expect.kind}-found-${due.kind}`, `Sweep rejected: the clock no longer says ${pl.expect.kind}.`);
   if (due.kind === 'nudge') {
     const keep = l.sweep?.since === due.since ? l.sweep.nudgesSent : [];
-    const left = due.hours === 48 ? 'about three days remain before a five-day closure' : 'closure follows at five days of silence';
-    return { accept: true, plan: [note(`Friendly reminder (${due.hours}h without a response): the author's reply or update is still needed; ${left}. A comment, push or review reply restarts the silence clock.`)],
+    // W-17 (PRD section 5 [R]): a nudge lists what is still owed, the date the item closes and how to ask for an exemption. The date is the one the clock itself closes on: the start of the silence plus the configured close window.
+    const closeAt = iso(Date.parse(due.since) + cfg.closeAfterHours * HOURS); const n = l.review?.severities.length ?? 0;
+    const fw = l.obligations.find((o) => o.type === 'fix-window' && !o.satisfiedAt && !o.hold && Date.parse(o.dueAt) < Date.parse(closeAt));   // an earlier fix window closes the pull request first (the clock ranks it above silence)
+    const owed = `the author's reply to the review${l.review && n ? ` of \`${l.review.head.slice(0, 8)}\` (${n} finding${n === 1 ? '' : 's'})` : ''}`;
+    return { accept: true, plan: [note(`Friendly reminder (${due.hours}h without a response). Still owed: ${owed}. This pull request closes on ${closeAt} if the author has not commented by then; a comment from the author restarts that clock.${fw ? ` The fix window ends earlier, on ${fw.dueAt}: without the requested changes the pull request closes then, and a comment does not extend it.` : ''} To ask for an exemption, ask a maintainer to add the \`${c.policy.sweep!.keepOpenLabel}\` label.`)],
       apply: (led) => { led.sweep = { since: due.since, nudgesSent: [...new Set([...keep, due.hours])] }; } };
   }
   if (due.kind === 'close-silence' || due.kind === 'close-information') {

@@ -31,7 +31,7 @@ The package is `@taoc/warden` (private; nothing is published, tagged or activate
 ## 2. Create configuration (explicit, never overwritten)
 
 ```bash
-warden setup --create-config --repo OWNER/REPO --maintainers you,teammate --create-orders --create-labels
+warden setup --create-config --repo OWNER/REPO --maintainers you,teammate --create-orders --create-explanation --create-labels
 warden config validate --show-effective
 ```
 
@@ -40,6 +40,7 @@ Edit `.github/warden.yml` on the **default branch** (a pull request can never ch
 - `merge.factoryLogins`: the login that owns factory work (needed for Implement/Rework); `merge.automationLogins`: verified bots such as `dependabot[bot]`; identities are by login, never by label.
 - `verify.checks`: your repository's own checks, run by the trusted executor inside the boundary (for example `{id: unit, kind: test, command: node, args: [--test]}`). Without checks Implement and Rework refuse, because no evidence is possible.
 - `drafts.allowed` (default false): drafts are closed with an explanation and a way back.
+- `voice.contact` and `voice.explanation`: every Warden comment ends with how to reach a human maintainer and a link to one explanation of how Warden works, its clocks and how to appeal. Without `voice.contact` the line names the configured maintainers, without `@`. `voice.explanation` defaults to `.github/WARDEN.md`, which `warden setup --create-explanation` writes from your clocks; commit it to the default branch, or set an https URL such as a pinned issue.
 - `gates`: `blocker` is always on; `major`, `minor`, `nit` follow your choice. Orders in `.github/ORDERS.yaml` start narrow: with none, every merge goes to a maintainer **[verified]**.
 
 ## 3. Connect GitHub (protected, owner-only)

@@ -1,4 +1,4 @@
-import { voiced } from './voice.ts';
+import { footer, voiced } from './voice.ts';
 import { authorActivity, type SweepObs } from '../sweep/derive.ts';
 import type { Comment, Store } from '../github/store.ts';
 import { Anomaly, Crash, Faults, Fenced, NetworkError, Stopped, canonical, iso, sleep } from '../util.ts';
@@ -382,7 +382,8 @@ export class Writer {
       for (const a of e.add ?? []) await this.store.addLabel(i.item, a);
       for (const r of e.remove ?? []) await this.store.removeLabel(i.item, r);
     } else if (e.t === 'review' || e.t === 'check-run') {
-      const r = this.outgoingRules(); const texts = e.t === 'review' ? [e.body, ...e.comments.map((x) => x.body)] : [e.title, e.summary];
+      const r = this.outgoingRules(); const reviewBody = e.t === 'review' ? `${e.body}\n\n${footer(this.cfg.policy)}` : '';   // W-17: the review body carries the contact line and the link; inline comments belong to that review and do not repeat them
+      const texts = e.t === 'review' ? [reviewBody, ...e.comments.map((x) => x.body)] : [e.title, e.summary];
       for (const t of texts) { const why = checkOutgoingText(t, r); if (why) throw new OutgoingBlocked(why); }
       const sha = e.t === 'review' ? e.commitId : e.headSha;
       if ((await this.store.getPull(i.item)).head !== sha) throw new StaleMerge(`head moved before the ${e.t} was posted (reviewed ${sha.slice(0, 8)})`);   // bound to the reviewed head: never posted against another
@@ -390,13 +391,13 @@ export class Writer {
       if (e.t === 'review') {
         if (!this.store.createReview || !this.store.listReviews) throw new Error('this store cannot post reviews');
         const tag = `<!-- ${EFFECT_MARK}:${marker} -->`;
-        if (!(await this.store.listReviews(i.item)).some((x) => x.body.includes(tag))) { await this.store.createReview(i.item, { commitId: e.commitId, body: `${tag}\n${e.body}`, comments: e.comments }); if (this.faults.take('effect-reply-lost:review')) throw new NetworkError('reply lost after effect review'); }
+        if (!(await this.store.listReviews(i.item)).some((x) => x.body.includes(tag))) { await this.store.createReview(i.item, { commitId: e.commitId, body: `${tag}\n${reviewBody}`, comments: e.comments }); if (this.faults.take('effect-reply-lost:review')) throw new NetworkError('reply lost after effect review'); }
       } else {
         if (!this.store.createCheckRun || !this.store.listCheckRuns) throw new Error('this store cannot post check runs');
         if (!(await this.store.listCheckRuns(e.headSha)).some((x) => x.externalId === marker)) { await this.store.createCheckRun({ name: 'Warden review', headSha: e.headSha, conclusion: e.conclusion, title: e.title, summary: e.summary, externalId: marker }); if (this.faults.take('effect-reply-lost:check-run')) throw new NetworkError('reply lost after effect check run'); }
       }
     } else {
-      const text = voiced(e.text, i.origin, this.cfg.policy.voice);   // header (deterministic or AI-assisted) and signature, then checked as posted
+      const text = voiced(e.text, i.origin, this.cfg.policy.voice, footer(this.cfg.policy));   // header (deterministic or AI-assisted), contact line and explanation link (W-17), signature; then checked as posted
       const why = checkOutgoingText(text, this.outgoingRules()); if (why) throw new OutgoingBlocked(why);
       const tag = `<!-- ${EFFECT_MARK}:${i.opid}:${idx} -->`;
       const cs = await this.store.listComments(i.item);

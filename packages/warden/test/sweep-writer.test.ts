@@ -36,7 +36,10 @@ test('sweep through the writer: 48h nudge once, then five-day closure with expla
   assert.equal(f.length, 1); assert.deepEqual({ k: f[0].due.kind, h: (f[0].due as any).hours }, { k: 'nudge', h: 48 });
   assert.deepEqual((await submitAll(r, f)).submitted, [n]);
   await r.writer().drain();
-  assert.ok((await bodies(r, n)).some((b) => b.includes('Friendly reminder (48h')));
+  const nudge = (await bodies(r, n)).find((b) => b.startsWith('<!-- warden-effect') && b.includes('Friendly reminder (48h'))!;   // the ledger comment also embeds plan text
+  // W-17: the nudge lists what is owed, the close date (silence start + the configured five days), how to ask for an exemption, the contact line and the link
+  assert.match(nudge, /Still owed: the author's reply to the review\./); assert.ok(nudge.includes(`closes on ${new Date(T0 + 120 * HOUR).toISOString()}`), nudge);
+  assert.match(nudge, /ask a maintainer to add the `keep-open` label/); assert.match(nudge, /To reach a human maintainer: /); assert.match(nudge, /blob\/HEAD\/\.github\/WARDEN\.md/);
   assert.deepEqual((await ledgerOf(r, n)).sweep?.nudgesSent, [48]);
   assert.equal((await r.world.view('x').getIssue(n)).state, 'open');
   assert.deepEqual(await plan(r), [], 'the same nudge is not planned again');
@@ -192,4 +195,16 @@ test('unassign effect is confirmed against GitHub before acknowledgement', async
   await submitAll(r, await plan(r));
   const rep = await w.drain();
   assert.ok(!rep.processed.some((p) => p.result === 'applied'), JSON.stringify(rep.processed));
+});
+
+test('W-17: a nudge names the recorded review it waits on and its finding count, and says when a fix window closes the pull request before the silence clock', async () => {
+  const r = rig({ clocks: { fixWindowHours: 100 } }); at(r, 0);
+  const n = r.world.addIssue({ isPr: true, author: 'contrib1', title: 'fix thing' });
+  await seed(r, n, 'pr', { state: 'needs-author', attempts: { launchRetries: 0, reworkCycles: 0, contributorFixRounds: 1, review: 1 },
+    review: { head: 'a1b2c3d4e5f6', base: 'b', verdict: 'findings', severities: ['major', 'nit'], acceptedAt: new Date(T0).toISOString() },
+    obligations: [{ type: 'fix-window', startedAt: new Date(T0).toISOString(), dueAt: new Date(T0 + 100 * HOUR).toISOString(), source: 'blocking-review:1' }, { type: 'response', startedAt: new Date(T0).toISOString(), dueAt: new Date(T0 + 120 * HOUR).toISOString(), source: 'blocking-review:1' }] });
+  at(r, 50); await submitAll(r, await plan(r)); await r.writer().drain();
+  const nudge = (await bodies(r, n)).find((b) => b.startsWith('<!-- warden-effect') && b.includes('Friendly reminder (48h'))!;   // the ledger comment also embeds plan text
+  assert.match(nudge, /Still owed: the author's reply to the review of `a1b2c3d4` \(2 findings\)\./);
+  assert.ok(nudge.includes(`The fix window ends earlier, on ${new Date(T0 + 100 * HOUR).toISOString()}`), nudge);
 });

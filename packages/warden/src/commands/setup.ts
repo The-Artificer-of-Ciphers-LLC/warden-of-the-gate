@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { DEFAULT_WARDEN } from '../config/defaults.ts';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden } from '../config/load.ts';
 import { DRY_RUN_LABEL } from '../writer/control.ts';
+import { contactText, isUrl } from '../writer/voice.ts';
 import { ceilingPath, homeDir, joinRepo, openBackend, openStorage, str } from './common.ts';
 import type { Ctx, Result } from './common.ts';
 import { InstanceStorage } from '../storage/instance.ts';
@@ -35,6 +36,18 @@ export async function setup(c: Ctx): Promise<Result> {
   if (existsSync(wf)) add('config', w.ok ? 'ok' : 'warn', w.ok ? 'warden.yml valid' : w.errors.join('; '));
   if (existsSync(of)) add('orders', o.ok ? 'ok' : 'warn', o.ok ? 'ORDERS.yaml valid' : o.errors.join('; '));
 
+  // W-17: the explanation every Warden comment links. Its numbers come from the valid config, so it is written only once the config loads.
+  if (w.ok) {
+    const cfg = w.value!; const ex = cfg.voice.explanation;
+    if (isUrl(ex)) add('explanation', 'ok', `comments link ${ex} (setup does not read it)`);
+    else {
+      const file = joinRepo(c, ex); const cl = cfg.clocks;
+      const fill: Record<string, string> = { repository: cfg.repository, contact: contactText(cfg.maintainers, cfg.voice), nudge1: String(cl.responseNudgeHours[0]), nudge2: String(cl.responseNudgeHours[1]), closeDays: String(cl.responseCloseDays), reproductionDays: String(cl.reproductionDays), otherInfoDays: String(cl.otherInfoDays), deliveryHours: String(cl.initialDeliveryHours), fixWindowHours: String(cl.fixWindowHours), keepOpen: cfg.labels.keepOpen, drafts: cfg.drafts.allowed ? 'Draft pull requests are accepted.' : 'Draft pull requests are not accepted: a draft is closed with a note, and can be reopened once it is marked ready for review.' };
+      if (existsSync(file)) add(ex, 'exists-untouched', 'present; never overwritten (every Warden comment links it on the default branch)');
+      else if (!c.flags['create-explanation']) add(ex, 'missing', 'not present, and every Warden comment links it; re-run with --create-explanation to create the starter');
+      else { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, tpl('WARDEN.md').replace(/\{\{(\w+)\}\}/g, (m, k: string) => fill[k] ?? m), { flag: 'wx' }); add(ex, 'created', 'starter written from the configured clocks (review it, commit it to the default branch, and pin an issue that links it if wanted)'); }
+    }
+  }
   if (w.ok) {
     const cfg = w.value!; let st: InstanceStorage | null = null;
     try { st = openStorage(c, cfg.repository, true); add('local-state', 'ok', `protected instance directory ${st.dir} (0700; files 0600)`); }

@@ -28,7 +28,7 @@ import { StorageError, InstanceMismatch } from './storage/instance.ts';
 import { CredentialUnavailable } from './credentials/types.ts';
 
 const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION}, ORDERS.yaml schema v${ORDERS_SCHEMA_VERSION})
-  setup [--create-config --repo o/n --maintainers a,b] [--create-orders] [--create-labels] [--approve-ceiling]
+  setup [--create-config --repo o/n --maintainers a,b] [--create-orders] [--create-explanation] [--create-labels] [--approve-ceiling]
   config validate [--show-effective]
   run --task <intake|triage|claim|implement|review|rework|sweep|retro> [--dry-run] [--item N] [--lookup-clone DIR: triage and review sessions read the clone under ./repo]
   status [--json]                           (pilot gate, must-be-zero counters, measured budgets)

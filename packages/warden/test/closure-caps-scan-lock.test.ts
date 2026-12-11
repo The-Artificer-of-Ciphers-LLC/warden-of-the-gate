@@ -49,4 +49,8 @@ test('config: the closure cap keys validate; there is no default cap, a set valu
   const ok = (o: unknown) => validateWardenSchema({ schemaVersion: 1, repository: 'a/b', maintainers: ['m'], ...(o as object) }) === true;
   assert.equal(ok({ sweep: { maxClosuresPerRun: 0, maxClosuresPerDay: 3 } }), true); assert.equal(ok({ sweep: { maxClosuresPerRun: -1 } }), false); assert.equal(ok({ sweep: { other: 1 } }), false);
   assert.equal(ok({ sweep: { missedAfterHours: 12, workflow: 'sweep.yaml' } }), true); assert.equal(ok({ sweep: { missedAfterHours: 0 } }), false); assert.equal(ok({ sweep: { workflow: '../x.yml' } }), false);
+  // W-17: the contact line has no default text of its own (the maintainers are named); the explanation defaults to the starter path
+  assert.deepEqual(DEFAULT_WARDEN.voice, { style: 'neutral', signature: '', contact: undefined, explanation: '.github/WARDEN.md' });
+  assert.equal(ok({ voice: { contact: 'open a discussion', explanation: 'docs/warden.md' } }), true); assert.equal(ok({ voice: { explanation: 'https://github.com/a/b/issues/1' } }), true);
+  assert.equal(ok({ voice: { explanation: '../x.md' } }), false); assert.equal(ok({ voice: { explanation: '/abs.md' } }), false); assert.equal(ok({ voice: { explanation: 'http://x.example/a' } }), false); assert.equal(ok({ voice: { contact: '' } }), false);
 });

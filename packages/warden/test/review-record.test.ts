@@ -46,6 +46,7 @@ test('review-post: a recorded review is posted as ONE COMMENT review on the revi
   await r.writer().drain(); await r.writer().drain();
   assert.equal(r.world.reviews.length, 1); const rv = r.world.reviews[0];
   assert.equal(rv.commitId, 'a1b2c3d4e5f6'); assert.equal(rv.comments.length, 1); assert.equal(rv.comments[0].line, 2); assert.match(rv.body, /not an approval or a request for changes/); assert.match(rv.body, /src\/a\.ts:99/);
+  assert.match(rv.body, /\n\nTo reach a human maintainer: mention a maintainer in a comment here \(maint1, maint2\)\. \[How Warden works, its clocks and how to appeal\]\(https:\/\/github\.com\/acme\/widgets\/blob\/HEAD\/\.github\/WARDEN\.md\)\.$/, 'W-17: the review body carries the contact line and the link'); assert.equal(/To reach a human maintainer/.test(rv.comments[0].body), false, 'inline comments do not repeat it');
   assert.equal(r.world.checkRuns.length, 1); assert.equal(r.world.checkRuns[0].name, 'Warden review'); assert.equal(r.world.checkRuns[0].headSha, 'a1b2c3d4e5f6'); assert.equal(r.world.checkRuns[0].conclusion, 'action_required');
   assert.equal((await ledger(r, item)).reviewPosted?.head, 'a1b2c3d4e5f6');
   // the same review submitted again changes nothing
