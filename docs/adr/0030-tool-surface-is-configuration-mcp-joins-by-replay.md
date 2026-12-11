@@ -67,6 +67,10 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 
 `packages/warden/src/runner/tool-surface.ts` records the descriptor (sorted tool names, servers, digest) in review and Triage provenance (`surface`) and in the configuration key (`toolSurface`). `runValidated` refuses before any session when a runner's preflight reports a live tool or server that is not on the request's surface. The OpenCode runner does not yet report a live surface (whether it can is unverified), so that check is exercised with fakes only. Implement, Rework and Retro sessions are covered by the preflight check but write no provenance record. The replay manifest key carries no surface yet. No MCP is adopted.
 
+## Evidence added 2026-12-11
+
+[Pinner (Exa), "What Your AI Doesn't Know"](../research/VIDEO-4P4T9fvAsmA-AGENT-SEARCH-KNOWLEDGE-LAYER-2026-12-11.md) argues that a model's knowledge is out of date and that a search tool helps. It is a vendor talk on the vendor's own benchmark, so it shows no effect for Warden's tasks. If a search or documentation tool is ever proposed, it joins by this route (recorded surface, replay with and without). Its egress would be a separate boundary decision for the owner (ADR 0004; the shortlist rejected hosted Context7 for that reason). Proposal only; nothing here is decided.
+
 ## Owner decision
 
 Pending. The three proposals remain open for owner review.
