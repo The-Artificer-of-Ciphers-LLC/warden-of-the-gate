@@ -90,7 +90,7 @@ export const DEFAULT_WARDEN = {
   approvals: { actionExpiryHours: undefined as number | undefined, requireIndependentApprover: true },
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },
   retention: { transcriptDays: undefined as number | undefined, securityAuditDays: undefined as number | undefined },
-  inbox: { inboxIssue: 1, controlIssue: 2, /** W-13 (PRD section 4 [R]): the numeric GitHub user ids allowed to author ledger and receipt comments (the App's own id, as GitHub's `user.id`). No default: an id belongs to one installation. Unset, the author is not pinned and `warden status` says so. */ ledgerAuthorIds: undefined as number[] | undefined, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
+  inbox: { inboxIssue: 1, controlIssue: 2, /** W-13 (PRD section 4 [R]): the numeric GitHub user ids allowed to author ledger and receipt comments (the App's own id, as GitHub's `user.id`). No default: an id belongs to one installation. Unset, the author is not pinned and `warden status` says so. */ ledgerAuthorIds: undefined as number[] | undefined, /** W-13 (PRD section 4 [R]): the numeric GitHub user ids of Warden's own App. An event whose sender is one of them, or a ledger author, never starts Warden work. No default. Unset, the sender is compared by login. */ appUserIds: undefined as number[] | undefined, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
   /** ADR 0018 scorecard: empty, every key absent until the maintainer sets it. */
   scorecard: {} as ScorecardConfig,
   mode: 'shadow',
