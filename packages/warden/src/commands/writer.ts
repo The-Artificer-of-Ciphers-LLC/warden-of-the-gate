@@ -19,7 +19,7 @@ export async function journalReconcile(c: Ctx): Promise<Result> {
   const be = openBackend(c, cfg); const store = be.open('submit');
   if (!store) return { code: 4, data: {}, text: `journal: ${be.unavailable}; pending operations remain durable` };
   const writers = (str(c.flags, 'writer-identities') ?? (be.name === 'sim' ? WRITER_LOGIN : 'github-actions[bot]')).split(',');
-  const report = await reconcileJournal(store, cfg.inbox.inboxIssue, new Journal(st.journalPath), writers, cfg.inbox.maxIntentBytes);
+  const report = await reconcileJournal(store, cfg.inbox.inboxIssue, st.journal(), writers, cfg.inbox.maxIntentBytes);
   return { code: 0, data: { ...report }, text: `journal: ${report.resubmitted} resubmitted, ${report.adopted} adopted, ${report.acked} acknowledged` };
 }
 
@@ -43,7 +43,7 @@ export async function writerDrain(c: Ctx): Promise<Result> {
   const st = optStorage(c, cfg.repository); let corpus = 0;
   if (st) {
     for (const d of rep.decisions) if (st.recordDecision(d as never)) corpus++;
-    if (existsSync(st.journalPath)) { const sub = be.open('submit'); if (sub) await reconcileJournal(sub, cfg.inbox.inboxIssue, new Journal(st.journalPath), w.cfg.writerIdentities, pol.maxIntentBytes); }
+    if (existsSync(st.journalPath)) { const sub = be.open('submit'); if (sub) await reconcileJournal(sub, cfg.inbox.inboxIssue, st.journal(), w.cfg.writerIdentities, pol.maxIntentBytes); }
   }
   const counts = rep.processed.reduce<Record<string, number>>((a, p) => ({ ...a, [p.result]: (a[p.result] ?? 0) + 1 }), {});
   const text = `writer ${rep.env}/${rep.holder} epoch ${rep.epoch}: ${rep.processed.length} processed ${JSON.stringify(counts)}; pending after: ${rep.pendingAfter.length}; repairs ${rep.repairs}; creates ${rep.creates}${rep.halted ? `\nHALTED (${rep.halted}): ${rep.haltReason ?? ''}` : ''}${corpus ? `\n${corpus} decision(s) added to the local decision corpus` : ''}`;
@@ -71,7 +71,7 @@ export async function eventHandle(c: Ctx): Promise<Result> {
   const body = kind === 'claim' ? { claimant: { kind: 'contributor', id: ev.comment.user.login } } : payload;   // a claim is ALWAYS for the commenter, taken from GitHub's identity, never from text
   const origin: Origin = kind === 'claim' || kind === 'release' ? 'deterministic' : 'maintainer';
   const intent = makeIntent({ v: 1, kind, repo: cfg.repository, item: ev.issue.number, itemKind, origin, source: { kind: 'gh-comment', id: String(ev.comment.id), observedAt: ev.comment.created_at ?? new Date(c.now()).toISOString() }, actor: ev.comment.user.login, payload: body });
-  const st = optStorage(c, cfg.repository); const j = st ? new Journal(st.journalPath) : null;
+  const st = optStorage(c, cfg.repository); const j = st ? st.journal() : null;
   const { commentId } = await submit(sub, cfg.inbox.inboxIssue, intent, j, undefined, cfg.inbox.maxIntentBytes);
   let drained: unknown;
   if (c.flags.drain) drained = (await writerDrain(c)).data;

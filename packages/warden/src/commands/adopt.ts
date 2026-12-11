@@ -29,7 +29,7 @@ export async function adopt(c: Ctx): Promise<Result> {
   if (!c.flags.confirm) return { code: 2, data: { wouldAdopt: chk.chosen.map((i) => i.item) }, text: `adopt: ${chk.chosen.length} item(s) selected (${chk.chosen.map((i) => '#' + i.item).join(', ')}); re-run with --confirm to submit. Each gets a published adoption notice and new clocks from that notice.` };
   const sub = be.open('submit'); if (!sub) return { code: 4, data: {}, text: `adopt blocked: ${be.unavailable}` };
   const operator = str(c.flags, 'as') ?? cfg.operators[0] ?? cfg.maintainers[0];
-  let journal: Journal | null = null; let st; try { st = openStorage(c, cfg.repository); journal = new Journal(st.journalPath); } catch { /* Actions-side: no local state */ }
+  let journal: Journal | null = null; let st; try { st = openStorage(c, cfg.repository); journal = st.journal(); } catch { /* Actions-side: no local state */ }
   const { receipt } = await submitAdoption(sel, inv, cfg, { submitStore: sub, inboxIssue: cfg.inbox.inboxIssue, now: c.now(), operator, journal });
   const file = st ? st.path(`adoption-receipt-${receipt.at.replace(/[:.]/g, '-')}.json`) : undefined; if (st && file) st.writeJson(file, receipt);
   return { code: 0, data: { receipt, receiptFile: file }, text: `adopt: ${receipt.submitted.length} item(s) submitted to the writer inbox (inventory ${receipt.inventoryDigest}); the writer decides each and posts the adoption notice${file ? `; receipt saved to ${file}` : ''}. Run \`warden writer drain\` to process.` };

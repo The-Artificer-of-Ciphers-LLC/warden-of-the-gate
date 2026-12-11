@@ -13,7 +13,7 @@ import { iso } from '../util.ts';
  *  payload (never by text). Missing a doorbell loses nothing: the sweep and claim tasks are the backstop. The writer decides every intent. */
 export async function handleOtherEvent(c: Ctx, cfg: WardenConfig, name: string, ev: any): Promise<Result> {
   const be = openBackend(c, cfg); const sub = be.open('submit'); if (!sub) return { code: 4, data: {}, text: `event: cannot submit: ${be.unavailable}` };
-  const pol = buildPolicy(cfg, null); let journal: Journal | null = null; try { journal = new Journal(openStorage(c, cfg.repository).journalPath); } catch { /* Actions-side */ }
+  const pol = buildPolicy(cfg, null); let journal: Journal | null = null; try { journal = openStorage(c, cfg.repository).journal(); } catch { /* Actions-side */ }
   const now = c.now(); const done = (what: string, data: Record<string, unknown> = {}): Result => ({ code: 0, data: { handled: name, action: ev.action, what, ...data }, text: `event ${name}/${ev.action}: ${what}` });
   const base = { submitStore: sub, inboxIssue: cfg.inbox.inboxIssue, now, journal };
   const send = async (core: Omit<IntentCore, 'v' | 'repo' | 'origin'> & { origin?: IntentCore['origin'] }) => { const it = makeIntent({ v: 1, repo: cfg.repository, origin: 'deterministic', ...core }); await submit(sub, cfg.inbox.inboxIssue, it, journal, undefined, pol.maxIntentBytes); return it.opid; };

@@ -26,7 +26,7 @@ export async function status(c: Ctx): Promise<Result> {
   out.policySource = cfgs.trusted;   // PRD §3 trusted base: where the policy in force came from, and policy files whose working-tree copy is NOT in force
   const local = readLocalStop(st); out.localStop = local;
   out.credentials = { automation: cfg.credentials.automation, controller: readPersistedCredentialStatus(st.credentialsDir, now), ceiling: existsSync(st.path('ceiling.json')) ? 'present' : 'absent' };
-  const j = existsSync(st.journalPath) ? new Journal(st.journalPath) : null;
+  const j = existsSync(st.journalPath) ? st.journal() : null;
   out.journal = { unacked: j ? j.unacked().map((e) => ({ opid: e.opid, state: e.state, since: e.at })) : [] };
   out.decisionsRecorded = st.decisions().length;
   // ADR 0036 d4: reports sessions made, by kind; never an item failure. A `tool-failure` or `environment` report from a run whose endpoint also failed is counted with that outage, not here.

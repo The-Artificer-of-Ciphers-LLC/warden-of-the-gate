@@ -26,7 +26,7 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
   const kv = pausesOf(ledger);
   const submitOne = async (core: IntentCore) => {
     const sub2 = be.open('submit'); if (!sub2) throw new Error(`no submit identity: ${be.unavailable}`);
-    let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
+    let journal: Journal | null = null; try { journal = st.journal(); } catch { /* none */ }
     await submit(sub2, cfg.inbox.inboxIssue, makeIntent(core), journal, undefined, pol.maxIntentBytes);
   };
   if (sub === 'list') {
