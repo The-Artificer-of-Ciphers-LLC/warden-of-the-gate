@@ -79,6 +79,14 @@ test('setup: reports prerequisites, creates only explicitly approved missing sta
   assert.ok(r.data.checks.some((c: any) => c.name === 'labels' && c.status === 'missing'));
   const w0 = e.worldJson().labels.length; r = await e.json('setup', '--create-labels'); assert.ok(e.worldJson().labels.length > w0); r = await e.json('setup', '--create-labels'); assert.ok(r.data.checks.find((c: any) => c.name === 'labels').status === 'ok');
   assert.equal(e.worldJson().issues.length, 2, 'setup creates no issues and adopts nothing');
+  // W-17: the starter explanation is written only on its own flag, from the configured clocks, and never overwritten
+  assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'missing'); assert.ok(!existsSync(join(e.repo, '.github/WARDEN.md')));
+  r = await e.json('setup', '--create-explanation'); assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'created');
+  const ex = e.read('.github/WARDEN.md'); assert.equal(/\{\{/.test(ex), false, 'every placeholder is filled');
+  assert.match(ex, /maintainers of acme\/widgets/); assert.match(ex, /To reach a human maintainer: mention a maintainer in a comment here \(maint1\)\./); assert.match(ex, /A reminder at 48 hours and at 72 hours\. The pull request is closed after 5 days/); assert.match(ex, /closed after 14 days/); assert.match(ex, /closed after 28 days/); assert.match(ex, /`keep-open` label/);
+  e.write('.github/WARDEN.md', ex + '\nowner edit\n'); r = await e.json('setup', '--create-explanation'); assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'exists-untouched'); assert.match(e.read('.github/WARDEN.md'), /owner edit/);
+  e.write('.github/warden.yml', e.read('.github/warden.yml') + '\nvoice:\n  explanation: https://github.com/acme/widgets/issues/1\n'); r = await e.json('setup');
+  assert.equal(r.data.checks.find((c: any) => c.name === 'explanation').status, 'ok');
 });
 
 test('config validate: malformed, unsupported version, unknown keys, unsafe defaults, conflicts, self-authorizing policy', async () => {

@@ -48,7 +48,8 @@ export const DEFAULT_WARDEN = {
     keepOpen: 'keep-open',
     urgent: 'urgent',
   },
-  voice: { style: 'neutral', signature: '' },
+  /** W-17 (PRD section 5 [R]): `contact` is how to reach a human maintainer (not set: the comment names the configured maintainers, without `@`). `explanation` is what every comment links: an https URL or a path in the repository, linked on the default branch. */
+  voice: { style: 'neutral', signature: '', contact: undefined as string | undefined, explanation: '.github/WARDEN.md' },
   /** Closure caps for one sweep run and per calendar day (UTC): none by default; a configured value still defers the excess and reports it. */
   /** W-16 (PRD section 5 [R]): `missedAfterHours` is the age of the last successful sweep past which `warden status` reports the schedule as missed. No default: no number is set until the owner sets one (2026-11-29 limits ruling). `workflow` is the sweep workflow's file name, whose run history status reads. */
   sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined, missedAfterHours: undefined as number | undefined, workflow: 'warden-sweep.yml' },

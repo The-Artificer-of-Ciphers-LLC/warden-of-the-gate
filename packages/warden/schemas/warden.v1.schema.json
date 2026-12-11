@@ -73,7 +73,9 @@
         },
         "signature": {
           "type": "string"
-        }
+        },
+        "contact": { "type": "string", "minLength": 1, "description": "W-17: how to reach a human maintainer, closing the sentence 'To reach a human maintainer: ...'. Not set: the comment names the configured maintainers without @." },
+        "explanation": { "type": "string", "pattern": "^(https://\\S+|(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+)$", "description": "W-17: the explanation every Warden comment links: an https URL or a path in the repository (linked on the default branch)." }
       }
     },
     "review": {
