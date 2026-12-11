@@ -1,5 +1,7 @@
 # Warden build backlog (2026-11-27)
 
+> The current MVP order of work is [MVP-PLAN-2026-12-09](MVP-PLAN-2026-12-09.md); this file and tracking issue #63 remain the item lists.
+
 Derived from [the implementation plan](../prd/0001-warden-of-the-gate.implementation-plan.md) (P0 to P7), the PRD's owner rulings and ADRs 0001 to 0024, measured against the repository by [the gap inventory](GAP-INVENTORY-2026-11-27.md) (143 requirement rows; basis `main` 8e5edc4). Row IDs such as `P3.7` or `X.2` are the inventory's. This file orders the work; it adds no product requirement.
 
 ## Rules for executing it

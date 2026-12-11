@@ -1,5 +1,7 @@
 # MVP restart plan (2026-12-05)
 
+> **Superseded by [MVP-PLAN-2026-12-09](MVP-PLAN-2026-12-09.md).** Kept as history: its work packages are built except WP-9 steps 2 to 4 and WP-14, and its owner decisions carry forward there.
+
 Basis: main cf5f81d (PR 193 merged) plus uncommitted docs in the working tree. Planning only; nothing here is built. Executable by independent worker agents (sonnet level). Sources are cited as `file:line` on main; "triage" means the per-issue backlog triage of 2026-12-04 (58 W-issues, scratchpad copy `/private/tmp/claude-501/s/252143409228/scratchpad/backlog-triage.md`).
 
 Not read in full for this plan: TALK-FRIEDMAN/JAIN/KUMAR/CEFALU bodies (their effect is taken from the PRD [F]/[J] text, ADR 0015/0032 and the SUMMARY "Validation pass 2026-12-04"), AGENT-HARNESS-EVALUATION, REPLAY-AGREEMENT-CAUSES, the implementation plan P0-P7 bodies. A worker that touches those areas reads them first.
