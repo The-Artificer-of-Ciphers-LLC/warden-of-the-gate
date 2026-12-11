@@ -7,6 +7,7 @@ import { Journal, submit } from '../writer/journal.ts';
 import { LEDGER_MARK, makeIntent, parseLedger } from '../writer/protocol.ts';
 import type { IntentCore } from '../writer/protocol.ts';
 import { loadConfigs, openBackend, openStorage, str } from './common.ts';
+import { DEFAULT_MAX_OUTGOING_CHARS, checkOutgoingText } from '../writer/outgoing.ts';
 import type { Ctx, Result } from './common.ts';
 import { writerDrain } from './writer.ts';
 
@@ -65,7 +66,10 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
   const replay = readReplayReports(st.path('replay')).filter((x) => x.report.model === r.lifted.model && !x.report.synthetic).map((x) => x.file).at(-1) ?? 'unknown';
   try {
     // The maintainer's own comment is the proof: it is posted with the maintainer's session (on GitHub, the one `--operator-auth gh` proved), and the writer accepts the lift only if GitHub names that actor as its author.
-    const posted = await reader.createComment(cfg.inbox.controlIssue, liftComment(target, replay));
+    // W-12 (issue 73): this comment is posted outside the writer, so it is checked here by the writer's own text rules; a failing one is not posted and the pause stays in force.
+    const text = liftComment(target, replay); const unsafe = checkOutgoingText(text, { maxChars: DEFAULT_MAX_OUTGOING_CHARS, mentionable: new Set(cfg.maintainers.map((m) => m.toLowerCase())), labels: new Set() });
+    if (unsafe) { st.securityAudit('outgoing-blocked', { where: 'model-pause lift comment', reason: unsafe }); return { code: 1, data: { blocked: unsafe }, text: `model-pause lift: the lift comment was not posted (outgoing check: ${unsafe}); the pause stays in force` }; }
+    const posted = await reader.createComment(cfg.inbox.controlIssue, text);
     if (posted.author.toLowerCase() !== actor.toLowerCase()) return { code: 4, data: {}, text: `model-pause lift: the session that posted the lift is ${posted.author}, not the selected maintainer ${actor}; the pause stays in force` };
     await submitOne(liftIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...target, actor: posted.author, replay, comment: { id: posted.id, createdAt: posted.createdAt } }));
   }
