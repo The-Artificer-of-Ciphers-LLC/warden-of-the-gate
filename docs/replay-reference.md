@@ -138,6 +138,34 @@ when it was accepted, found every known defect, made no false finding and, where
 a mutation report, judged it as expected. A regression drop is shown as a pause request
 only when `scorecard.pauses` lists `model-regression`; the report does not submit it.
 
+### Process scorecard (W-41, ADR 0018)
+
+`warden metrics` also judges the newest replay report of each configuration and set
+against the earlier comparable ones, on three rates: `replay-accepted`,
+`replay-triage-agreement` and `replay-review-pass`. For each it shows:
+
+- the rate with a 95% interval clustered by case, and the previous run's rate;
+- the baseline median and MAD over the `scorecard.baselineRuns` reports before the
+  newest, and the modified z-score (beyond 3.5 is marked an outlier);
+- a p-chart: centre from those baseline reports, limits for the newest report's size;
+- an EWMA over the baseline rates followed by the newest, when `scorecard.ewma.lambda`
+  and `scorecard.ewma.L` are set. Its mean and spread are the baseline rates' mean and
+  sample standard deviation;
+- the metric's `scorecard.limits` entry. A limit is breached only when the pooled rate
+  over the newest `baselineRuns` reports and over the newest `shortWindowRuns` reports
+  both cross it.
+
+Nothing has a default. A value that cannot be judged reads "insufficient data" with
+the reason, such as no minimum sample or no baseline window configured.
+`scorecard.minSample` counts cases. The composite is the weighted sum of the rates
+(`scorecard.weights`), shown with its terms and with the verdict under equal weights.
+It is a summary and never pauses anything.
+
+`warden model-pause raise` submits a pause request for each breach of a metric listed
+in `scorecard.pauses`, and for a regression drop when `model-regression` is listed. A
+model already paused is skipped, and a synthetic set never pauses. The command is run
+by hand.
+
 ### Mutation cases (W-32, ADR 0016)
 
 A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the

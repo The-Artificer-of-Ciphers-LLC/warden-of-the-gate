@@ -1,6 +1,7 @@
 import { existsSync, renameSync } from 'node:fs';
 import { buildPolicy } from '../config/snapshot.ts';
-import { familyFromConfig, fileModelPauseKV, liftComment, liftIntent, liftPause, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
+import { familyFromConfig, fileModelPauseKV, liftComment, liftIntent, liftPause, pauseFor, pauseIntent, pausedModels, pausesOf, readReplayReports } from '../merge/model-pause.ts';
+import { modelScorecards, processScorecards, regressionBreaches } from '../metrics/model-scorecard.ts';
 import type { ModelPause } from '../merge/model-pause.ts';
 import { Journal, submit } from '../writer/journal.ts';
 import { LEDGER_MARK, makeIntent, parseLedger } from '../writer/protocol.ts';
@@ -14,7 +15,7 @@ import { writerDrain } from './writer.ts';
  *  that model written after the pause must be on record in this instance's replay directory, and the lift is then submitted as a `model-pause-lift` intent: the pause ends when a writer applies it (`--drain` runs one now), never before.
  *  `migrate` moves the entries of the retired local `model-pauses.json` onto the ledger (keeping their original times) and retires the file. Until then a writer refuses every merge, because it cannot show the file's pauses are not in force. */
 export async function modelPause(c: Ctx, sub: string): Promise<Result> {
-  if (sub !== 'list' && sub !== 'lift' && sub !== 'migrate') return { code: 2, data: {}, text: 'model-pause: use `list`, `lift --model ID | --family NAME [--as LOGIN --operator-auth gh] [--drain]` or `migrate [--drain]`' };
+  if (sub !== 'list' && sub !== 'lift' && sub !== 'migrate' && sub !== 'raise') return { code: 2, data: {}, text: 'model-pause: use `list`, `raise [--drain]`, `lift --model ID | --family NAME [--as LOGIN --operator-auth gh] [--drain]` or `migrate [--drain]`' };
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'model-pause: configuration invalid:\n' + cfgs.errors.join('\n') };
   const cfg = cfgs.warden; const st = openStorage(c, cfg.repository, false); const be = openBackend(c, cfg); const pol = buildPolicy(cfg, cfgs.orders);
   const legacyPath = st.path('model-pauses.json'); const legacy = existsSync(legacyPath) ? Object.values(fileModelPauseKV(st).read()?.paused ?? {}) : [];
@@ -31,6 +32,17 @@ export async function modelPause(c: Ctx, sub: string): Promise<Result> {
     const paused = pausedModels(kv);
     const note = legacy.length ? `\n${legacy.length} pause(s) in the retired local model-pauses.json are NOT in force and block every merge until \`warden model-pause migrate\`: ${legacy.map((p) => p.model).join(', ')}` : '';
     return { code: 0, data: { paused, legacy }, text: (paused.length ? paused.map((p) => `${p.family ? `family ${p.family} (raised by ${p.model})` : p.model}: paused ${p.at} (${p.trigger}) ${p.reason}`).join('\n') : 'no model is paused') + note };
+  }
+  // W-41 and W-42 (issues 101, 102; "A limit breach feeds W-40"): `raise` submits a `model-pause` intent for every scorecard breach the replay reports on record show, for the metrics `scorecard.pauses` lists. A model already paused is skipped.
+  // It is run by hand: nothing calls it after a replay. A synthetic set never pauses, and with no `scorecard.pauses` nothing can.
+  if (sub === 'raise') {
+    const reports = readReplayReports(st.path('replay')); const found = [...processScorecards(reports, cfg.scorecard).flatMap((s) => s.breaches), ...regressionBreaches(modelScorecards(reports, { minSample: cfg.scorecard.minSample, graduateAfterPasses: cfg.scorecard.graduateAfterPasses }), cfg.scorecard.pauses)];
+    const fam = familyFromConfig(cfg); const seen = new Set<string>(); const raised: typeof found = []; const skipped: string[] = [];
+    try { for (const b of found) { if (pauseFor(kv, b.model, fam)) { skipped.push(`${b.model} (${b.trigger}): already paused`); continue; } if (seen.has(b.model)) { skipped.push(`${b.model} (${b.trigger}): a pause of this model was requested by this command for another breach`); continue; } seen.add(b.model); await submitOne(pauseIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, model: b.model, trigger: b.trigger, reason: b.reason, evidence: b.evidence, now: c.now(), actor: 'warden-scorecard' })); raised.push(b); } }
+    catch (e) { return { code: 4, data: { raised, skipped }, text: `model-pause raise: ${(e as Error).message}` }; }
+    if (raised.length) st.securityAudit('model-pause-raised', { models: raised.map((b) => b.model), triggers: raised.map((b) => b.trigger) });
+    if (c.flags.drain && raised.length) await writerDrain(c);
+    return { code: 0, data: { raised, skipped }, text: [raised.length ? raised.map((b) => `model-pause: pause of ${b.model} requested (${b.trigger}): ${b.reason}`).join('\n') + '\nA pause is in force when a writer applies it (`warden writer drain`).' : `model-pause raise: no scorecard breach to raise${cfg.scorecard.pauses?.length ? '' : ' (no metric is listed in scorecard.pauses, so nothing can pause)'}`, ...skipped.map((x) => `skipped ${x}`)].join('\n') };
   }
   if (sub === 'migrate') {
     if (!legacy.length) return { code: 0, data: { migrated: 0 }, text: 'model-pause: no local model-pauses.json entries to migrate' };

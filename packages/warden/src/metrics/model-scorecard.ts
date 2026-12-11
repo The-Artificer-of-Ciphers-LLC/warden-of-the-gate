@@ -1,7 +1,8 @@
 import type { CaseResult, CaseTier } from '../replay/replay.ts';
 import type { StoredReport } from './pilot.ts';
-import { clusteredInterval } from './scorecard.ts';
-import type { Insufficient, Interval, ScorecardBreach } from './scorecard.ts';
+import { breachesToPause, clusteredInterval, composite, ewma, judgeMetric, lowVolume, pChart } from './scorecard.ts';
+import type { Composite, Direction, EwmaPoint, Insufficient, Interval, JudgedMetric, PChartPoint, ScorecardBreach, ScoredItem, WindowVerdict } from './scorecard.ts';
+import type { ScorecardConfig } from '../config/defaults.ts';
 import { configurationKeyText } from '../config/profile.ts';
 
 /** The model scorecard (W-42, issue 102; ADR 0018 "Model scorecard", decided 2026-11-27). Pure functions over the replay reports an instance already holds: nothing is run, read from disk or submitted here.
@@ -35,16 +36,21 @@ const tierScore = (cases: readonly CaseScore[], minSample: number | undefined): 
 };
 const mean = (xs: number[]) => xs.reduce((a, x) => a + x, 0) / xs.length;
 
-/** One scorecard per (configuration, set, set contents), in order of first report. A report with no configuration key is grouped by its model id alone and says so (`configuration: null`). Reports of one set name whose
- *  contents differ (another `setSha256`) are different scorecards: their cases are not the same cases. */
-export function modelScorecards(records: readonly ReportRecord[], o: { minSample: number | undefined; graduateAfterPasses: number | undefined }): ModelScore[] {
+/** The reports grouped into runs that can be compared (ADR 0018: "prior comparable runs (same repository class, model and task contract)"): same configuration key, model, set name and set contents; each group oldest first, groups in order of first report. */
+export function comparableRuns(records: readonly ReportRecord[]): ReportRecord[][] {
   const groups = new Map<string, ReportRecord[]>();
   for (const r of [...records].sort((a, b) => a.at - b.at)) {
     const rep = r.report; if (!rep || !Array.isArray(rep.results) || typeof rep.set !== 'string') continue;
     const sha = (rep as { execution?: { setSha256?: unknown } }).execution?.setSha256; const key = JSON.stringify([rep.configurationKey?.digest ?? null, rep.model ?? null, rep.set, typeof sha === 'string' ? sha : null]);
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
-  return [...groups.values()].map((rs): ModelScore => {
+  return [...groups.values()];
+}
+
+/** One scorecard per (configuration, set, set contents), in order of first report. A report with no configuration key is grouped by its model id alone and says so (`configuration: null`). Reports of one set name whose
+ *  contents differ (another `setSha256`) are different scorecards: their cases are not the same cases. */
+export function modelScorecards(records: readonly ReportRecord[], o: { minSample: number | undefined; graduateAfterPasses: number | undefined }): ModelScore[] {
+  return comparableRuns(records).map((rs): ModelScore => {
     const first = rs[0].report; const sha = (first as { execution?: { setSha256?: unknown } }).execution?.setSha256; const byCase = new Map<string, CaseScore & { costs: Cost[] }>();
     for (const r of rs) for (const c of r.report.results) {
       if (!ran(c)) continue; let s = byCase.get(c.id); if (!s) { s = { id: c.id, kind: c.kind, tier: c.tier ?? null, trials: [], passes: 0, passAll: false, costs: [] }; byCase.set(c.id, s); }
@@ -102,5 +108,56 @@ export function modelScorecardLines(scores: readonly ModelScore[], compared: rea
     ...(s.capability ? ['insufficient' in s.graduation ? `  capability cases ready for the regression set: not judged (${s.graduation.reason})` : `  capability cases ready for the regression set (passed the latest ${s.graduation.after} trials): ${s.graduation.ready.join(', ') || 'none'}`] : [])]),
     ...compared.flatMap((c) => [` paired on "${c.set}", ${c.sharedCases} shared case(s): [${c.a}] minus [${c.b}]: ${'insufficient' in c.passRate ? `insufficient data (${c.passRate.reason})` : `pass rate difference ${pct(c.passRate.mean)}, 95% interval ${pct(c.passRate.lo)} to ${pct(c.passRate.hi)}`}`,
       'insufficient' in c.cost ? `  cost: not compared (${c.cost.reason})` : `  cost on the ${c.cost.bothPassed} case(s) both passed in every trial, mean per trial: ${round(c.cost.a)} against ${round(c.cost.b)}`]),
-    ...breaches.map((b) => ` would pause ${b.model} (${b.trigger}): ${b.reason}; not submitted by this report`)];
+    ...breaches.map((b) => ` would pause ${b.model} (${b.trigger}): ${b.reason}; not submitted by this report (submit with \`warden model-pause raise\`)`)];
+}
+
+/** The weighted, robust process scorecard wired to data (W-41, issue 101; ADR 0018 "Weighted, robust scorecard"). The statistics are metrics/scorecard.ts; this feeds them the replay reports, the "synthetic work" the ADR names for low volume.
+ *  The rates Warden records per run today are replay rates, so those are the metrics. One scorecard per group of comparable runs; the newest report is the run being judged.
+ *  What ADR 0018 leaves to the caller is fixed here and said in the output, never hidden:
+ *  - baseline: the values of the `scorecard.baselineRuns` reports before the newest one. Unset: no baseline, and the card says so.
+ *  - p-chart: centre from those baseline reports, limits for the newest report's own size.
+ *  - the two windows on a configured limit: the pooled rate over the newest `baselineRuns` reports (long) and over the newest `shortWindowRuns` reports (short), each compared with the limit. A limit with either window unset is never breached.
+ *  - EWMA: mean and sample standard deviation of the baseline reports' rates; the series is those rates followed by the newest. Needs `scorecard.ewma.lambda` and `L` and two baseline reports.
+ *  `scorecard.minSample` counts cases. */
+export const PROCESS_METRICS: ReadonlyArray<{ id: string; direction: Direction; what: string; of: (r: CaseResult) => boolean; hit: (r: CaseResult) => boolean }> = [
+  { id: 'replay-accepted', direction: 'higher-better', what: 'cases whose result was accepted', of: () => true, hit: (r) => r.outcome === 'accepted' },
+  { id: 'replay-triage-agreement', direction: 'higher-better', what: 'triage cases accepted and matched', of: (r) => r.kind === 'triage', hit: casePassed },
+  { id: 'replay-review-pass', direction: 'higher-better', what: 'review cases accepted with every known defect found and no false finding', of: (r) => r.kind === 'review', hit: casePassed }];
+export interface ProcessMetric extends JudgedMetric { what: string; runs: number; baselineRuns: number; chart: PChartPoint | Insufficient; drift: EwmaPoint | Insufficient; windows: { long: WindowVerdict; short: WindowVerdict } | null }
+export interface ProcessScore { model: string | null; configuration: string | null; configurationText: string | null; set: string; synthetic: boolean; reports: string[]; judged: string; metrics: ProcessMetric[]; /** A summary, never a gate (ADR 0018). */ composite: Composite | Insufficient; breaches: ScorecardBreach[] }
+
+export function processScorecards(records: readonly ReportRecord[], cfg: ScorecardConfig): ProcessScore[] {
+  const why = (reason: string): Insufficient => ({ insufficient: true, reason });
+  return comparableRuns(records).map((rs): ProcessScore => {
+    const first = rs[0].report; const model = first.model ?? null; const synthetic = rs.some((r) => r.report.synthetic);
+    const metrics = PROCESS_METRICS.flatMap((m): ProcessMetric[] => {
+      const runs = rs.map((r) => { const cs = r.report.results.filter((c) => ran(c) && m.of(c)); const items: ScoredItem[] = cs.map((c) => ({ score: m.hit(c) ? 1 : 0, cluster: c.id })); return { items, n: items.length, events: items.filter((i) => i.score === 1).length }; }).filter((r) => r.n > 0);
+      if (!runs.length) return [];
+      const rate = (r: { events: number; n: number }) => r.events / r.n; const cur = runs[runs.length - 1]; const prior = runs.slice(0, -1); const base = cfg.baselineRuns === undefined ? [] : prior.slice(-cfg.baselineRuns);
+      const noBase = cfg.baselineRuns === undefined ? 'no baseline window configured (scorecard.baselineRuns)' : 'no earlier comparable run';
+      const limit = cfg.limits?.[m.id]; const pooled = (xs: typeof runs): WindowVerdict => { const n = xs.reduce((a, r) => a + r.n, 0); const p = xs.reduce((a, r) => a + r.events, 0) / n; return lowVolume(n, cfg.minSample) ?? { out: m.direction === 'higher-better' ? p < (limit as number) : p > (limit as number) }; };
+      const windows = limit === undefined ? null : cfg.baselineRuns === undefined || cfg.shortWindowRuns === undefined ? { long: why('no long window configured (scorecard.baselineRuns)'), short: why('no short window configured (scorecard.shortWindowRuns)') } : { long: pooled(runs.slice(-cfg.baselineRuns)), short: pooled(runs.slice(-cfg.shortWindowRuns)) };
+      const judged = judgeMetric({ id: m.id, direction: m.direction, weight: cfg.weights?.[m.id], limit }, { current: cur.items, baseline: base.map(rate), previous: prior.length ? rate(prior[prior.length - 1]) : undefined, ...(windows ? { windows } : {}), minSample: cfg.minSample });
+      const chart = base.length ? pChart(base, cur, cfg.minSample) : why(noBase);
+      const rates = base.map(rate); const mu = rates.reduce((a, x) => a + x, 0) / (rates.length || 1); const lam = cfg.ewma?.lambda; const L = cfg.ewma?.L;
+      const series = lam === undefined || L === undefined ? why('EWMA not configured (scorecard.ewma.lambda and scorecard.ewma.L)') : rates.length < 2 ? why(base.length ? 'fewer than 2 baseline runs' : noBase)
+        : ewma([...rates, rate(cur)], { mu, sigma: Math.sqrt(rates.reduce((a, x) => a + (x - mu) ** 2, 0) / (rates.length - 1)), lambda: lam, L, baselineN: base.reduce((a, r) => a + r.n, 0), minSample: cfg.minSample });
+      return [{ ...judged, what: m.what, runs: runs.length, baselineRuns: base.length, chart, drift: 'insufficient' in series ? series : series.points[series.points.length - 1], windows }];
+    });
+    return { model, configuration: first.configurationKey?.digest ?? null, configurationText: first.configurationKey ? configurationKeyText(first.configurationKey) : null, set: first.set, synthetic, reports: rs.map((r) => r.file), judged: rs[rs.length - 1].file, metrics, composite: composite(metrics),
+      breaches: model && !synthetic ? breachesToPause(metrics, { model, pauses: cfg.pauses }) : [] };
+  });
+}
+
+const num = (x: number) => String(Math.round(x * 1000) / 1000);
+/** The lines `warden metrics` shows. Every number has its interval or an "insufficient data" label (issue 101 acceptance). */
+export function processScorecardLines(scores: readonly ProcessScore[]): string[] {
+  if (!scores.length) return ['process scorecard: no replay report recorded'];
+  return ['process scorecard (replay rates of the newest report against earlier comparable ones; the composite is a summary, never a gate):', ...scores.flatMap((s) => [
+    ` ${s.configurationText ?? `model ${s.model ?? 'not recorded'} (configuration not recorded)`} on "${s.set}"${s.synthetic ? ' (SYNTHETIC set)' : ''}: judging ${s.judged}, ${s.reports.length} report(s) on record`,
+    ...s.metrics.flatMap((m) => [
+      `  ${m.id} (${m.what}; higher is better): ${'insufficient' in m.reading ? `insufficient data (${m.reading.reason})` : `${pct(m.reading.mean)} of ${m.reading.n}, 95% interval ${pct(m.reading.lo)} to ${pct(m.reading.hi)}`}${m.previous === undefined ? '; no previous run' : `; previous run ${pct(m.previous)}`}; weight ${m.weight ?? 'not configured'}; limit ${m.limit === undefined ? 'not configured' : `${num(m.limit)}: ${m.breached ? 'BREACHED in both windows' : m.windows && 'insufficient' in m.windows.long ? `not judged (${m.windows.long.reason})` : m.windows && 'insufficient' in m.windows.short ? `not judged (${m.windows.short.reason})` : 'not breached'}`}`,
+      `   baseline: ${m.baseline ? `median ${pct(m.baseline.median)}, MAD ${pct(m.baseline.mad)} over ${m.baselineRuns} run(s); modified z ${m.z.defined ? `${num(m.z.m)}${m.z.outlier ? ' (OUTLIER, beyond 3.5)' : ''}` : `undefined (${m.z.reason})`}` : `none (${'insufficient' in m.chart ? m.chart.reason : 'no earlier comparable run'})`}; p-chart: ${'insufficient' in m.chart ? `insufficient data (${m.chart.reason})` : `centre ${pct(m.chart.centre)}, limits ${pct(m.chart.lcl)} to ${pct(m.chart.ucl)}: ${m.chart.out ? 'OUTSIDE' : 'inside'}`}; EWMA: ${'insufficient' in m.drift ? `insufficient data (${m.drift.reason})` : `${pct(m.drift.z)}, limits ${pct(m.drift.lcl)} to ${pct(m.drift.ucl)}: ${m.drift.out ? 'OUTSIDE' : 'inside'}`}`]),
+    `  composite: ${'insufficient' in s.composite ? `not shown (${s.composite.reason})` : `${num(s.composite.value)} from ${s.composite.terms.map((t) => `${t.id} ${num(t.weight)} x ${num(t.value)}`).join(', ')}; against the previous run: ${s.composite.verdict}; under equal weights: ${s.composite.equalWeightsVerdict}${s.composite.orderingChangesUnderEqualWeights ? ' (the verdict CHANGES under equal weights)' : ''}${s.composite.unweighted.length ? `; no weight configured for ${s.composite.unweighted.join(', ')}` : ''}`}`,
+    ...s.breaches.map((b) => `  would pause ${b.model} (${b.trigger}): ${b.reason}; submit with \`warden model-pause raise\``)])];
 }

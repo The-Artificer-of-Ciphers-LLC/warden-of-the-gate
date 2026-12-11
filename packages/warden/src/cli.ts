@@ -48,7 +48,7 @@ const HELP = `warden ${CLI_VERSION}  (warden.yml schema v${WARDEN_SCHEMA_VERSION
   approvals request|list|check --item N ...
   credentials configure --confirm --app-id N --installation-id N --app-login LOGIN [--key-path FILE] [--approve-control-read] [--replace]
   credentials status | ack-revocation --confirm | ack-denied --confirm
-  model-pause list | lift --model ID [--as LOGIN --operator-auth gh] [--drain] | migrate [--drain]   (a model auto-merge pause, kept on the control issue ledger; only a maintainer lifts it, after a passing replay of that model)
+  model-pause list | raise [--drain] | lift --model ID [--as LOGIN --operator-auth gh] [--drain] | migrate [--drain]   (a model auto-merge pause, kept on the control issue ledger; raise requests a pause for each scorecard breach of a metric in scorecard.pauses; only a maintainer lifts it, after a passing replay of that model)
   problems list | judge --id ID --verdict real|not-real   (environment problem reports sessions made, and the maintainer's judgment of each; metrics counts them per kind and per configuration)
 common flags: --repo-dir DIR --trusted-ref REF --home DIR --backend github|sim:FILE --json
 explicit live sources: --operator-auth gh | --writer-auth actions | --submit-auth actions-secret | --control-auth actions-secret
