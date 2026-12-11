@@ -166,6 +166,20 @@ test('status: no model, no secrets, shows state/ownership/approvals/credentials/
   assert.equal(r.data.remote.inbox.pending, 0); assert.ok('automation' in r.data.credentials); assert.ok(Array.isArray(r.data.credentials.controller));
   assert.equal(JSON.stringify(r.data).includes(secret), false, 'no secrets in status output'); assert.ok(r.data.journal.unacked.length >= 1);
   const txt = await e.run('status'); assert.match(txt.out, /local stop: running/); assert.match(txt.out, /last sweep/);
+  // W-16 (PRD section 5 [R]): status shows the last real sweep, and a missed schedule beyond the configured interval raises the alert (a status line and `--check sweep` exit 1)
+  assert.match(txt.out, /last sweep: none recorded; workflow warden-sweep.yml is not installed in the repository\nsweep schedule: not checked for a missed run/); assert.equal((await e.run('status', '--check', 'sweep')).code, 2, 'no interval set: it cannot be checked');
+  assert.equal((await e.run('status', '--check', 'inbox')).code, 2);
+  const T0 = e.clock.now; const swept = await e.json('run', '--task', 'sweep'); assert.equal(swept.code, 0);
+  { const s1 = await e.json('status'); assert.equal(s1.data.lastSweep.at, new Date(T0).toISOString()); assert.equal(s1.data.lastSweep.source, 'this-host'); assert.equal(s1.data.sweepHealth.state, 'unset'); }
+  const yml = e.read('.github/warden.yml'); e.write('.github/warden.yml', yml + '\nsweep:\n  missedAfterHours: 12\n');
+  { const ok = await e.run('status', '--check', 'sweep'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /sweep schedule: on time/); }
+  e.clock.now = T0 + 13 * 3600_000;
+  { const late = await e.run('status', '--check', 'sweep'); assert.equal(late.code, 1); assert.match(late.out, /SWEEP MISSED: the last successful sweep was 13 hour\(s\) ago, more than sweep.missedAfterHours \(12\); clocks are not being enforced/); assert.equal((await e.run('status')).code, 0, 'without --check, status still exits 0'); }
+  await e.sim('sim', 'workflow', '--success-at', new Date(T0 + 12.5 * 3600_000).toISOString());   // a sweep ran in GitHub Actions: this host has no record of it
+  { const s2 = await e.json('status', '--check', 'sweep'); assert.equal(s2.code, 0); assert.equal(s2.data.lastSweep.source, 'actions'); assert.equal(s2.data.sweepHealth.workflow.state, 'active'); }
+  await e.sim('sim', 'workflow', '--state', 'disabled_inactivity');
+  { const off = await e.run('status', '--check', 'sweep'); assert.equal(off.code, 1); assert.match(off.out, /SWEEP MISSED: GitHub disabled the workflow warden-sweep.yml for inactivity/); }
+  await e.sim('sim', 'workflow', '--state', 'active'); e.write('.github/warden.yml', yml); e.clock.now = T0;
   // GitHub unreachable: status still works locally and says remote is unknown
   e.envVars.WARDEN_SIM_DOWN = '1'; const d = await e.run('status'); assert.equal(d.code, 0); assert.match(d.out, /UNREACHABLE|unknown/i);
 });

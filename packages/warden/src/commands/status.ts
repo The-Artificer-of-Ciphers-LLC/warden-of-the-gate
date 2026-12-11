@@ -9,7 +9,10 @@ import { INTENT_MARK, LEDGER_MARK, parseIntent, parseLedger, parseReceipt } from
 import { readPersistedCredentialStatus } from '../credentials/controller.ts';
 import { buildPolicy } from '../config/snapshot.ts';
 import { loadConfigs, openBackend, openStorage } from './common.ts';
+import { str } from './common.ts';
 import type { Ctx, Result } from './common.ts';
+import { sweepHealth, sweepHealthLines } from '../sweep/last.ts';
+import type { LastSweep } from '../sweep/last.ts';
 import { redact } from '../util.ts';
 import { marksById, problemId, problemLines, readMarks, readProblems, tallyProblems } from '../runner/environment-problem.ts';
 import { existsSync } from 'node:fs';
@@ -35,7 +38,6 @@ export async function status(c: Ctx): Promise<Result> {
   const allProblems = readProblems(st); const problemMarks = marksById(readMarks(st)); const ownProblems = allProblems.filter((p) => problemMarks.get(problemId(p))?.outage === undefined); const withOutage = allProblems.length - ownProblems.length;
   const problems = tallyProblems(ownProblems); out.environmentProblems = withOutage ? { ...problems, countedWithOutage: withOutage } : problems;
   out.storage = { permissionProblems: st.permissionProblems() };
-  out.lastSweep = st.readJson(st.path('last-sweep.json')) ?? { state: 'none recorded (sweep lands in P2)' };
   // PRD section 10/11: `status` shows the pilot gate, the must-be-zero counters and the measured budgets, and nothing else of the section 11 tracking list (that is `warden metrics`).
   let replayRep: StoredReport | null = null; const replayFile = latestReplayFile(st.path('replay')); if (replayFile) { try { replayRep = JSON.parse(readFileSync(replayFile, 'utf8')) as StoredReport; } catch { replayRep = null; } }
   out.pilotGate = replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : { state: 'no replay report recorded', qualified: false };
@@ -86,6 +88,11 @@ export async function status(c: Ctx): Promise<Result> {
     for (const l of lookalikes) mark(`  IGNORED look-alike ${l.mark} comment ${l.commentId} on #${l.issue} by ${l.author}${l.authorId === undefined ? '' : ` (user id ${l.authorId})`}`);
     for (const it of items) mark(`  #${it.item} ${it.kind} ${it.state}${it.owner ? ` owner ${it.owner}` : ''}${(it.approvals as unknown[] | undefined)?.length ? ` approvals ${(it.approvals as { id: string; status: string }[]).map((a) => `${a.id}:${a.status}`).join(',')}` : ''}${it.blocker ? ` blocked(${(it.blocker as { reason: string }).reason})` : ''}`);
   } catch (e) { out.remote = { reachable: false, reason: redact(String((e as Error).message)) }; }
+  // W-16 (PRD section 5 [R]): the last successful sweep, from this host's record and the sweep workflow's run history, and whether the schedule was missed
+  let wf: Parameters<typeof sweepHealth>[0]['workflow'] = { unknown: store ? 'this backend cannot read workflows' : String(be.unavailable ?? 'the remote is not configured') };
+  if (store?.getWorkflow) { try { wf = await store.getWorkflow(cfg.sweep.workflow); } catch (e) { wf = { unknown: redact(String((e as Error).message)) }; } }
+  const health = sweepHealth({ now, local: st.readJson<LastSweep>(st.path('last-sweep.json')), file: cfg.sweep.workflow, workflow: wf, missedAfterHours: cfg.sweep.missedAfterHours });
+  out.lastSweep = health.last ?? { state: 'none recorded' }; out.sweepHealth = health;
   const cs = (out.credentials as { controller: { operation: string; state: string }[] }).controller;
   const text = [`warden ${CLI_VERSION} status for ${cfg.repository} (instance ${st.id}, mode ${cfg.mode})`,
     `policy: ${cfgs.trusted.note}${cfgs.trusted.drift.length ? `; NOT in force (working tree differs from the trusted base): ${cfgs.trusted.drift.join(', ')}` : ''}`,
@@ -95,7 +102,9 @@ export async function status(c: Ctx): Promise<Result> {
     ...(rl ? [`GitHub rate limit: the writer on this host halted at ${rl.at} (${rl.kind}, ${rl.request}); no retry before ${rl.notBefore}${Date.parse(rl.notBefore) > now ? '' : ' (that time has passed; the next drain tries again)'}; ${rl.pendingAfter} intent(s) were left pending`] : []),
     ...(out.remote && (out.remote as { reachable: boolean }).reachable === false ? [`remote: UNREACHABLE (${(out.remote as { reason: string }).reason}); remote stop/pending state is UNKNOWN`] : lines),
     ...problemLines(problems), ...(withOutage ? [`${withOutage} environment report(s) counted with an endpoint outage, not as a separate problem`] : []),
-    `last sweep: ${JSON.stringify(out.lastSweep)}`,
+    ...sweepHealthLines(health),
     ...pilotGateLines(replayRep && replayFile ? pilotGateOf(replayRep, replayFile) : null), ...mustBeZeroLines(mustBeZero), ...budgetLines(out.budgets as ReturnType<typeof budgetsOf>), ...unknownEffortLines(unknownEffort)].join('\n');
-  return { code: 0, data: out, text };
+  // `--check sweep`: an exit code a scheduler or monitor can act on. 1: missed. 2: it cannot be checked (no interval is set). 0: on time.
+  const check = str(c.flags, 'check'); if (check !== undefined && check !== 'sweep') return { code: 2, data: out, text: `status: --check takes "sweep", not "${check}"` };
+  return { code: check === 'sweep' ? (health.state === 'missed' ? 1 : health.state === 'unset' ? 2 : 0) : 0, data: out, text };
 }

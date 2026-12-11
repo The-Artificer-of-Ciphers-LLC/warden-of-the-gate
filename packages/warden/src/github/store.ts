@@ -24,6 +24,8 @@ export interface PullInfo { number: number; headRef?: string; head: string; base
 
 export interface PullCommit { sha: string; authorLogin: string; authorName: string; authorEmail: string; subject: string }
 
+/** W-16: a workflow's state as GitHub reports it (`active`, `deleted`, `disabled_fork`, `disabled_inactivity`, `disabled_manually`; REST "Get a workflow") and its newest successful run. `at` is when that run started. */
+export interface WorkflowHealth { state: string; lastSuccess: { at: string; runId: number; event: string; url?: string } | null }
 export interface Store {
   readonly name: string;
   /** Server-corrected wall clock (ms). Lease expiry never trusts the local clock alone. */
@@ -64,6 +66,8 @@ export interface Store {
   listWaitingRuns?(headSha: string): Promise<WaitingRun[]>;
   /** One workflow run by id (read-only), or null when GitHub has no such run. */
   getRun?(runId: number): Promise<WaitingRun | null>;
+  /** W-16: the workflow with this file name and its newest successful run; null when the repository has no such workflow. */
+  getWorkflow?(file: string): Promise<WorkflowHealth | null>;
   /** Approve a held run (`POST /actions/runs/{id}/approve`). A write: refused by a read-only store. */
   approveRun?(runId: number): Promise<void>;
   /** Tip commit of a branch (read-only). The factory starts from the TRUSTED default-branch tip, never from a contributor branch. */
