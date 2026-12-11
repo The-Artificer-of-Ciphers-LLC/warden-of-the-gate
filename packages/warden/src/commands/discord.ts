@@ -19,6 +19,7 @@ export async function discord(c: Ctx, sub: string): Promise<Result> {
   mkdirSync(st.path('discord'), { recursive: true, mode: 0o700 }); const file = st.path('discord', 'cards.json');
   const kv: CardKV = { read: () => st.readJson<Record<string, { messageId: string; state: string }>>(file) ?? {}, write: (v) => st.writeJson(file, v) };
   const gateway = dry ? new FakeGateway() : new DiscordRestGateway(() => String(token));
-  const rep = await syncCards({ store, gateway, channelId: channel, repo: cfg.repository, kv, now: c.now(), dryRun: dry });
-  return { code: rep.failed.length ? 1 : 0, data: { ...rep, dryRun: dry } as unknown as Record<string, unknown>, text: `discord sync${dry ? ' (dry-run)' : ''}: ${rep.posted.length} posted, ${rep.edited.length} edited, ${rep.unchanged} unchanged, ${rep.failed.length} failed, ${rep.capped} over the cap` };
+  // W-12 (issue 73): a card that fails the outgoing checks is not sent. It is written to the instance's security audit and reported here with a failing exit code. Card sync has no write path to GitHub by design, so the record is local, not on the item's ledger.
+  const rep = await syncCards({ store, gateway, channelId: channel, repo: cfg.repository, kv, now: c.now(), dryRun: dry, mentionable: new Set(cfg.maintainers.map((m) => m.toLowerCase())), onBlocked: (b) => st.securityAudit('discord-card-blocked', { ...b, dryRun: dry }) });
+  return { code: rep.failed.length || rep.blocked.length ? 1 : 0, data: { ...rep, dryRun: dry } as unknown as Record<string, unknown>, text: [`discord sync${dry ? ' (dry-run)' : ''}: ${rep.posted.length} posted, ${rep.edited.length} edited, ${rep.unchanged} unchanged, ${rep.failed.length} failed, ${rep.capped} over the cap, ${rep.blocked.length} blocked by the outgoing checks`, ...rep.blocked.map((b) => `  BLOCKED card ${b.key} for #${b.item}: ${b.why} (not sent; recorded in the security audit)`)].join('\n') };
 }
