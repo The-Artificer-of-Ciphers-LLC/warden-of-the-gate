@@ -276,3 +276,21 @@ test('discord sync: needs a channel id; a live sync without a bot token is block
   const before = worldHash(e); const dry = await e.json('discord', 'sync', '--channel', '123456', '--dry-run'); assert.equal(dry.code, 0); assert.equal(dry.data.dryRun, true); assert.equal(worldHash(e), before);
   const live = await e.json('discord', 'sync', '--channel', '123456'); assert.equal(live.code, 4); assert.equal(live.data.reason, 'no-discord-token');
 });
+
+// W-14 (issue 75; PRD section 4 [R]): under a secondary rate limit the remaining operations stay pending and `warden status` shows them.
+test('writer drain under a simulated secondary rate limit: halts, leaves the intents pending, status shows them and the halt, the next drain on this host sends nothing until the wait has passed, then applies them', async (t) => {
+  const e = await cliEnv(); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  await e.sim('sim', 'issue', '--title', 'First report', '--body', 'b'); await e.sim('sim', 'issue', '--title', 'Second report', '--body', 'b');   // #3 and #4
+  for (const n of ['3', '4']) assert.equal((await e.json('run', '--task', 'intake', '--item', n)).code, 0);
+  e.envVars.WARDEN_SIM_RATE_LIMIT = '0:30';                                      // every mutation is refused with retry-after: 30
+  const halted = await e.json('writer', 'drain'); assert.equal(halted.code, 5, halted.out);
+  assert.equal(halted.data.halted, 'rate-limited'); assert.equal(halted.data.rateLimit.from, 'retry-after'); assert.equal(halted.data.rateLimit.waitMs, 30_000); assert.equal(halted.data.pendingAfter.length, 2); assert.deepEqual(halted.data.processed, []);
+  delete e.envVars.WARDEN_SIM_RATE_LIMIT;
+  const st = await e.json('status'); assert.equal(st.code, 0); assert.equal(st.data.remote.inbox.pending, 2); assert.equal(st.data.rateLimit.pendingAfter, 2); assert.equal(st.data.rateLimit.kind, 'secondary'); assert.equal(st.data.rateLimit.notBefore, halted.data.rateLimit.notBefore);
+  const txt = await e.run('status'); assert.match(txt.out, /inbox: 2 pending/); assert.match(txt.out, /GitHub rate limit: the writer on this host halted at .* \(secondary, sim createLabel\); no retry before .*; 2 intent\(s\) were left pending/);
+  const before = worldHash(e); const early = await e.json('writer', 'drain');     // GitHub's limit is gone, but its wait has not passed
+  assert.equal(early.code, 5); assert.equal(early.data.halted, 'rate-limited'); assert.equal(early.data.sent, false); assert.match((await e.run('writer', 'drain')).out, /writer not started: GitHub secondary rate limit recorded on this host/); assert.equal(worldHash(e), before, 'no request changed anything');
+  e.clock.now += 31_000;
+  const done = await e.json('writer', 'drain'); assert.equal(done.code, 0, done.out); assert.equal(done.data.pendingAfter.length, 0); assert.equal(done.data.processed.length, 2);
+  const after = await e.json('status'); assert.equal(after.data.remote.inbox.pending, 0); assert.equal(after.data.rateLimit, null); assert.doesNotMatch((await e.run('status')).out, /GitHub rate limit/);
+});

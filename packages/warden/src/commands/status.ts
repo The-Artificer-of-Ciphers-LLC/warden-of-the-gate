@@ -14,6 +14,7 @@ import { redact } from '../util.ts';
 import { marksById, problemId, problemLines, readMarks, readProblems, tallyProblems } from '../runner/environment-problem.ts';
 import { existsSync } from 'node:fs';
 import { CLI_VERSION } from '../version.ts';
+import { readRateLimitHalt } from './writer.ts';
 import type { Ledger } from '../state/model.ts';
 import { isControlLedger } from '../state/model.ts';
 
@@ -29,6 +30,7 @@ export async function status(c: Ctx): Promise<Result> {
   const j = existsSync(st.journalPath) ? st.journal() : null;
   out.journal = { unacked: j ? j.unacked().map((e) => ({ opid: e.opid, state: e.state, since: e.at })) : [] };
   out.decisionsRecorded = st.decisions().length;
+  const rl = readRateLimitHalt(st); out.rateLimit = rl;   // W-14: a writer drain on this host that GitHub halted with a rate limit
   // ADR 0036 d4: reports sessions made, by kind; never an item failure. A `tool-failure` or `environment` report from a run whose endpoint also failed is counted with that outage, not here.
   const allProblems = readProblems(st); const problemMarks = marksById(readMarks(st)); const ownProblems = allProblems.filter((p) => problemMarks.get(problemId(p))?.outage === undefined); const withOutage = allProblems.length - ownProblems.length;
   const problems = tallyProblems(ownProblems); out.environmentProblems = withOutage ? { ...problems, countedWithOutage: withOutage } : problems;
@@ -90,6 +92,7 @@ export async function status(c: Ctx): Promise<Result> {
     `local stop: ${local.stopped ? `STOPPED since ${local.at} by ${local.by}` : 'running'}`,
     `credentials: automation ${cfg.credentials.automation}; ${cs.length ? cs.map((x) => `${x.operation}=${x.state}`).join(', ') : 'none issued yet'}; ceiling ${(out.credentials as { ceiling: string }).ceiling}`,
     `journal: ${(out.journal as { unacked: unknown[] }).unacked.length} unacknowledged local operation(s)`, `decisions recorded locally: ${out.decisionsRecorded}`,
+    ...(rl ? [`GitHub rate limit: the writer on this host halted at ${rl.at} (${rl.kind}, ${rl.request}); no retry before ${rl.notBefore}${Date.parse(rl.notBefore) > now ? '' : ' (that time has passed; the next drain tries again)'}; ${rl.pendingAfter} intent(s) were left pending`] : []),
     ...(out.remote && (out.remote as { reachable: boolean }).reachable === false ? [`remote: UNREACHABLE (${(out.remote as { reason: string }).reason}); remote stop/pending state is UNKNOWN`] : lines),
     ...problemLines(problems), ...(withOutage ? [`${withOutage} environment report(s) counted with an endpoint outage, not as a separate problem`] : []),
     `last sweep: ${JSON.stringify(out.lastSweep)}`,

@@ -3,6 +3,7 @@ import { authorActivity, type SweepObs } from '../sweep/derive.ts';
 import type { Comment, Store } from '../github/store.ts';
 import { Anomaly, Crash, Faults, Fenced, NetworkError, Stopped, canonical, iso, sleep } from '../util.ts';
 import { Lease } from './lease.ts';
+import { RateLimited } from '../github/rate-limit.ts';
 import { readControls } from './control.ts';
 import type { GlobalControl } from './control.ts';
 import { EFFECT_MARK, INTENT_MARK, LEDGER_MARK, RECEIPT_MARK, encodeLedger, encodeReceipt, macValid, parseIntent, parseLedger, parseReceipt } from './protocol.ts';
@@ -30,7 +31,8 @@ export interface WriterConfig {
 }
 export interface Processed { commentId: number; opid?: string; result: string; reason?: string }
 export interface DrainReport {
-  env: string; holder: string; epoch: number; halted?: 'stop' | 'dry-run' | 'busy' | 'fenced' | 'anomaly' | 'budget'; haltReason?: string;
+  env: string; holder: string; epoch: number; halted?: 'stop' | 'dry-run' | 'busy' | 'fenced' | 'anomaly' | 'budget' | 'rate-limited'; haltReason?: string;
+  /** W-14: set with `halted: 'rate-limited'`: what GitHub said, and the time before which it asks for no retry. */ rateLimit?: { kind: 'primary' | 'secondary'; from: string; waitMs: number; notBefore: string; request: string };
   processed: Processed[]; pendingAfter: number[]; decisions: DecisionRecord[]; repairs: number; creates: number;
 }
 
@@ -123,7 +125,11 @@ export class Writer {
       await this.ackStop(st.marker, st.reasons, kind).catch(() => {});
       rep.halted = kind; rep.haltReason = st.reasons.join('; '); return finish();
     }
-    if (!(await this.lease.acquire(this.cfg.leaseWaitMs))) { rep.halted = 'busy'; return finish(); }
+    // W-14 (PRD section 4 [R]; owner decision 2026-12-11): a mutation GitHub refuses with a rate limit halts the drain at once. Nothing is retried in this run and no attempt is counted, so every intent without a receipt stays pending for the next run.
+    // The lease is not released (that is one more mutation while limited); it lapses by its expiry.
+    const limited = (e: RateLimited) => { rep.halted = 'rate-limited'; rep.rateLimit = { kind: e.info.kind, from: e.info.from, waitMs: e.info.waitMs, notBefore: iso(e.notBefore), request: e.request }; rep.haltReason = `${e.message}; remaining intents stay pending for the next run`; this.lease.epoch = 0; };
+    let held: boolean; try { held = await this.lease.acquire(this.cfg.leaseWaitMs); } catch (e) { if (!(e instanceof RateLimited)) throw e; limited(e); return finish(); }
+    if (!held) { rep.halted = 'busy'; return finish(); }
     rep.epoch = this.lease.epoch;
     let crashed = false;
     try {
@@ -146,9 +152,10 @@ export class Writer {
       if (e instanceof Fenced) { rep.halted = 'fenced'; rep.haltReason = e.message; this.lease.epoch = 0; }
       else if (e instanceof Stopped) { rep.halted = e.why.startsWith('dry-run') ? 'dry-run' : 'stop'; rep.haltReason = e.why; const s = await this.controls().catch(() => null); if (s) await this.ackStop(s.marker, s.reasons, rep.halted).catch(() => {}); }
       else if (e instanceof Anomaly) { rep.halted = 'anomaly'; rep.haltReason = e.message; }
+      else if (e instanceof RateLimited) limited(e);
       else if (e instanceof BudgetExhausted) { rep.halted = 'budget'; rep.haltReason = `content-creation budget (${this.cfg.maxCreatesPerRun}/run) exhausted; remaining intents stay pending for the next run`; }
       else throw e;
-    } finally { if (!crashed) await this.lease.release(); }
+    } finally { if (!crashed && rep.halted !== 'rate-limited') await this.lease.release(); }
     return finish();
   }
 
@@ -306,7 +313,7 @@ export class Writer {
     } catch (e) {
       if (e instanceof OutgoingBlocked) { rec.status = 'rejected'; rec.reason = 'outgoing-blocked: ' + e.message; await this.commit(l, 'outgoing-blocked'); await this.receipt(c, intent, 'rejected', rec.reason, l, { state: l.state, owner: l.owner }); return { commentId: c.id, opid: intent.opid, result: 'rejected', reason: rec.reason }; }
       if (e instanceof StaleMerge) { rec.status = 'rejected'; rec.reason = 'stale-merge:' + e.message; await this.commit(l, 'stale-merge'); await this.receipt(c, intent, 'rejected', rec.reason, l, { state: l.state, owner: l.owner }); return { commentId: c.id, opid: intent.opid, result: 'rejected', reason: rec.reason }; }
-      if (e instanceof Crash || e instanceof Fenced || e instanceof Stopped || e instanceof Anomaly || e instanceof BudgetExhausted) throw e;
+      if (e instanceof Crash || e instanceof Fenced || e instanceof Stopped || e instanceof Anomaly || e instanceof BudgetExhausted || e instanceof RateLimited) throw e;   // W-14: a rate limit is not a failed attempt; the operation stays `applying` at its recorded step
       rec.attempts += 1;                                                     // persisted retry bound: a cold start cannot reset it
       if (rec.attempts >= this.cfg.policy.maxAttempts) { rec.status = 'failed'; rec.reason = 'retries-exhausted:' + String(e); await this.commit(l, 'failed'); await this.receipt(c, intent, 'failed', rec.reason, l); return { commentId: c.id, opid: intent.opid, result: 'failed', reason: rec.reason }; }
       await this.commit(l, 'attempt');

@@ -1,26 +1,32 @@
 import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
 import { NetworkError, sleep } from '../util.ts';
+import { RateLimited, pauseBeforeMutation, rateLimitOf } from './rate-limit.ts';
+import type { Pace } from './rate-limit.ts';
 import type { CredentialProvider, CredentialRequest } from '../credentials/types.ts';
 
 /** Real GitHub REST store. Every request obtains a short-lived token from the CredentialProvider; there is no env/PAT fallback.
  *  CredentialUnavailable suspends the authenticated operation. Exercised by the sandbox App proof; full P1 live acceptance remains gated. */
 export class HttpStore implements Store {
   readonly name = 'github';
-  skew = 0; private who: string; private repo: string; private creds: CredentialProvider; private credReq: CredentialRequest; private apiBase: string;
-  constructor(repo: string, creds: CredentialProvider, credReq: CredentialRequest, actor: string, apiBase = 'https://api.github.com') { this.who = actor; this.repo = repo; this.creds = creds; this.credReq = credReq; this.apiBase = apiBase; }
+  skew = 0; private who: string; private repo: string; private creds: CredentialProvider; private credReq: CredentialRequest; private apiBase: string; private pace: Pace;
+  /** `pace` (W-14): the wait between mutating requests and the wait assumed for a rate limit response with no wait header; GitHub's documented values when not given (github/rate-limit.ts). */
+  constructor(repo: string, creds: CredentialProvider, credReq: CredentialRequest, actor: string, apiBase = 'https://api.github.com', pace: Pace = {}) { this.who = actor; this.repo = repo; this.creds = creds; this.credReq = credReq; this.apiBase = apiBase; this.pace = pace; }
   now() { return Date.now() + this.skew; }
   actor() { return this.who; }
   private async req(method: string, path: string, body?: unknown, o: { okStatuses?: number[]; query?: string } = {}): Promise<{ status: number; json: any }> {
     const url = `${this.apiBase}/repos/${this.repo}${path}${o.query ? '?' + o.query : ''}`;
     for (let attempt = 0; ; attempt++) {
       const token = await this.creds.token(this.credReq);
+      if (method !== 'GET') await pauseBeforeMutation(this.pace);
       let res: Response;
       try { res = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json', 'user-agent': 'warden-core' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
       catch (e) { if (method === 'GET') { await sleep(300 * (attempt + 1)); continue; } throw new NetworkError(String(e)); }
       const d = res.headers.get('date'); if (d) this.skew = Date.parse(d) - Date.now();
-      const limited = (res.status === 403 || res.status === 429) && (res.headers.get('retry-after') || res.headers.get('x-ratelimit-remaining') === '0' || /secondary rate/i.test(await res.clone().text()));
+      // W-14 (PRD section 4 [R]): a rate limit is read as GitHub documents it. A mutating request is not retried: it throws RateLimited, so the caller stops and what it had left stays pending (owner decision 2026-12-11).
+      // A read waits the time GitHub gave and is sent again, as before; the wait is now `retry-after`, else the `x-ratelimit-reset` time, else the documented minimum.
+      const limited = res.status === 403 || res.status === 429 ? rateLimitOf(res.status, (n) => res.headers.get(n), await res.clone().text(), this.now(), this.pace.noHeaderWaitMs) : null;
       if (res.status === 401) this.creds.reportUnauthorized?.(this.credReq);
-      if (limited) { await sleep((Number(res.headers.get('retry-after')) || 5 * (attempt + 1)) * 1000); continue; }
+      if (limited) { if (method !== 'GET') throw new RateLimited(limited, this.now(), `${method} ${path}`); await (this.pace.sleep ?? sleep)(limited.waitMs); continue; }
       if (res.status >= 500 && method === 'GET') { await sleep(500 * (attempt + 1)); continue; }
       const text = await res.text(); let json: any = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       if (!(res.status < 300 || (o.okStatuses ?? []).includes(res.status))) { const err: Error & { status?: number; json?: unknown } = new Error(`${method} ${path} -> ${res.status}`); err.status = res.status; err.json = json; throw err; }
