@@ -38,6 +38,8 @@ The owner answered "Yes, open the PR" to this proposal:
 
 *Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance reports a reviewer on every tool call as costly for little gain and recommends one check on the finished work (its own benchmark, frontier Claude). That matches this ADR: review runs once per head, and the panel is opt-in and measured before it is used.
 
+*Evidence (2026-12-11, [Kiro Crew talk note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md)).* A vendor team says it runs two code reviewers from different model families, each with one yes-or-no vote, among six reviewers, to avoid a model blind spot. The public repository holds review prompts named for two model families, which supports the claim in form only. No data compares the panel with one reviewer. This adds nothing to the measurement this ADR already requires.
+
 On the related question of the default reviewer, the owner decided the same day: "new context makes same model a new reviewer". A preregistered replay of 183 reviews found a fresh session of the same model caught as many escaped bugs as a reviewer from another family, or more ([Stephens, 2026](https://stephens.page/blog/fresh-eyes-beat-a-second-family/paper/)), so the replay comparison for a panel should include a fresh same-model session as its control.
 
 ## Related

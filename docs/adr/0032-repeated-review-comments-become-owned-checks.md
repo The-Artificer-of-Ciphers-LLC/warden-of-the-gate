@@ -76,6 +76,10 @@ Until a repository has activated checks, the arm cannot run; on the pilot it wai
 
 A related question from the same talk is recorded for the owner in PRD §12 and not applied: whether Retro should propose issues that shrink a ratchet baseline, so that a baseline which may only shrink does shrink.
 
+## Evidence (2026-12-11): same root cause across rounds
+
+A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment kept finding new ones each round. Its public review prompts say that after repeated blocked pushes the reviewer must list every other site of the same root cause in one pass, and that a ruling covers the same instance and its variants but not a different defect elsewhere ([note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md); the prompts were read in part, no effect size is given). Proposal, not applied: a replay arm for Review and Rework that asks for all sites of a root cause after a second blocked round, compared on rework cycles per factory PR and findings per review, and adopted only if not worse, as for the arm above.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
