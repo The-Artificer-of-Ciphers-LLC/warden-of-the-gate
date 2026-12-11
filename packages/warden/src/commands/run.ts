@@ -93,7 +93,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
     const g = await prepareModel(c, cfg, task); if (!g.ok) return { refusal: g.result }; if (g.forwarder) forwarders.push(g.forwarder);
     // W-61 (#121, ADR 0022): the identity preflight saw goes to the writer once per command, as the model-pause intent does (never on a dry run); a new or changed identity pauses the model there. A submission that cannot be made is said in the result, not hidden.
     const idn = identityOfPrep(g); identities.push(idn);
-    if (!c.flags['dry-run']) { try { const sub = be.open('submit'); if (!sub) throw new Error(`no submit identity: ${be.unavailable}`); let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
+    if (!c.flags['dry-run']) { try { const sub = be.open('submit'); if (!sub) throw new Error(`no submit identity: ${be.unavailable}`); let journal: Journal | null = null; try { journal = st.journal(); } catch { /* none */ }
       const { notRecorded: _n, ...rec } = idn; await submitIntent(sub, cfg.inbox.inboxIssue, makeIntent(identityIntent({ repo: cfg.repository, controlIssue: cfg.inbox.controlIssue, ...rec, now: c.now() })), journal, undefined, pol.maxIntentBytes); if (c.flags.drain) await writerDrain(c); } catch (e) { idn.notRecorded = (e as Error).message; } }
     const po = profileOptions(cfg, g.model, c.flags); late.mark = (p, reason) => recordMark(st, { at: new Date(c.now()).toISOString(), id: problemId(p), outage: reason });
     const runner: OpenCodeRunner = new OpenCodeRunner({ modelId: g.model, baseURL: g.baseURL, apiStyle: g.apiStyle, endpoint: g.endpoint, ...po, maxPromptChars: promptChars(c.flags), onProblem: (p) => { const at = new Date(c.now()).toISOString(); const conf = problemConfiguration({ model: g.model, harnessName: runner.name, harnessVersion: runner.observedVersion, profile: po.profile, task: p.task });   // PRD section 11 [U]: reports are counted per configuration
@@ -116,7 +116,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       // Live deterministic housekeeping: SUBMITS intents only. The one serialized writer (`warden writer drain`) decides and applies; nothing is
       // scheduled by this command, and no model or inference is used.
       const sub = be.open('submit'); if (!sub) return { code: 4, data: { task, outcome: 'blocked', reason: be.unavailable }, text: `run blocked: ${be.unavailable}` };
-      let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
+      let journal: Journal | null = null; try { journal = st.journal(); } catch { /* none */ }
       const now = c.now(); const base = { submitStore: sub, inboxIssue: cfg.inbox.inboxIssue, now, journal };
       if (task === 'claim') {
         const { planClaims: plan, } = await import('../tasks/claims.ts'); const { submitClaims } = await import('../tasks/claims.ts');
@@ -138,7 +138,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       return { code: 0, data: { task, outcome: 'submitted', sweep: sw, reconcile: rec, aborted: abort.signal.aborted }, text: `task sweep: ${sw.submitted.length} clock action(s) and ${rec.length} reconcile(s) submitted, ${sw.skipped.length} deferred${sw.deferredClosures.length ? `, ${sw.deferredClosures.length} closure(s) deferred by the closure cap (${sw.deferredClosures.map((n) => '#' + n).join(', ')}; they are still due and are picked up by a later sweep)` : ''}; run \`warden writer drain\` to apply` };
     }
     const makeSink = (): IntentSink => {
-      const sub = be.open('submit'); let journal: Journal | null = null; try { journal = new Journal(st.journalPath); } catch { /* none */ }
+      const sub = be.open('submit'); let journal: Journal | null = null; try { journal = st.journal(); } catch { /* none */ }
       return { async submit(i) { if (!sub) throw new Error('submit identity unavailable'); const it = makeIntent(i); await submitIntent(sub, cfg.inbox.inboxIssue, it, journal, undefined, pol.maxIntentBytes); if (c.flags.drain) await writerDrain(c); return { opid: it.opid }; },
         async confirmClaim(n) { const cw = str(c.flags, 'claim-wait-seconds'); const deadline = cw === undefined ? Infinity : c.now() + Number(cw) * 1000; do { const cm = (await store.listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK)); const led = cm ? parseLed2(cm.body) : null; if (led?.owner) return led.owner.kind === 'factory'; await new Promise((r) => setTimeout(r, 1500)); } while (c.now() < deadline); return false; } };
     };

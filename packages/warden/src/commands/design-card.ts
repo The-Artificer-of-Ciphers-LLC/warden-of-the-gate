@@ -25,7 +25,7 @@ export async function designCard(c: Ctx): Promise<Result> {
     if (!open.length) return { code: 0, data: { item, card: text, posted: false }, text: `${text}\n\ndesign-card: nothing to post: no boundary class is left unanswered for #${item}` };
     const s = be.open('submit'); if (!s) return { code: 4, data: { item, card: text, posted: false }, text: `design-card: cannot post: ${be.unavailable}` };
     const intent = makeIntent(cardIntent({ repo: cfg.repository, item, itemKind: 'issue', card: 'design', text, actor: s.actor(), observedAt: new Date(c.now()).toISOString(), sourceKind: 'cli' }));
-    let j: Journal | null = null; try { j = new Journal(openStorage(c, cfg.repository).journalPath); } catch { /* no local state: Actions-side */ }
+    let j: Journal | null = null; try { j = openStorage(c, cfg.repository).journal(); } catch { /* no local state: Actions-side */ }
     const { commentId } = await submit(s, cfg.inbox.inboxIssue, intent, j, undefined, buildPolicy(cfg, cfgs.orders).maxIntentBytes);
     const drained = c.flags.drain ? (await writerDrain(c)).data : undefined;
     return { code: 0, data: { item, card: text, posted: true, opid: intent.opid, inboxCommentId: commentId, drained }, text: `${text}\n\ndesign-card: submitted for posting on #${item} (intent ${intent.opid}); the writer posts it and rejects it with a reason if it fails the outgoing checks.` };
