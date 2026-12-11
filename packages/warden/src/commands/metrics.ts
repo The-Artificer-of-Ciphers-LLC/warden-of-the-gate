@@ -11,6 +11,7 @@ import { PROMOTION, promotionMet, readTally } from '../verify/holdout.ts';
 import { loopReplayLine, replayLoops } from '../replay/loop.ts';
 import type { ImplRecord } from '../implement/slice.ts';
 import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
+import { problemMetricLines, problemMetrics, readMarks, readProblems } from '../runner/environment-problem.ts';
 
 /** PRD section 11 (owner ruling 2026-11-27): the on-demand metrics report. `warden status` shows only the pilot gate, the must-be-zero counters and the measured budgets; everything else of the
  *  tracking list is here. Only what Warden actually records is reported; the rest is listed as not tracked, never filled with an estimate. */
@@ -63,6 +64,8 @@ export async function metrics(c: Ctx): Promise<Result> {
   out.verifyLoop = { attempts: loopAttempts.length, stoppedAtLimit: atLimit, inconsistent: bad, recordsWithoutTurnLog: noTurnLog, perAttempt: loopAttempts };
   lines.push(`verify-and-continue loop: ${loopAttempts.length} attempt(s) with a turn log${loopAttempts.length ? `, fix sessions per attempt ${loopAttempts.map((x) => `#${x.item}.${x.attempt}=${x.fixSessions}`).join(' ')}; ${atLimit} stopped at the limit; ${bad} inconsistent` : ''}${noTurnLog ? `; ${noTurnLog} record(s) predate the turn log` : ''}`, ...loopAttempts.map((x) => `  #${x.item} ${loopReplayLine(x)}`));
   const trial = readDisputeTrial(st); out.testDisputeTrial = trial; lines.push(disputeLine(trial));
+  // PRD section 11 [U]: `environmentProblem` reports per kind and per configuration, with how many the maintainer judged real (`warden problems judge`). Reports from live runs only: a replay's are in its own report.
+  const envProblems = problemMetrics(readProblems(st), readMarks(st)); out.environmentProblems = envProblems; lines.push(...problemMetricLines(envProblems));
   out.notTracked = NOT_TRACKED; lines.push('not tracked yet (no instrumentation, so no number is shown):', ...NOT_TRACKED.map((x) => `  - ${x}`));
   return { code: 0, data: out, text: lines.join('\n') };
 }
