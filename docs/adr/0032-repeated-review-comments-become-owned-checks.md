@@ -80,6 +80,10 @@ A related question from the same talk is recorded for the owner in PRD §12 and 
 
 A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment kept finding new ones each round. Its public review prompts say that after repeated blocked pushes the reviewer must list every other site of the same root cause in one pass, and that a ruling covers the same instance and its variants but not a different defect elsewhere ([note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md); the prompts were read in part, no effect size is given). Proposal, not applied: a replay arm for Review and Rework that asks for all sites of a root cause after a second blocked round, compared on rework cycles per factory PR and findings per review, and adopted only if not worse, as for the arm above.
 
+## Evidence (2026-12-12): improve the system after a bad result
+
+A talk description names improving the system after a bad result as a practice ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); transcript not obtained, no measurement given). That is this ADR's loop. Proposal, not applied: count the maintainer overrides in a Retro window that became a replay case or a candidate check, beside those that did not, so the loop's coverage is visible.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
@@ -95,3 +99,4 @@ A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment k
 - [TALK-SLOP](../research/TALK-SLOP.md): the same conclusion (a repeated correction belongs in an executable check), reached from the author side
 - [Poehnelt note](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md): a ratchet's ignore list as the to-do list and shortcut rules, from one speaker's migration benchmark
 - [Finch note](../research/TALK-FINCH-SAFE-SOFTWARE-FACTORY.md): the knowledge loop behind the 2026-12-10 replay arm
+- [Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md): a talk description naming system improvement after a bad result; no data

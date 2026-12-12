@@ -37,6 +37,10 @@ This is not the same as ADR 0015's boundary classes. A boundary class is about r
 
 The questions this ADR asked were: adopt attention classes; which modes to offer; digest cadence.
 
+## Evidence (2026-12-12): decision first, details on demand
+
+A talk description treats the operator's attention as the scarce resource and names planning that puts decisions first ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); transcript not obtained, no measurement given). The attention classes above are unchanged. Proposal, not applied: show the same replay case to the maintainer in two card layouts, one leading with the decision and one with the evidence, and compare the time to decide and the decisions later overridden. Whether the order matters is unknown.
+
 ## Related
 
 - ADR 0015: boundary classes and the deferred understanding cost
