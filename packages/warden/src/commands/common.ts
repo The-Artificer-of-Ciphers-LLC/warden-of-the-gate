@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden, workingTree } from '../config/load.ts';
 import { effectiveProfile } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { WARDEN_WORKFLOWS, checkPairing } from '../control/pairing.ts';
 import { trustedSource, workingTreeDrift } from '../config/trusted.ts';
 import type { Orders, WardenConfig } from '../config/load.ts';
 import type { SkillOffers } from '../skills/skills.ts';
@@ -64,7 +65,7 @@ export const homeDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'home') ?? warden
 
 export interface Loaded { warden: WardenConfig; orders: Orders | null; errors: string[]; /** ADR 0035: the skills each task is assigned, read from the same trusted base as the config. */ skills: SkillOffers;
   /** Where the policy in force was read from (PRD §3 trusted base), and which policy files in the working tree differ from it (not in force). */
-  trusted: { kind: 'revision' | 'directory'; ref?: string; revision?: string; note: string; drift: string[] } }
+  trusted: { kind: 'revision' | 'directory'; ref?: string; revision?: string; note: string; drift: string[]; /** Reads one repository file from the same trusted base (null when it is not there). */ read: (rel: string) => string | null } }
 /** The policy that acts: read from the trusted base revision when `--repo-dir` is a git checkout (`--trusted-ref` / WARDEN_TRUSTED_REF, else
  *  origin's default branch), never from the working tree, so a checked-out pull request cannot change the rules that judge it. Authoring commands
  *  (`setup`, `config validate`, `upgrade`) read the working tree on purpose, to check an edit before it is committed. */
@@ -78,7 +79,7 @@ export function loadConfigs(c: Ctx, opts: { stopping?: boolean } = {}): Loaded |
   const errors = [...w.errors, ...(o.present ? o.errors : [])];
   if (!w.ok || (o.present && !o.ok)) return { errors };
   const v = t.value;
-  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], skills: w.skills ?? {}, trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]) } };
+  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], skills: w.skills ?? {}, trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]), read: (rel) => v.source.read(rel) } };
 }
 
 export type Role = 'operator' | 'submit' | 'writer';
@@ -190,3 +191,9 @@ export function ceilingFor(st: InstanceStorage, cfg: WardenConfig): AuthorityCei
 export const ceilingPath = (st: InstanceStorage) => st.path('ceiling.json');
 export const openStorage = (c: Ctx, repository: string, create = false) => InstanceStorage.open(homeDir(c), repository, { create });
 export const joinRepo = (c: Ctx, ...p: string[]) => join(repoDir(c), ...p);
+
+/** W-49 (PRD section 10 [R]): the Warden workflows installed on the trusted base must record this CLI's version and ledger schema. Returns the refusal for a command that makes effects, or null. */
+export function pairingRefusal(cfgs: Loaded, what: string): Result | null {
+  const p = checkPairing(cfgs.trusted.read, [...WARDEN_WORKFLOWS, cfgs.warden.sweep.workflow]);
+  return p.state === 'mismatch' ? { code: 4, data: { outcome: 'blocked', reason: 'version-mismatch', pairing: p }, text: `${what} blocked: ${p.message}` } : null;
+}

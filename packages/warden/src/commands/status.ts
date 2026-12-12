@@ -16,6 +16,9 @@ import type { LastSweep } from '../sweep/last.ts';
 import { redact } from '../util.ts';
 import { marksById, problemId, problemLines, readMarks, readProblems, tallyProblems } from '../runner/environment-problem.ts';
 import { existsSync } from 'node:fs';
+import { WARDEN_WORKFLOWS, checkPairing, pairingLine } from '../control/pairing.ts';
+import { competingText } from '../control/competing.ts';
+import type { CompetingLabelChange } from '../control/competing.ts';
 import { CLI_VERSION } from '../version.ts';
 import { readRateLimitHalt } from './writer.ts';
 import type { Ledger } from '../state/model.ts';
@@ -93,10 +96,14 @@ export async function status(c: Ctx): Promise<Result> {
   if (store?.getWorkflow) { try { wf = await store.getWorkflow(cfg.sweep.workflow); } catch (e) { wf = { unknown: redact(String((e as Error).message)) }; } }
   const health = sweepHealth({ now, local: st.readJson<LastSweep>(st.path('last-sweep.json')), file: cfg.sweep.workflow, workflow: wf, missedAfterHours: cfg.sweep.missedAfterHours });
   out.lastSweep = health.last ?? { state: 'none recorded' }; out.sweepHealth = health;
+  // W-49 (PRD section 10 [R]): the installed workflows' recorded version against this CLI, and the bot label changes the last sweep on this host stood down for
+  const pairing = checkPairing(cfgs.trusted.read, [...WARDEN_WORKFLOWS, cfg.sweep.workflow]); out.pairing = pairing;
+  const comp = st.readJson<{ at: string; items: Array<CompetingLabelChange & { item: number }> }>(st.path('competing-automation.json')); out.competingAutomation = comp?.items ?? [];
   const cs = (out.credentials as { controller: { operation: string; state: string }[] }).controller;
   const text = [`warden ${CLI_VERSION} status for ${cfg.repository} (instance ${st.id}, mode ${cfg.mode})`,
     `policy: ${cfgs.trusted.note}${cfgs.trusted.drift.length ? `; NOT in force (working tree differs from the trusted base): ${cfgs.trusted.drift.join(', ')}` : ''}`,
     `local stop: ${local.stopped ? `STOPPED since ${local.at} by ${local.by}` : 'running'}`,
+    pairingLine(pairing), ...(comp?.items.length ? [`COMPETING AUTOMATION (sweep of ${comp.at}): ${comp.items.map((x) => competingText(x.item, x)).join('; ')}; Warden left the label as it is`] : []),
     `credentials: automation ${cfg.credentials.automation}; ${cs.length ? cs.map((x) => `${x.operation}=${x.state}`).join(', ') : 'none issued yet'}; ceiling ${(out.credentials as { ceiling: string }).ceiling}`,
     `journal: ${(out.journal as { unacked: unknown[] }).unacked.length} unacknowledged local operation(s)`, `decisions recorded locally: ${out.decisionsRecorded}`,
     ...(rl ? [`GitHub rate limit: the writer on this host halted at ${rl.at} (${rl.kind}, ${rl.request}); no retry before ${rl.notBefore}${Date.parse(rl.notBefore) > now ? '' : ' (that time has passed; the next drain tries again)'}; ${rl.pendingAfter} intent(s) were left pending`] : []),

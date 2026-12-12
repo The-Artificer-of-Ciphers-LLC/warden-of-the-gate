@@ -17,10 +17,11 @@ import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readControls } from '../writer/control.ts';
 import { readLocalStop } from '../control/stop.ts';
 import { runTask, TASK_NAMES } from '../tasks/registry.ts';
-import { budgetsFor, loadConfigs, openBackend, openStorage, profileOptions, promptChars, str } from './common.ts';
+import { budgetsFor, loadConfigs, openBackend, openStorage, profileOptions, promptChars, str, pairingRefusal } from './common.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
 import type { Ctx, Result } from './common.ts';
 import { buildPolicy } from '../config/snapshot.ts';
+import { competingText } from '../control/competing.ts';
 import { planReconcile, planSweep, submitIntake, submitReconcile, submitSweep } from '../tasks/registry.ts';
 import { Journal } from '../writer/journal.ts';
 import { NotReadyRunner } from '../runner/agent-runner.ts';
@@ -88,6 +89,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
   if (!task) return { code: 2, data: {}, text: `run: --task <${TASK_NAMES.join('|')}> is required (a bounded all-task scan arrives with P3)` };
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'run: configuration invalid:\n' + cfgs.errors.join('\n') };
   const { warden: cfg } = cfgs;
+  if (!c.flags['dry-run']) { const mism = pairingRefusal(cfgs, `run --task ${task}`); if (mism) return { ...mism, data: { task, ...mism.data } }; }   // W-49: an incompatible CLI and workflow pair makes no effect
   if (!(TASK_NAMES as readonly string[]).includes(task)) return { code: 2, data: { task, outcome: 'unknown-task' }, text: `run: unknown task "${task}"; tasks: ${TASK_NAMES.join(', ')}` };
   let st; try { st = openStorage(c, cfg.repository); } catch (e) { return { code: 4, data: { outcome: 'blocked' }, text: `run blocked: ${(e as Error).message}` }; }
   const local = readLocalStop(st);
@@ -142,9 +144,13 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       const today = new Date(now).toISOString().slice(0, 10); const cl = st.readJson<{ day: string; count: number }>(st.path('closures.json')); const usedToday = cl?.day === today ? cl.count : 0;   // per-day allowance, kept on this host
       const sw = await submitSweep(findings, { ...base, repo: cfg.repository, caps: { perRun: cfg.sweep.maxClosuresPerRun ?? Infinity, remainingToday: Math.max(0, (cfg.sweep.maxClosuresPerDay ?? Infinity) - usedToday) } });
       if (sw.closures) { mkdirSync(st.path('.'), { recursive: true, mode: 0o700 }); st.writeJson(st.path('closures.json'), { day: today, count: usedToday + sw.closures }); }
-      const rec = await submitReconcile(await planReconcile(store, cfg, { skip }), { ...base, repo: cfg.repository });
+      const recPlan = await planReconcile(store, cfg, { skip }); const rec = await submitReconcile(recPlan, { ...base, repo: cfg.repository });
+      // W-49: a bot changed a state label Warden projects. Warden does not put it back; it reports, records it for `warden status`, and writes each new change to the security audit once.
+      const competing = recPlan.flatMap((f) => f.competing ? [{ item: f.item, ...f.competing }] : []); const seenPath = st.path('competing-automation.json'); const before = st.readJson<{ at: string; items: typeof competing }>(seenPath)?.items ?? [];
+      if (competing.length || before.length) { mkdirSync(st.path('.'), { recursive: true, mode: 0o700 }); st.writeJson(seenPath, { at: new Date(now).toISOString(), items: competing }); }
+      for (const x of competing.filter((x) => !before.some((b) => b.eventId === x.eventId))) st.securityAudit('competing-automation', { item: x.item, actor: x.actor, change: x.event, label: x.label, changedAt: x.at, eventId: x.eventId });
       const last = lastSweepRecord({ now, clockActions: sw.submitted.length, deferred: sw.skipped.length, reconciles: rec.length, aborted: abort.signal.aborted }); if (last) { mkdirSync(st.path('.'), { recursive: true, mode: 0o700 }); st.writeJson(st.path('last-sweep.json'), last); }   // status reports it
-      return { code: 0, data: { task, outcome: 'submitted', sweep: sw, reconcile: rec, aborted: abort.signal.aborted }, text: `task sweep: ${sw.submitted.length} clock action(s) and ${rec.length} reconcile(s) submitted, ${sw.skipped.length} deferred${sw.deferredClosures.length ? `, ${sw.deferredClosures.length} closure(s) deferred by the closure cap (${sw.deferredClosures.map((n) => '#' + n).join(', ')}; they are still due and are picked up by a later sweep)` : ''}; run \`warden writer drain\` to apply` };
+      return { code: 0, data: { task, outcome: 'submitted', sweep: sw, reconcile: rec, competing, aborted: abort.signal.aborted }, text: `task sweep: ${sw.submitted.length} clock action(s) and ${rec.length} reconcile(s) submitted, ${sw.skipped.length} deferred${competing.length ? `; COMPETING AUTOMATION on ${competing.length} item(s) (${competing.map((x) => competingText(x.item, x)).join('; ')}): Warden did not put the label back and stands down on the label there until a maintainer sets it or stops the other automation` : ''}${sw.deferredClosures.length ? `, ${sw.deferredClosures.length} closure(s) deferred by the closure cap (${sw.deferredClosures.map((n) => '#' + n).join(', ')}; they are still due and are picked up by a later sweep)` : ''}; run \`warden writer drain\` to apply` };
     }
     const makeSink = (): IntentSink => {
       const sub = be.open('submit'); let journal: Journal | null = null; try { journal = st.journal(); } catch { /* none */ }

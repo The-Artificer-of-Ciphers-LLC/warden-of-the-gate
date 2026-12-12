@@ -1,6 +1,8 @@
 # TEMPLATE, not installed in this repository (it only runs from .github/workflows; install waits on issue #194). Copy to .github/workflows/warden-events.yml only after reading docs/quickstart.md and approving it as a maintainer.
 # It turns GitHub events into durable Warden intents (deterministic: no inference, no PR code is ever checked out or executed).
 # Fork PRs get a read-only token on `pull_request_review`; for those the claim and sweep tasks are the backstop (nothing is lost).
+# The Warden version and ledger schema this workflow was written for. The CLI refuses to act when they differ from its own (keep this line; replace the file when upgrading Warden).
+# warden-workflow: version=0.1.0-p4 ledger=1
 name: warden-events
 on:
   issues: { types: [opened, reopened] }

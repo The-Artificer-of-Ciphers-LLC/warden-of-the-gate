@@ -8,7 +8,7 @@ import { parseMaintainerCommand } from '../approvals/approvals.ts';
 import { buildPolicy } from '../config/snapshot.ts';
 import { InstanceStorage } from '../storage/instance.ts';
 import { fileModelPauseKV } from '../merge/model-pause.ts';
-import { SUBMIT_LOGIN, WRITER_LOGIN, homeDir, loadConfigs, openBackend, openStorage, str } from './common.ts';
+import { SUBMIT_LOGIN, WRITER_LOGIN, homeDir, loadConfigs, openBackend, openStorage, str, pairingRefusal } from './common.ts';
 import type { Ctx, Result } from './common.ts';
 
 function optStorage(c: Ctx, repo: string): InstanceStorage | null { try { return openStorage(c, repo, false); } catch { return null; } }
@@ -34,6 +34,7 @@ export function readRateLimitHalt(st: InstanceStorage | null): RateLimitHalt | n
 /** `warden writer drain`: the ONE serialized effect path (Actions entry point; also runnable on the Mac). Authenticates as the WRITER identity. */
 export async function writerDrain(c: Ctx): Promise<Result> {
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'writer: configuration invalid:\n' + cfgs.errors.join('\n') };
+  const mism = pairingRefusal(cfgs, 'writer'); if (mism) return { ...mism, data: { halted: 'version-mismatch', ...mism.data }, text: `${mism.text} Pending intents stay durable in the inbox.` };   // W-49
   const cfg = cfgs.warden; const be = openBackend(c, cfg); const store = be.open('writer');
   if (!store) return { code: 4, data: { halted: 'no-credentials' }, text: `writer cannot run: ${be.unavailable}. Pending intents stay durable in the inbox.` };
   const pol = buildPolicy(cfg, cfgs.orders);
@@ -68,6 +69,7 @@ export async function writerDrain(c: Ctx): Promise<Result> {
 /** `warden event handle`: Actions doorbell. Turns a GitHub `issue_comment` event into a durable INTENT using the GitHub-attributed commenter (never comment text for identity). */
 export async function eventHandle(c: Ctx): Promise<Result> {
   const cfgs = loadConfigs(c); if (!('warden' in cfgs)) return { code: 1, data: { errors: cfgs.errors }, text: 'event: configuration invalid:\n' + cfgs.errors.join('\n') };
+  const mism = pairingRefusal(cfgs, 'event'); if (mism) return mism;   // W-49
   const cfg = cfgs.warden; const path = str(c.flags, 'event-path') ?? c.env.GITHUB_EVENT_PATH; const name = str(c.flags, 'event-name') ?? c.env.GITHUB_EVENT_NAME ?? 'issue_comment';
   if (!path || !existsSync(path)) return { code: 2, data: {}, text: 'event: --event-path (or GITHUB_EVENT_PATH) is required' };
   const own = selfEvent(c, cfg, JSON.parse(readFileSync(path, 'utf8')));   // W-13: Warden's own events never start Warden work
