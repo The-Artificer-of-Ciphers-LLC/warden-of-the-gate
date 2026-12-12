@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWorld } from '../src/github/fake.ts';
@@ -87,6 +87,27 @@ test('4 a finding on old, unchanged code is still raised in a later review of a 
   assert.equal(later.kind, 'accepted'); assert.equal(later.marker?.findings.length, 1, 'raised, although the code was reviewed before');
   assert.equal(later.marker?.findings[0].fingerprint, annotate([FINDING], file(PATCH_A))[0].fingerprint, 'and recognised as the finding the code would have had earlier');
   assert.equal(later.marker?.verdict, 'changes needed');
+});
+
+/** GitHub's own output for one pull request before and after real rebases (fixtures/github-pull-files): the patch text is what `GET /pulls/{n}/files` returned, mapped the way the HTTP store maps it. */
+const REAL = JSON.parse(readFileSync(new URL('../fixtures/github-pull-files/rebase-2026-12-11.json', import.meta.url), 'utf8')) as { states: Array<{ id: string; head: string; base: string; files: Array<{ filename: string; status: string; previous_filename?: string; patch?: string }> }> };
+const real = (id: string) => { const st = REAL.states.find((x) => x.id === id)!; return { ...st, files: st.files.map((f) => ({ path: f.filename, status: f.status, patch: f.patch, ...(f.previous_filename ? { previousPath: f.previous_filename } : {}) })) }; };
+
+test('2 on GitHub\'s real patch output: three rebases of one pull request (another file added on the base, lines added above the change, context lines next to the change edited) keep the digest, a changed added line changes it, and the accepted review follows with no model call', async (t) => {
+  const [opened, shifted, context, changed] = ['head0', 'head2', 'head3', 'head4'].map(real);
+  assert.deepEqual(opened.files.map((f) => f.status), ['modified', 'renamed', 'added', 'modified'], 'the recording covers a modified file, a rename with an edit, a new file and a file with no final newline');
+  assert.ok(opened.files[3].patch!.includes('\\ No newline at end of file')); assert.notEqual(opened.files[0].patch, shifted.files[0].patch, 'GitHub moved the hunk headers'); assert.ok(context.files[0].patch!.includes(' line 18 base edit'), 'GitHub shows the edited context');
+  const id = patchId(opened.files); assert.ok(id); assert.equal(patchId(shifted.files), id); assert.equal(patchId(context.files), id); assert.notEqual(patchId(changed.files), id);
+  const finding = { id: 'r-1', severity: 'major' as const, path: 'w21/a.txt', line: 20, rationale: 'r', correction: 'c' };
+  assert.equal(fingerprint({ ...finding, line: 25 }, context.files), fingerprint(finding, opened.files), 'the same added line, five lines lower after the rebase, is the same finding');
+  const world = new FakeWorld(); world.clock = Date.parse('2026-12-11T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'change', author: 'outside-contributor' }); const pull = world.issues.get(n)!;
+  const at = (st: ReturnType<typeof real>) => { pull.pull = { head: st.head, base: st.base, ci: 'passing', files: st.files }; };
+  const packetRoot = mkdtempSync(join(tmpdir(), 'warden-interdiff-')); t.after(() => rmSync(packetRoot, { recursive: true, force: true })); const kv = memKV();
+  const cfg: slice.ReviewConfig = { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['local-default'], expectedModel: 'local-default', packetRoot };
+  const runner = new FakeRunner((_r, _s, _m, call) => done(call === 1 ? { verdict: 'changes needed', findings: [finding] } satisfies ReviewOutput : { verdict: 'no findings', findings: [], revalidated: [{ id: 'r-1', status: 'resolved' }] })); const scan = () => runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false });
+  at(opened); const a = await scan(); assert.equal(a.kind, 'accepted', JSON.stringify(a)); assert.equal(runner.calls, 1);
+  for (const st of [shifted, context]) { at(st); const b = await scan(); assert.equal(b.kind, 'reused'); assert.equal(b.rebased, true); assert.equal(b.marker?.head, st.head); assert.equal(b.marker?.base, st.base); assert.equal(runner.calls, 1, 'no model call'); }
+  at(changed); const c = await scan(); assert.equal(c.kind, 'accepted', JSON.stringify(c)); assert.equal(c.mode, 'delta'); assert.equal(runner.calls, 2, 'a changed line is reviewed');
 });
 
 const HEAD = 'a1b2c3d4e5f6';
