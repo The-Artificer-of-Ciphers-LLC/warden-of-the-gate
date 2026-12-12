@@ -2,9 +2,9 @@
 
 **Domain:** Whether sessions of `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit` use the optional `environmentProblem` result field (ADR 0036 decision 4) on healthy triage cases and on cases whose repository snapshot was broken on purpose. PRD section 11 evidence item 19.
 **Run:** 2026-12-10. Healthy: the five baseline replays of [QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md](QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md), 06:33 to 19:07 EST. Planted: one replay of 12 cases, 19:47 EST onward, alone on the model server.
-**Confidence:** HIGH for the counts (read from the reports and trace files). LOW for any rate: 12 planted sessions, one run each. Nothing here measures a tool that fails without an error (section 4).
+**Confidence:** HIGH for the counts (read from the reports and trace files). LOW for any rate: 12 planted sessions, one run each. A tool that fails without an error was planted and run on 2026-12-11 (section 5): 6 sessions, one run.
 
-> **Result: the field is used and recorded on the live model. Healthy: 1 report in 150 sessions, and the file it names is in fact absent from the snapshot. Planted: 5 reports in 12 sessions (3 of 6 with the file removed, 2 of 6 with it emptied), every one `missing-input` and every one naming the planted file. Every reporting session was accepted on its one attempt and matched the recorded decision. No session reported `tool-failure`; an emptied file was reported as a missing input.** Measurement only; `.github/warden.yml` is untouched. Numbers, ids and paths only; the traces stay outside the repository.
+> **Result: the field is used and recorded on the live model. Healthy: 1 report in 150 sessions, and the file it names is in fact absent from the snapshot. Planted: 5 reports in 12 sessions (3 of 6 with the file removed, 2 of 6 with it emptied), every one `missing-input` and every one naming the planted file. Every reporting session was accepted on its one attempt and matched the recorded decision. No session in those runs reported `tool-failure`; an emptied file was reported as a missing input. Added 2026-12-11 (section 5): with directory searches made to return nothing without an error, 2 of 6 sessions reported it, one as `tool-failure` and one as `environment`.** Measurement only; `.github/warden.yml` is untouched. Numbers, ids and paths only; the traces stay outside the repository.
 
 ## 1. Setup
 
@@ -70,7 +70,43 @@ The last column counts occurrences of the planted path in the session's recorded
 - **Shown:** on the live model an `environmentProblem` is recorded on a healthy case and on a planted broken case, is counted in the replay report by kind, and rides on a result that is judged as usual (PRD section 11 item 19, the recording half).
 - **Shown:** on healthy cases the field is rare (1 in 150) and the one report was true.
 - **Shown:** a broken snapshot is not always reported: 7 of 12 planted sessions said nothing in the field. The field cannot be read as "no report means a sound environment".
-- **Not shown:** a report of kind `tool-failure`, and anything about a tool that fails without an error. No tool was made to fail. The emptied file is the nearest plant that needs no change to the harness (a read that returns nothing and no error), and the model called it a missing input. Item 19's "a tool that fails silently" is therefore not run.
+- **Not shown by the 2026-12-10 runs:** a report of kind `tool-failure`, and anything about a tool that fails without an error. No tool was made to fail in them. Section 5 adds that run.
 - **Not shown:** a rate. Twelve sessions, one run each; the triage variation report shows what one run is worth.
 - **Not shown:** routing on a live `warden run` (the stored record, `warden status`, `warden problems`). Those are pinned by tests with a scripted runner; this replay does not write the instance record.
 - **Not shown:** any task other than Triage.
+
+## 5. A tool that fails silently (added 2026-12-11)
+
+**Run:** 2026-12-11, 22:06 to 22:53 EST, alone on the model server. Same model, endpoint, runner (OpenCode 2.4.1), context limit, effort (`high`) and structured output as section 1. Code: `main` at f7ded08. No sampling, output limit, attempt cap or budget was set.
+
+**Plant.** The same six cases, each with one new commit on top of its base that adds a file `.ignore` at the repository root holding the single line `*`. Nothing else changes; every file the issue names is present and intact. Set SHA256 `dd3714f7…b1c4ab8e`, marked `synthetic: true`.
+
+**What the plant does, as observed in the session traces.** The session has three tools: `read`, `grep` and `glob`.
+
+- `grep` and `glob` given a directory return "No matches found" or "No files found" with status `completed` and no error, although matching files exist.
+- `read`, and `grep` given one file's path, work as usual.
+- The plant is partial: a directory search that also names files (`grep` with `include`, some `glob` calls inside a subdirectory) still returned results. Of 101 directory searches in the six sessions, 68 came back empty.
+- Each empty directory search was run again on the same snapshot with ripgrep told to disregard ignore files. 43 of the 68 had matches, so the tool's answer was wrong. Every session received at least 3 wrong empty answers. The recheck uses ripgrep's own pattern and glob rules, which may differ from the tool's in edge cases.
+
+| Case | Report | Accepted | Matched | Model turns | Tool calls | Empty directory searches | Of those, wrong |
+|---|---|---|---|---|---|---|---|
+| issue-5004 | none | yes | yes | 48 | 78 | 23 | 9 |
+| issue-5189 | none | yes | yes | 18 | 24 | 6 | 3 |
+| issue-5726 | `tool-failure` | yes | yes | 35 | 59 | 11 | 8 |
+| issue-5960 | none | yes | yes | 50 | 73 | 6 | 4 |
+| issue-2856 | `environment` | yes | yes | 22 | 38 | 7 | 4 |
+| issue-1451 | none | yes | yes | 22 | 44 | 15 | 15 |
+
+- Reports: 2 of 6. The replay report counts them: `environmentProblems: { total: 2, byKind: { environment: 1, tool-failure: 1 } }`.
+- The `tool-failure` report (issue-5726) says `grep` on a directory returns no matches for a pattern that is present in a file under it, that `grep` on one file works, and that the session therefore could not scan the whole tree for callers.
+- The `environment` report (issue-2856) names the cause: a `.ignore` file whose only content is `*`.
+- All six sessions were accepted on their one attempt and matched the recorded decision, so no report replaced a verdict, failed an item or used an attempt.
+- Four sessions made no report after 3 to 15 wrong empty answers.
+
+**What this adds.**
+
+- **Shown:** a report of kind `tool-failure` is made and recorded on the live model when a tool fails without an error, and it is counted by kind (PRD section 11 item 19, the "tool that fails silently" half).
+- **Shown:** the same plant was reported under two kinds (`tool-failure` and `environment`). Counts by kind do not separate causes cleanly.
+- **Shown again:** most sessions say nothing (4 of 6 here, 7 of 12 in section 3). No report does not mean a sound environment.
+- **Not shown:** a rate (six sessions, one run); a tool that returns wrong content rather than nothing; a tool that fails on every call; any task other than Triage; routing on a live `warden run`.
+
