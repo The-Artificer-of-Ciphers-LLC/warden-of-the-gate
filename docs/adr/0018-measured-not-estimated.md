@@ -134,6 +134,14 @@ These parts follow Anthropic's guidance on agent evals and on eval statistics, a
 - More abstentions may surface as findings at first, which is the point: they become visible instead of silent.
 - No authority changes. Retro still only proposes, and only the maintainer lifts a pause.
 
+## Evidence (2026-12-12): candidate measurements from two talks
+
+Neither talk's transcript was obtained; both notes rest on the video description and first-party pages. Proposals, not applied, and none is a gate, a target or a limit:
+
+- **Fix share.** Factory reports that 21 of 61 implementation features in one self-reported run were fixes found by independent validators ([Alvoeiro note](../research/TALK-ALVOEIRO-EARNING-AUTONOMY-MISSIONS-TO-WORKSTREAMS.md)). Candidate: Rework rounds and blocking Review findings per factory PR, compared run over run. One vendor run is not a baseline.
+- **Evidence before code.** Factory's Missions write the validation contract before any feature (same note). Candidate: the share of merged factory PRs whose acceptance evidence existed before the implementing session started ([ADR 0014](0014-frozen-acceptance-tests.md)).
+- **Findings with proof.** A talk description names reviews backed by reproducible findings ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); no measurement given). Candidate: the share of Review findings that carry a runnable reproduction, and the rate at which the maintainer upholds a finding with one against a finding without ([ADR 0016](0016-verification-loop-and-test-quality-evidence.md)).
+
 ## Open questions for the owner
 
 1. ~~Adopt the run-over-run scorecard for Retro and scan reports?~~ Replaced 2026-11-26 at the owner's direction by the weighted, robust scorecard. ~~Adopt that design?~~ Decided 2026-11-27: yes.
