@@ -1,0 +1,121 @@
+{
+  "source": "GET /repos/{owner}/{repo}/pulls/{n}/files, recorded 2026-12-11 from a throwaway pull request in a private sandbox repository (closed, branches deleted). Each state is a force-push of the same branch. Only the fields the store reads are kept.",
+  "states": [
+    {
+      "id": "head0",
+      "what": "the pull request as opened",
+      "head": "2224205e50fd506415b814311725b2338db98ce9",
+      "base": "8c5c02a2811138cd4b6b924ca8514e501f3b4eaa",
+      "files": [
+        {
+          "filename": "w21/a.txt",
+          "status": "modified",
+          "patch": "@@ -17,7 +17,7 @@ line 16\n line 17\n line 18\n line 19\n-line 20\n+line 20 changed\n line 21\n line 22\n line 23\n@@ -28,6 +28,7 @@ line 27\n line 28\n line 29\n line 30\n+line 30.5 added\n line 31\n line 32\n line 33"
+        },
+        {
+          "filename": "w21/c.txt",
+          "status": "renamed",
+          "previous_filename": "w21/b.txt",
+          "patch": "@@ -2,7 +2,7 @@ b 1\n b 2\n b 3\n b 4\n-b 5\n+b 5 edited\n b 6\n b 7\n b 8"
+        },
+        {
+          "filename": "w21/new.txt",
+          "status": "added",
+          "patch": "@@ -0,0 +1,2 @@\n+brand new\n+file"
+        },
+        {
+          "filename": "w21/nonl.txt",
+          "status": "modified",
+          "patch": "@@ -1,2 +1,2 @@\n first\n-last without newline\n\\ No newline at end of file\n+last changed without newline\n\\ No newline at end of file"
+        }
+      ]
+    },
+    {
+      "id": "head2",
+      "what": "rebased after the base added another file and five lines above the change in w21/a.txt (line numbers shift)",
+      "head": "673837690e06a380d8b342d69bb706203b4a64e2",
+      "base": "277e5eb0076857516d1345a641b9f6b16df712dc",
+      "files": [
+        {
+          "filename": "w21/a.txt",
+          "status": "modified",
+          "patch": "@@ -22,7 +22,7 @@ line 16\n line 17\n line 18\n line 19\n-line 20\n+line 20 changed\n line 21\n line 22\n line 23\n@@ -33,6 +33,7 @@ line 27\n line 28\n line 29\n line 30\n+line 30.5 added\n line 31\n line 32\n line 33"
+        },
+        {
+          "filename": "w21/c.txt",
+          "status": "renamed",
+          "previous_filename": "w21/b.txt",
+          "patch": "@@ -2,7 +2,7 @@ b 1\n b 2\n b 3\n b 4\n-b 5\n+b 5 edited\n b 6\n b 7\n b 8"
+        },
+        {
+          "filename": "w21/new.txt",
+          "status": "added",
+          "patch": "@@ -0,0 +1,2 @@\n+brand new\n+file"
+        },
+        {
+          "filename": "w21/nonl.txt",
+          "status": "modified",
+          "patch": "@@ -1,2 +1,2 @@\n first\n-last without newline\n\\ No newline at end of file\n+last changed without newline\n\\ No newline at end of file"
+        }
+      ]
+    },
+    {
+      "id": "head3",
+      "what": "rebased after the base also edited two context lines next to the change",
+      "head": "a453188de0043445bb9c11f3694da4e621acc992",
+      "base": "2613f03370b12182913d713cadf503a6d1f4afe9",
+      "files": [
+        {
+          "filename": "w21/a.txt",
+          "status": "modified",
+          "patch": "@@ -22,7 +22,7 @@ line 16\n line 17\n line 18 base edit\n line 19\n-line 20\n+line 20 changed\n line 21\n line 22 base edit\n line 23\n@@ -33,6 +33,7 @@ line 27\n line 28\n line 29\n line 30\n+line 30.5 added\n line 31\n line 32\n line 33"
+        },
+        {
+          "filename": "w21/c.txt",
+          "status": "renamed",
+          "previous_filename": "w21/b.txt",
+          "patch": "@@ -2,7 +2,7 @@ b 1\n b 2\n b 3\n b 4\n-b 5\n+b 5 edited\n b 6\n b 7\n b 8"
+        },
+        {
+          "filename": "w21/new.txt",
+          "status": "added",
+          "patch": "@@ -0,0 +1,2 @@\n+brand new\n+file"
+        },
+        {
+          "filename": "w21/nonl.txt",
+          "status": "modified",
+          "patch": "@@ -1,2 +1,2 @@\n first\n-last without newline\n\\ No newline at end of file\n+last changed without newline\n\\ No newline at end of file"
+        }
+      ]
+    },
+    {
+      "id": "head4",
+      "what": "one added line changed; no base change",
+      "head": "dcfdb8146b2798f55350153ae24ac8c2cbfc1c8a",
+      "base": "2613f03370b12182913d713cadf503a6d1f4afe9",
+      "files": [
+        {
+          "filename": "w21/a.txt",
+          "status": "modified",
+          "patch": "@@ -22,7 +22,7 @@ line 16\n line 17\n line 18 base edit\n line 19\n-line 20\n+line 20 changed\n line 21\n line 22 base edit\n line 23\n@@ -33,6 +33,7 @@ line 27\n line 28\n line 29\n line 30\n+line 30.5 added differently\n line 31\n line 32\n line 33"
+        },
+        {
+          "filename": "w21/c.txt",
+          "status": "renamed",
+          "previous_filename": "w21/b.txt",
+          "patch": "@@ -2,7 +2,7 @@ b 1\n b 2\n b 3\n b 4\n-b 5\n+b 5 edited\n b 6\n b 7\n b 8"
+        },
+        {
+          "filename": "w21/new.txt",
+          "status": "added",
+          "patch": "@@ -0,0 +1,2 @@\n+brand new\n+file"
+        },
+        {
+          "filename": "w21/nonl.txt",
+          "status": "modified",
+          "patch": "@@ -1,2 +1,2 @@\n first\n-last without newline\n\\ No newline at end of file\n+last changed without newline\n\\ No newline at end of file"
+        }
+      ]
+    }
+  ]
+}
