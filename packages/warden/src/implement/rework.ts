@@ -98,7 +98,7 @@ export async function runRework(o: ReworkOpts): Promise<ReworkOutcome> {
     const cand = await runChecks({ workspace: ws, revision: 'rework-candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now, frozen: fcopy });
     if (cand.some((r) => r.code !== 0 || r.timedOut)) { note('checks-failed', cand.filter((r) => r.code !== 0).map((r) => r.id).join()); await send('rework-attempt', { outcome: 'completed', openFindings: findings.length }, cycleId); return { kind: 'no-progress', notice: `The reworked branch fails its checks (${cand.filter((r) => r.code !== 0 || r.timedOut).map((r) => r.id).join(', ')}); it is not pushed and this consumes a rework cycle.`, reason: 'checks-failed', open: findings.length }; }
     const open = findings.filter((f) => !out.addressed.includes(f.id)).length;
-    const sha = commitAll(ws, `Rework #${o.item}: ${out.summary}`, c.factoryAuthor);
+    const sha = commitAll(ws, `Rework #${o.item}: ${out.summary}`, c.factoryAuthor, [], { signOff: c.signOff });
     if (!o.publisher.update) throw new Error('publisher cannot update an existing branch');
     await o.publisher.update({ branch: pull.headRef, sha, workspace: ws, prNumber: o.item });
     await send('rework-attempt', { outcome: 'completed', openFindings: open }, cycleId); note('reworked', `${open} open`);

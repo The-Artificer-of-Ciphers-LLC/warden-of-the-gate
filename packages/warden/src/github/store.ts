@@ -22,7 +22,8 @@ export interface PullInfo { number: number; headRef?: string; head: string; base
   /** #107: set when the legacy commit statuses at `head` could not be read (so a required check only a status satisfies shows no result, and the reason says why). */
   statusesError?: string }
 
-export interface PullCommit { sha: string; authorLogin: string; authorName: string; authorEmail: string; subject: string }
+/** `authorId` is the GitHub account id of the commit's author, present only when GitHub linked the commit to an account; `signedOff` says whether the full commit message carries a `Signed-off-by` line. */
+export interface PullCommit { sha: string; authorLogin: string; authorId?: number; authorName: string; authorEmail: string; subject: string; signedOff?: boolean }
 
 /** W-16: a workflow's state as GitHub reports it (`active`, `deleted`, `disabled_fork`, `disabled_inactivity`, `disabled_manually`; REST "Get a workflow") and its newest successful run. `at` is when that run started. */
 export interface WorkflowHealth { state: string; lastSuccess: { at: string; runId: number; event: string; url?: string } | null }
