@@ -28,6 +28,8 @@ The [LiteLLM gateway connection research](../research/LITELLM-INFERENCE-PROVIDER
 - One harness can use either approved connection without tying workflow logic to a hosting product.
 - Local resource management (VRAM/context) remains a scheduling dimension for mlx-serve; the gateway additionally requires confirmed capacity, rate/quota behavior and cost policy. Model context limits are required for both, not guessed from a setup example.
 - Gateway capability and quality are unverified until tested. Existing MLX and historical LM Studio results do not transfer to a different endpoint/model.
+- Observed on a live gateway in one synthetic call ([LiteLLM note](../research/LITELLM-INFERENCE-PROVIDER.md)): reported completion usage was 180 tokens against a requested `max_completion_tokens` of 64. Output-cap enforcement is therefore not proven, and no spending limit rests on it until that is investigated. The note's acceptance checks also say MLX-only sampling fields (`top_k`, `min_p`, `repetition_penalty`) are not forwarded to a gateway and an unsupported request field fails visibly.
+- Candidates from the direct-API comparison, not applied ([note](../research/RUST-DIRECT-API-HARNESS-COMPARISON.md)): record the response's `model` and `x-litellm-model-id`, since the id Warden sends is a gateway alias; turn gateway fallbacks off (`disable_fallbacks`); report 422 `budget_exceeded` and 429 as distinct quota outcomes.
 
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 

@@ -131,6 +131,15 @@ Research: [Martin, "Unhobbling agent harnesses"](../research/CLAUDE-DEV-UNHOBBLI
 - **Shallow work is fixed with effort before text** (ADR 0033).
 - **The fix is still a check, not more prompt text**, when a miss has a deterministic form (this ADR, Decision 2).
 
+## Evidence (2026-12-12 audit): measured results the text above did not carry
+
+Each line is from a Triage or Review replay on the pool model; none changes a decision here.
+
+- **An evidence kind offered with no rule for it rejects whole attempts.** 199 of 275 rejected attempts in the 2026-12-07 A/B were for the `prior-decision` kind, which the schema offered and the prompt never explained ([A/B note](../research/QWEN4-AB-REPLAY-112-RETRIES-AND-MOVED-CASES-2026-12-07.md)). After the offer was removed (PR 287) the word appeared in none of the 30 first prompts and those rejections were 0; the effect on labels was not shown ([rerun note](../research/QWEN4-TRIAGE-RERUN-112-AFTER-PR-287-2026-12-07.md)).
+- **Repair prompts that name the fault.** The repair prompt now says what was wrong (tool-call markup, truncated JSON, prose, or a rejected object with its problem), and a citation outside the snapshot is answered with the valid path form and every file of that name. Repair continues while the reply changes. Result: no whole attempt rejected in 90 case-runs (9 before), and agreement 23, 22 and 22 of 30 against 20, 20 and 21; the cause of the gain is unknown ([repair note](../research/QWEN4-TRIAGE-REPAIR-PROMPTS-112-2026-12-07.md)). Not done: the citations still rejected at the first reply were not examined again.
+- **Open, not applied** (rerun note, section 6): whether triage rule 1's "already implemented" means stated by the reporter or verified, and where a test-maintenance task falls under rule 4, each tested alone over repeated runs; treating a null `severity`, `risk` or `quickWin` as absent.
+- **Nits against the replay scorer.** By owner ruling a style or naming problem is a finding at severity `nit`. The scorer counts any finding on a clean case as a false positive. In the two arms, 7 and 8 of the 12 and 13 findings on clean PRs were nits, and 3 of 16 clean PRs per arm carried only nits. Whether a nit on a clean case is scored is an owner ruling and a scorer decision, not a measurement (A/B note, section 6).
+
 ## Owner decision
 
 No owner accept is pending. Proposals 1, 2 and 3 are implemented and under test as a proposed working draft; merging PRs is review, not ratification (alpha rule, owner 2026-12-05). Each is amended or dropped by the replay result that tests it.

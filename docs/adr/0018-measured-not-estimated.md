@@ -142,6 +142,19 @@ Neither talk's transcript was obtained; both notes rest on the video description
 - **Evidence before code.** Factory's Missions write the validation contract before any feature (same note). Candidate: the share of merged factory PRs whose acceptance evidence existed before the implementing session started ([ADR 0014](0014-frozen-acceptance-tests.md)).
 - **Findings with proof.** A talk description names reviews backed by reproducible findings ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); no measurement given). Candidate: the share of Review findings that carry a runnable reproduction, and the rate at which the maintainer upholds a finding with one against a finding without ([ADR 0016](0016-verification-loop-and-test-quality-evidence.md)).
 
+## Evidence (2026-12-12 audit): candidate measurements from earlier notes
+
+Proposals, not applied; none is a gate, a target or a limit.
+
+- **By work kind.** Report replay agreement, auto-merge rate and reverts per work kind (bug, feature, dependency, docs, chore), because a docs-heavy mix raises every rate ([factory claims note](../research/FACTORY-CLAIMS-VS-EVIDENCE.md)).
+- **Human touch-ups.** Count pushes by a maintainer or contributor to a factory PR before it merges (same note; its 15.4% figure is from a preprint and is no Warden baseline).
+- **Late findings on unchanged code.** Tag a finding raised on lines an earlier review of the same PR passed, and report the rate and how often the maintainer upholds one. Whether such a finding counts toward the three contributor fix rounds is an owner question (same note, section 3.6).
+- **A calibrated confidence drop.** Where the maintainer selects dropping findings below a confidence level (PRD §5 Review), report on the replay set the share of dropped findings the maintainer would have kept, with the setting, and again on a model change (same note, section 3.4).
+- **Counter-metrics.** Pair a rate that can be gamed with the one that exposes it: "zero re-reviews" with the count of changes no review saw, and quick merges of factory PRs with escaped defects ([pitfalls note](../research/PITFALLS.md)).
+- **By session length.** Report replay results by turn count or peak prompt tokens, to test whether long sessions are the ones that miss ([Kumar note](../research/TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md); [Ableidinger note](../research/TALK-ABLEIDINGER-VIBE-VS-AGENTIC.md), which also proposes a measured usable context length per model).
+- **A three-way replay verdict.** Passed, scored (every gate passed, a tracked threshold missed) or failed, so breaking a rule and slipping on a metric read differently ([Mastra note](../research/MASTRA-COMPARISON.md); the shape only).
+- **One run is not a cost result.** A paired interval that excludes zero occurred between runs that differed in nothing, so a claimed cost effect needs repeated runs of both arms ([variation report](../research/QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md)).
+
 ## Open questions for the owner
 
 1. ~~Adopt the run-over-run scorecard for Retro and scan reports?~~ Replaced 2026-11-26 at the owner's direction by the weighted, robust scorecard. ~~Adopt that design?~~ Decided 2026-11-27: yes.

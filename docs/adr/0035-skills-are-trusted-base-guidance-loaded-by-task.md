@@ -26,5 +26,5 @@ Three documented shapes exist, none measured on Warden's local model: the eve fr
 ## Open
 
 - Whether a migration skill (a temporary skill tied to a ratchet, per the Poehnelt note) differs from a permanent one is not decided. The evidence is one speaker's own benchmark on frontier models. Until a replay shows a difference, one mechanism serves both.
-- Whether Qwen4 loads a skill reliably from its description is unmeasured beyond the one probe above (it loaded an assigned skill when asked to). The first replay arm answers it, with a skill's body also placed in the prompt as the comparison, now that `skillsLoaded` is recorded.
+- Whether Qwen4 loads a skill from its description was measured once (decision 8): 7 of 30 sessions under the mandate-shaped description and 3 of 30 under the offer. The comparison with the skill's body placed in the prompt has not run, and ten loaded sessions are too few to judge the body itself ([report](../research/SKILL-TRIAGE-CITATION-FORM-REPLAY-2026-12-09.md)).
 - Which built-in skills Warden ships first is not chosen; the first candidates come from rules the prompts already repeat (citation form for Triage, the review finding shape).

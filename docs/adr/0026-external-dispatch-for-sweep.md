@@ -38,4 +38,5 @@ So the old gate asked for evidence that GitHub itself says it cannot promise, an
 - The `gh` login used by the LaunchAgent needs write access to the repository. It is the operator's credential, kept by the GitHub CLI, never by Warden or a model session.
 - If the native backup is turned on in a public repository, GitHub disables scheduled workflows after 60 days without repository activity (same `schedule` documentation). The dispatch path does not depend on that schedule.
 - The disposable-sandbox workflows and support records stay as historical evidence; their raw reports are not edited.
+- Dispatch from `launchd` was shown once, on 2026-11-28 ([report](../research/REPLAY-QUALIFICATION-2026-11-28.md)): a temporary LaunchAgent dispatched a placeholder `warden-sweep.yml` with the maintainer's own `gh` login, `launchd` reported exit 0, and the run concluded success. The LaunchAgent was then removed. Not shown: the real sweep, the timer over several hours, and behaviour while the Mac sleeps.
 - Still open independently, unchanged by this ADR: the product sweep and event workflows have not yet been installed and run on a real runner (gap inventory P2.15, P2.17).
