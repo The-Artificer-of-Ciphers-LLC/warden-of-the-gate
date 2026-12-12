@@ -53,4 +53,7 @@ test('config: the closure cap keys validate; there is no default cap, a set valu
   assert.deepEqual(DEFAULT_WARDEN.voice, { style: 'neutral', signature: '', contact: undefined, explanation: '.github/WARDEN.md' });
   assert.equal(ok({ voice: { contact: 'open a discussion', explanation: 'docs/warden.md' } }), true); assert.equal(ok({ voice: { explanation: 'https://github.com/a/b/issues/1' } }), true);
   assert.equal(ok({ voice: { explanation: '../x.md' } }), false); assert.equal(ok({ voice: { explanation: '/abs.md' } }), false); assert.equal(ok({ voice: { explanation: 'http://x.example/a' } }), false); assert.equal(ok({ voice: { contact: '' } }), false);
+  // W-18: sign-off is off unless the repository says it requires the DCO; the factory commit email has no default of its own
+  assert.equal(DEFAULT_WARDEN.merge.signOff, false); assert.equal(DEFAULT_WARDEN.merge.factoryEmail, undefined);
+  assert.equal(ok({ merge: { signOff: true, factoryEmail: '55+warden-app[bot]@users.noreply.github.com' } }), true); assert.equal(ok({ merge: { signOff: 'yes' } }), false); assert.equal(ok({ merge: { factoryEmail: 'not an address' } }), false); assert.equal(ok({ merge: { factoryEmail: 'a@b>\nSigned-off-by: x <y@z>' } }), false);
 });

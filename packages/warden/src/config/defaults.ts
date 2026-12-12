@@ -91,7 +91,8 @@ export const DEFAULT_WARDEN = {
   /** ADR 0015: boundary classes as path globs (a change touching one is a one-way door and always a maintainer decision). Taken from the DEFAULT-BRANCH config only. */
   boundaries: { classes: Object.fromEntries(Object.entries(DEFAULT_BOUNDARY_CLASSES).map(([k, v]) => [k, [...v]])) as Record<string, string[]> },
   /** Merge facts the writer cannot read from GitHub: identities by LOGIN (never label), and how many independent GitHub approvals the branch rules require. */
-  merge: { automationLogins: [] as string[], factoryLogins: [] as string[], requiredApprovals: 0 },
+  /** `signOff`: the repository requires the DCO, so factory commits carry `Signed-off-by`. `factoryEmail`: the commit email of the factory identity (its GitHub noreply address); unset, an address on the reserved `.invalid` domain is used. */
+  merge: { automationLogins: [] as string[], factoryLogins: [] as string[], requiredApprovals: 0, signOff: false, factoryEmail: undefined as string | undefined },
   gates: { blocker: true, major: true, minor: true, nit: true },
   approvals: { actionExpiryHours: undefined as number | undefined, requireIndependentApprover: true },
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },

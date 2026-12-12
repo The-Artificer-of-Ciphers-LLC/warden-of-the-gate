@@ -23,9 +23,12 @@ export function changes(dir: string, baseSha: string): Change[] {
   const names = git(dir, ['diff', '--name-status', baseSha]).split('\n').filter(Boolean).map((l) => { const [s, ...p] = l.split('\t'); return { status: (s[0] as Change['status']), path: p[p.length - 1] }; });
   return names.map((n) => ({ ...n, patch: git(dir, ['diff', baseSha, '--', n.path], { allowFail: true }) }));
 }
-export function commitAll(dir: string, message: string, author: { name: string; email: string }, trailers: string[] = []): string {
+/** `signOff` adds `Signed-off-by` for the commit's own author and committer, so name and email match the commit exactly (what a DCO check compares). */
+export function commitAll(dir: string, message: string, author: { name: string; email: string }, trailers: string[] = [], o: { signOff?: boolean } = {}): string {
   git(dir, ['add', '-A']); if (!git(dir, ['status', '--porcelain']).trim()) throw new Error('nothing to commit');
-  const body = trailers.length ? `${message}\n\n${trailers.join('\n')}` : message;
+  if (o.signOff && (/[<>\r\n]/.test(author.name) || /[<>\s]/.test(author.email) || !author.name.trim() || !author.email)) throw new Error('cannot sign off: the commit author name or email cannot be written as a Signed-off-by line');
+  const all = o.signOff ? [...trailers, `Signed-off-by: ${author.name} <${author.email}>`] : trailers;
+  const body = all.length ? `${message}\n\n${all.join('\n')}` : message;
   git(dir, ['commit', '-q', '-m', body], { env: { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email } });
   return git(dir, ['rev-parse', 'HEAD']).trim();
 }

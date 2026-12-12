@@ -678,6 +678,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "signOff": {
+          "type": "boolean"
+        },
+        "factoryEmail": {
+          "type": "string",
+          "pattern": "^[^\\s<>@]+@[^\\s<>@]+$"
+        },
         "automationLogins": {
           "type": "array",
           "items": {

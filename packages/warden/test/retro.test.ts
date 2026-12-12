@@ -73,6 +73,11 @@ test('report branch: documentation only, on a warden/retro-* branch in the local
   assert.equal(out.branch, 'warden/retro-2026-11-18'); assert.ok(existsSync(join(d, 'outbox.git')));
   const files = spawnSync('git', ['--git-dir', join(d, 'outbox.git'), 'diff', '--name-only', sha, out.branch], { encoding: 'utf8' }).stdout.trim(); assert.equal(files, 'docs/retro/RETRO-2026-11-18.md');
   assert.match(readFileSync(join(d, 'src/a.txt'), 'utf8'), /x/);
+  const body = (ref: string) => spawnSync('git', ['--git-dir', join(d, 'outbox.git'), 'log', '-1', '--format=%B', ref], { encoding: 'utf8' }).stdout;
+  assert.doesNotMatch(body(out.branch), /Signed-off-by/);
+  // W-18: on a repository that requires the DCO the report commit is signed off as its own author.
+  const signed = await prepareRetroBranch({ source: src, baseSha: sha, report, now: NOW + 86_400_000, author: { name: 'warden', email: 'w@x.invalid' }, signOff: true, publisher: new LocalOutboxPublisher(join(d, 'outbox.git')), workRoot: join(d, 'work') });
+  assert.match(body(signed.branch), /^Signed-off-by: warden <w@x\.invalid>$/m);
 });
 
 // W-15 (issue 76; PRD section 9 [R]): "A session that hits a budget ends with a distinct `timed-out` or `budget-exhausted` outcome, recorded and reported separately from pass, fail and abstain, and it never yields a partial result as success."

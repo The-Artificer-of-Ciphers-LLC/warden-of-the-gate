@@ -1,4 +1,5 @@
 import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun, WorkflowHealth } from './store.ts';
+import { hasSignOff } from '../factory/takeover.ts';
 import { NetworkError, sleep } from '../util.ts';
 import { RateLimited, pauseBeforeMutation, rateLimitOf } from './rate-limit.ts';
 import type { Pace } from './rate-limit.ts';
@@ -106,7 +107,7 @@ export class HttpStore implements Store {
   async updateLabel(name: string, description: string) { const r = await this.req('PATCH', `/labels/${encodeURIComponent(name)}`, { description }); return { name: r.json.name, description: r.json.description ?? '' }; }
   async deleteLabel(name: string) { await this.req('DELETE', `/labels/${encodeURIComponent(name)}`, undefined, { okStatuses: [404] }); }
   async createIssue(title: string, body: string) { return (await this.req('POST', '/issues', { title, body })).json.number; }
-  async listPullCommits(n: number): Promise<PullCommit[]> { return (await this.paged(`/pulls/${n}/commits`)).map((c: any) => ({ sha: c.sha, authorLogin: c.author?.login ?? c.commit?.author?.name ?? 'unknown', authorName: c.commit?.author?.name ?? 'unknown', authorEmail: c.commit?.author?.email ?? '', subject: String(c.commit?.message ?? '').split('\n')[0] })); }
+  async listPullCommits(n: number): Promise<PullCommit[]> { return (await this.paged(`/pulls/${n}/commits`)).map((c: any) => ({ sha: c.sha, authorLogin: c.author?.login ?? c.commit?.author?.name ?? 'unknown', authorName: c.commit?.author?.name ?? 'unknown', authorEmail: c.commit?.author?.email ?? '', ...(typeof c.author?.id === 'number' ? { authorId: c.author.id } : {}), signedOff: hasSignOff(String(c.commit?.message ?? '')), subject: String(c.commit?.message ?? '').split('\n')[0] })); }
   /** GitHub's contents API: base64 text for files up to 1 MB; anything else (a directory, a larger file, a missing path, no Contents read permission) is null. */
   async getFileText(path: string, ref: string): Promise<string | null> {
     const r = await this.req('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}`, undefined, { okStatuses: [403, 404], query: `ref=${encodeURIComponent(ref)}` });

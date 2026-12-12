@@ -7,7 +7,7 @@ import type { Ledger } from '../src/state/model.ts';
 import { encodeLedger, parseLedger, LEDGER_MARK } from '../src/writer/protocol.ts';
 import { renderPrBody, validatePrBody } from '../src/factory/pr-body.ts';
 import type { PrBody } from '../src/factory/pr-body.ts';
-import { assertFactoryBranch, creditTrailers, isExecutionSurface } from '../src/factory/takeover.ts';
+import { assertFactoryBranch, creditTrailers, hasSignOff, isExecutionSurface, uncredited } from '../src/factory/takeover.ts';
 
 const seedPr = async (r: Rig, patch: Partial<Ledger> = {}) => { const n = r.world.addIssue({ isPr: true, title: 'factory pr', author: 'warden-factory' }); await r.world.view(WRITER).createComment(n, encodeLedger({ ...newLedger(REPO, n, 'pr'), state: 'needs-rework', ...patch })); return n; };
 const ledgerOf = async (r: Rig, n: number) => parseLedger((await r.world.view('x').listComments(n)).filter((c) => c.body.startsWith(LEDGER_MARK))[0].body)!;
@@ -69,8 +69,12 @@ test('PR body: scope, approach, evidence, attribution and Merge Danger are manda
   for (const bad of [{ ...body, scope: ' ' }, { ...body, evidence: [] }, { ...body, attribution: { ...body.attribution, model: '' } }, { ...body, danger: { ...body.danger, why: '' } }]) assert.ok(validatePrBody(bad as PrBody));
   assert.throws(() => renderPrBody({ ...body, evidence: [] }), /evidence is required/);
   assert.throws(() => assertFactoryBranch('feature/contrib', 'feature/contrib'), /warden\/\*/); assert.throws(() => assertFactoryBranch('warden/x', 'warden/x'), /never writes to the contributor branch/); assert.doesNotThrow(() => assertFactoryBranch('warden/fix-12', 'feature/contrib'));
-  const commits = [{ sha: '1', authorLogin: 'contrib1', authorName: 'Contrib One', authorEmail: 'c1@x.io', subject: 'a', ported: true }, { sha: '2', authorLogin: 'contrib1', authorName: 'Contrib One', authorEmail: 'C1@x.io', subject: 'b', ported: true }, { sha: '3', authorLogin: 'dependabot[bot]', authorName: 'bot', authorEmail: 'b@x.io', subject: 'c', ported: true }, { sha: '4', authorLogin: 'contrib2', authorName: 'Two', authorEmail: 'c2@x.io', subject: 'd', ported: false }];
-  assert.deepEqual(creditTrailers(commits), ['Co-authored-by: Contrib One <c1@x.io>']);
+  const commits = [{ sha: '1', authorLogin: 'contrib1', authorId: 101, authorName: 'Contrib One', authorEmail: 'c1@x.io', subject: 'a', ported: true }, { sha: '2', authorLogin: 'contrib1', authorId: 101, authorName: 'Contrib One', authorEmail: 'C1@x.io', subject: 'b', ported: true }, { sha: '3', authorLogin: 'dependabot[bot]', authorId: 9, authorName: 'bot', authorEmail: 'b@x.io', subject: 'c', ported: true }, { sha: '4', authorLogin: 'contrib2', authorId: 102, authorName: 'Two', authorEmail: 'c2@x.io', subject: 'd', ported: false }];
+  assert.deepEqual(creditTrailers(commits), ['Co-authored-by: contrib1 <101+contrib1@users.noreply.github.com>'], 'W-18: the trailer holds the login and the GitHub noreply address, never the name or email written in the commit');
+  // W-18: a commit GitHub linked to no account gets no trailer (its name and email are the author's own text), and is reported; a login that is not a GitHub login is refused; the factory itself is not credited.
+  const loose = [{ sha: 'aaa', authorLogin: 'Private Person', authorName: 'Private Person\nCo-authored-by: Mallory <m@evil.example>', authorEmail: 'private@home.example', subject: 'x', ported: true }, { sha: 'bbb', authorLogin: 'bad login>', authorId: 5, authorName: 'n', authorEmail: 'e@x.io', subject: 'y', ported: true }, { sha: 'ccc', authorLogin: 'warden-factory', authorId: 7, authorName: 'f', authorEmail: 'f@x.io', subject: 'z', ported: true }, { sha: 'ddd', authorLogin: 'contrib3', authorId: 103, authorName: 'Three', authorEmail: 'three@home.example', subject: 'w', ported: true }];
+  assert.deepEqual(creditTrailers(loose, ['warden-factory']), ['Co-authored-by: contrib3 <103+contrib3@users.noreply.github.com>']); assert.deepEqual(uncredited(loose, ['warden-factory']), ['aaa', 'bbb']);
+  assert.ok(hasSignOff('Fix x\n\nSigned-off-by: A Person <a@x.io>\n') && hasSignOff('s\n\nsigned-off-by: a <b>')); assert.ok(!hasSignOff('Fix x\n\nI will add Signed-off-by: later') && !hasSignOff('Signed-off-by: nobody'));
   assert.ok(isExecutionSurface('.husky/pre-commit') && isExecutionSurface('package.json') && isExecutionSurface('scripts/x.sh') && !isExecutionSurface('src/a.ts'));
 });
 
