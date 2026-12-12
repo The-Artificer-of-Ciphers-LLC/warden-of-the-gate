@@ -1,4 +1,6 @@
 import type { Store } from '../github/store.ts';
+import { competingLabelChange, competingText } from '../control/competing.ts';
+import type { CompetingLabelChange } from '../control/competing.ts';
 import { LEDGER_MARK, parseLedger } from '../writer/protocol.ts';
 import type { WardenConfig } from '../config/load.ts';
 import { readOnly } from '../github/store.ts';
@@ -90,25 +92,29 @@ export async function submitIntake(rawStore: Store, cfg: WardenConfig, o: { subm
 
 /** Reconcile planning (read-only): ledger-bearing, non-terminal items whose GitHub state disagrees with the ledger. The writer re-validates
  *  every one silently at decision time (`already-consistent` etc.), so an over-eager plan is harmless. */
-export async function planReconcile(rawStore: Store, cfg: WardenConfig, o: { skip?: Set<number> } = {}): Promise<Array<{ item: number; itemKind: 'issue' | 'pr'; why: string }>> {
-  const store = readOnly(rawStore); const skip = o.skip ?? new Set<number>(); const out: Array<{ item: number; itemKind: 'issue' | 'pr'; why: string }> = [];
+export interface ReconcileFinding { item: number; itemKind: 'issue' | 'pr'; why: string; /** W-49: set with `why: 'competing-automation'`: the bot's label change that Warden does not undo. */ competing?: CompetingLabelChange }
+export async function planReconcile(rawStore: Store, cfg: WardenConfig, o: { skip?: Set<number> } = {}): Promise<ReconcileFinding[]> {
+  const store = readOnly(rawStore); const skip = o.skip ?? new Set<number>(); const out: ReconcileFinding[] = [];
   const states = Object.values(cfg.labels.states);
   for (const it of (await store.listIssues({ state: 'all' })).filter((i) => !skip.has(i.number))) {
-    const l = (await store.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).map((c) => parseLedger(c.body)).find(Boolean) as Ledger | undefined;
-    if (!l || isControlLedger(l) || ['closed', 'merged', 'resolved'].includes(l.state)) continue;
-    const itemKind = it.isPr ? 'pr' : 'issue'; let why = '';
+    const lc = (await store.listComments(it.number)).filter((c) => c.body.startsWith(LEDGER_MARK)).find((c) => parseLedger(c.body)); const l = lc ? parseLedger(lc.body) as Ledger : undefined;
+    if (!l || !lc || isControlLedger(l) || ['closed', 'merged', 'resolved'].includes(l.state)) continue;
+    const itemKind = it.isPr ? 'pr' : 'issue'; let why = ''; let competing: CompetingLabelChange | null = null;
     if (it.state === 'closed') why = itL(l, 'closed-outside-warden');
     else if (l.kind === 'issue' && l.owner?.kind === 'contributor' && claimEndedOnGitHub(l.owner, it.assignees) && ['claimed', 'implementing'].includes(l.state)) why = 'owner-no-longer-assigned';
     else if (cfg.labels.projection) { const want = cfg.labels.states[l.state]; if ((want && !it.labels.includes(want)) || it.labels.some((x) => states.includes(x) && x !== want)) why = 'label-projection-mismatch'; }
-    if (why) out.push({ item: it.number, itemKind, why });
+    // W-49 (PRD section 10 [R]): when a bot made the mismatch, putting the label back would only be undone again. Report it and leave the label; events that cannot be read leave the reconcile as it was.
+    if (why === 'label-projection-mismatch') { try { competing = competingLabelChange(await store.listEvents(it.number), { want: cfg.labels.states[l.state], states, ledgerUpdatedAt: lc.updatedAt }); } catch { competing = null; } if (competing) why = 'competing-automation'; }
+    if (why) out.push({ item: it.number, itemKind, why, ...(competing ? { competing } : {}) });
   }
   return out;
 }
 const itL = (l: Ledger, why: string) => (l.kind === 'pr' ? 'pr-closed-merge-status-unknown' : why);
-export async function submitReconcile(found: Array<{ item: number; itemKind: 'issue' | 'pr'; why: string }>, o: { submitStore: Store; repo: string; inboxIssue: number; now: number; journal?: Journal | null }): Promise<number[]> {
+export async function submitReconcile(found: ReconcileFinding[], o: { submitStore: Store; repo: string; inboxIssue: number; now: number; journal?: Journal | null }): Promise<number[]> {
   const done: number[] = [];
   for (const f of found) {
     if (f.why === 'pr-closed-merge-status-unknown') continue;   // merged vs closed is not observable through Store: never guess
+    if (f.why === 'competing-automation') continue;   // W-49: stand down; the sweep reports it
     const intent = makeIntent({ v: 1, kind: 'reconcile', repo: o.repo, item: f.item, itemKind: f.itemKind, origin: 'deterministic', source: { kind: 'sweep', id: `reconcile:${f.item}:${f.why}:${iso(o.now).slice(0, 13)}`, observedAt: iso(o.now) }, actor: o.submitStore.actor(), payload: { why: f.why } });
     await submit(o.submitStore, o.inboxIssue, intent, o.journal ?? null); done.push(f.item);
   }
@@ -145,7 +151,7 @@ export async function runTask(task: string, o: { dryRun: boolean; store: Store; 
   if (task === 'sweep') {
     if (!o.dryRun) return { task, outcome: 'unsupported', reason: 'live sweep is submitted by the Actions handler (not built); use --dry-run. Enforcement exists only as writer intents (submitSweep) and is not scheduled', owner: 'P2' };
     const clocks = (await planSweep(o.store, o.cfg, { now: o.now ?? o.store.now(), items: o.items, skip: o.skip })).map(toProposal);
-    const rec: Proposal[] = o.items?.length ? [] : (await planReconcile(o.store, o.cfg, { skip: o.skip })).map((f) => ({ item: f.item, kind: f.itemKind, adopted: true, from: null, to: null, labels: { add: [], remove: [] }, reasons: [`reconcile: ${f.why}`], effects: f.why === 'pr-closed-merge-status-unknown' ? ['not actionable: merged versus closed is not observable'] : ['reconcile ledger with GitHub (through the writer)'] }));
+    const rec: Proposal[] = o.items?.length ? [] : (await planReconcile(o.store, o.cfg, { skip: o.skip })).map((f) => ({ item: f.item, kind: f.itemKind, adopted: true, from: null, to: null, labels: { add: [], remove: [] }, reasons: [`reconcile: ${f.why}${f.competing ? ` (${competingText(f.item, f.competing)})` : ''}`], effects: f.why === 'pr-closed-merge-status-unknown' ? ['not actionable: merged versus closed is not observable'] : f.why === 'competing-automation' ? ['not reconciled: another automation changed the state label; reported, the label is left as it is'] : ['reconcile ledger with GitHub (through the writer)'] }));
     return { task, outcome: 'proposed', mode: 'dry-run', proposals: [...clocks, ...rec], mutations: 0 };
   }
   return { task, outcome: 'unsupported', reason: `task "${task}" is not implemented yet (owned by ${OWNER[task as Exclude<TaskName, 'intake'>]}); no result was fabricated`, owner: OWNER[task as Exclude<TaskName, 'intake'>] };

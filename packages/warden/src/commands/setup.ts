@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DEFAULT_WARDEN } from '../config/defaults.ts';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden } from '../config/load.ts';
 import { DRY_RUN_LABEL } from '../writer/control.ts';
+import { scanWorkflows } from '../control/competing.ts';
+import { WARDEN_WORKFLOWS, checkPairing, pairingLine } from '../control/pairing.ts';
 import { contactText, isUrl } from '../writer/voice.ts';
 import { ceilingPath, homeDir, joinRepo, openBackend, openStorage, str } from './common.ts';
 import type { Ctx, Result } from './common.ts';
@@ -35,6 +37,13 @@ export async function setup(c: Ctx): Promise<Result> {
   const w = loadWarden(joinRepo(c)); const o = loadOrders(joinRepo(c));
   if (existsSync(wf)) add('config', w.ok ? 'ok' : 'warn', w.ok ? 'warden.yml valid' : w.errors.join('; '));
   if (existsSync(of)) add('orders', o.ok ? 'ok' : 'warn', o.ok ? 'ORDERS.yaml valid' : o.errors.join('; '));
+
+  // W-49 (PRD section 10 [R]): other automation in this checkout's workflows that runs its own clocks or reviews with a model, and the Warden workflows' recorded version. Reported only: setup never disables or edits a workflow.
+  const wfDir = joinRepo(c, '.github/workflows'); const wfFiles = existsSync(wfDir) ? readdirSync(wfDir).filter((n) => /\.ya?ml$/.test(n)).sort().map((n) => ({ file: n, text: readFileSync(joinRepo(c, `.github/workflows/${n}`), 'utf8') })) : [];
+  const rivals = scanWorkflows(wfFiles);
+  add('competing-automation', rivals.length ? 'warn' : 'ok', rivals.length ? `${rivals.map((r) => `.github/workflows/${r.file} uses ${r.action} (${r.kind === 'stale-clock' ? 'a stale workflow: it nudges and closes on its own clocks, beside Warden\'s' : 'another AI reviewer: contributors would get two reviews'})`).join('; ')}. Setup changed nothing: a maintainer decides whether to remove it or keep both` : `none found in ${wfFiles.length} workflow file(s) (a reviewer installed as a GitHub App has no workflow file and is not seen here)`);
+  const pairing = checkPairing((rel) => { const f = joinRepo(c, rel); return existsSync(f) ? readFileSync(f, 'utf8') : null; }, [...WARDEN_WORKFLOWS, ...(w.ok ? [w.value!.sweep.workflow] : [])]);
+  add('workflow-versions', pairing.state === 'mismatch' ? 'missing' : 'ok', pairingLine(pairing));
 
   // W-17: the explanation every Warden comment links. Its numbers come from the valid config, so it is written only once the config loads.
   if (w.ok) {

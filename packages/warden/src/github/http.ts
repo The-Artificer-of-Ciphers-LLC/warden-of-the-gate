@@ -98,7 +98,7 @@ export class HttpStore implements Store {
   async removeAssignee(n: number, login: string) { await this.req('DELETE', `/issues/${n}/assignees`, { assignees: [login] }); }
   async addLabel(n: number, label: string) { await this.req('POST', `/issues/${n}/labels`, { labels: [label] }); }
   async removeLabel(n: number, label: string) { await this.req('DELETE', `/issues/${n}/labels/${encodeURIComponent(label)}`, undefined, { okStatuses: [404] }); }
-  async listEvents(n: number): Promise<IssueEvent[]> { return (await this.paged(`/issues/${n}/events`)).map((e) => ({ id: e.id, event: e.event, actor: e.actor?.login ?? 'unknown', label: e.label?.name, createdAt: e.created_at })); }
+  async listEvents(n: number): Promise<IssueEvent[]> { return (await this.paged(`/issues/${n}/events`)).map((e) => ({ id: e.id, event: e.event, actor: e.actor?.login ?? 'unknown', ...(typeof e.actor?.type === 'string' ? { actorType: e.actor.type } : {}), label: e.label?.name, createdAt: e.created_at })); }
   async listLabels(): Promise<Label[]> { return (await this.paged('/labels')).map((l) => ({ name: l.name, description: l.description ?? '' })); }
   async createLabel(name: string, description: string, color = 'ededed') {
     try { const r = await this.req('POST', '/labels', { name, description, color }); return { name: r.json.name, description: r.json.description ?? '' }; }

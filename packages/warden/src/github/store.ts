@@ -3,7 +3,8 @@
 export interface Comment { id: number; body: string; author: string; authorId?: number; createdAt: string; updatedAt: string }
 export interface Label { name: string; description: string }
 export interface IssueState { number: number; assignees: string[]; labels: string[]; state: 'open' | 'closed'; title: string; body: string; author: string; isPr: boolean; draft?: boolean; head?: string; createdAt: string; updatedAt: string }
-export interface IssueEvent { id: number; event: string; actor: string; label?: string; createdAt: string }
+/** `actorType`: GitHub's account type of the actor (`Bot`, `User`, ...), when GitHub sent one. */
+export interface IssueEvent { id: number; event: string; actor: string; actorType?: string; label?: string; createdAt: string }
 
 /** Read-only pull request snapshot input. `head` is the commit the review is bound to; `ci` is a coarse summary of checks on that head. */
 /** `headRef`: the head branch name (read-only), needed to update a factory branch. */
