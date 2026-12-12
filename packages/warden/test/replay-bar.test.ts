@@ -24,6 +24,20 @@ const model = (byTitle: Record<string, Array<ReturnType<typeof F>>>): AgentRunne
   } });
 const o = (r: AgentRunner) => ({ runner: r, localModels: ['local-default'], budgets: { maxToolCalls: 1, maxModelTurns: 1, wallTimeMs: 5000 } });
 
+test('nits on clean cases are reported apart and still counted in the gate figure (owner ruling 2026-12-12)', async () => {
+  const nit = (id: string, line: number) => ({ ...F(id, line), severity: 'nit' });
+  const set: ReplaySet = { name: 's', curatedBy: 'm', cases: [review('p1'), review('c1', { expect: { clean: true } }), review('c2', { expect: { clean: true } }), review('c3', { expect: { clean: true } })] };
+  // p1: 1 hit and a nit off the defect (not a clean case, so not counted apart); c1: two nits only; c2: a nit and a major; c3: nothing
+  const rep = await runReplay(set, o(model({ 'PR p1': [F('a', 12), nit('n0', 43)], 'PR c1': [nit('n1', 12), nit('n2', 43)], 'PR c2': [nit('n3', 12), F('m', 43)], 'PR c3': [] })));
+  assert.deepEqual(rep.metrics.blockingAgreement, { num: 1, den: 6 });   // unchanged: every nit is still a false positive in the gate figure
+  assert.deepEqual(rep.metrics.cleanCaseNits, { cleanCases: 3, findings: 3, nitOnlyCases: 1, blockingAgreementWithout: { num: 1, den: 3 } });
+  const by = new Map(rep.results.map((r) => [r.id, r]));
+  assert.equal(by.get('p1')!.cleanNits, undefined); assert.equal(by.get('c1')!.cleanNits, 2); assert.equal(by.get('c1')!.falsePositives, 2); assert.equal(by.get('c2')!.cleanNits, 1); assert.equal(by.get('c3')!.cleanNits, undefined);
+  // a set with no clean review case carries no such block
+  const none = await runReplay({ name: 's', curatedBy: 'm', cases: [review('p1')] }, o(model({ 'PR p1': [F('a', 12)] })));
+  assert.equal(none.metrics.cleanCaseNits, undefined);
+});
+
 test('hunks: new-file ranges and "same hunk" (a finding on any line of the changed hunk is the same place; another hunk is not)', () => {
   assert.deepEqual(hunkRanges(PATCH), [{ from: 10, to: 15 }, { from: 42, to: 44 }]);
   assert.equal(sameHunk(PATCH, 12, 15), true); assert.equal(sameHunk(PATCH, 12, 43), false); assert.equal(sameHunk(PATCH, 12, 30), false); assert.equal(sameHunk(undefined, 12, 12), false);
