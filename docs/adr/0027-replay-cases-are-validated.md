@@ -72,6 +72,16 @@ Where a check cannot be built for a case (for example, a one-hunk case has no hu
 - The checks are cheap: they run the scorer on a handful of synthetic answers per case and read the clone for the named commits.
 - The canary checks are narrow. They catch cases that accept everything or cannot be matched, not a subtly wrong expectation. A wrong expectation is still found the way it is today, by a disagreement the maintainer reviews.
 
+## Evidence (2026-12-12 audit): what later replays showed about the set
+
+Proposals, not applied; the decision above is unchanged.
+
+- **A case's input must not state its expected outcome.** With issue comments added, Triage agreed on 26 and 24 of 30 cases, but every comment shown was written by the maintainer's own account, and with those removed the figure was 18 of 30. The note rules the 26 and 24 invalid for qualification ([context note](../research/QWEN4-TRIAGE-CONTEXT-112-2026-12-07.md)). Candidate check: a case whose input holds text written as part of the recorded decision is rejected or marked.
+- **Expectations the input cannot reach.** For the five cases expecting `not-actionable`, the replay packet held the title and body alone, so the rule that gives that label could fire only on the issue's own words ([rerun note](../research/QWEN4-TRIAGE-RERUN-112-AFTER-PR-287-2026-12-07.md), sections 5 and 6); an earlier note says such cases should be marked ([causes note](../research/REPLAY-AGREEMENT-CAUSES-2026-11-28.md)). Candidate: mark an expectation that rests on information the case does not carry, and report the bar with and without those cases.
+- **The critical-case bar had nothing to score.** On 2026-11-28 no case was flagged critical, so "every critical case" was 0 of 0 ([qualification note](../research/REPLAY-QUALIFICATION-2026-11-28.md)). Whether the current set flags any was not re-read for this audit.
+- **Review cases carried the PR title and not its description** (causes note, 2026-11-28; not re-read on the current set). The note cites a benchmark where the description helped more than surrounding code; that is a different task and no Warden number.
+- **A cutoff flag on a case.** When a case turns on a dependency or API change newer than the model's training cutoff, record that on the case so the gap can be measured ([Pinner note](../research/VIDEO-4P4T9fvAsmA-AGENT-SEARCH-KNOWLEDGE-LAYER-2026-12-11.md), a proposal in a note on a vendor talk).
+
 ## Owner decision
 
 Accepted as written, 2026-11-28.

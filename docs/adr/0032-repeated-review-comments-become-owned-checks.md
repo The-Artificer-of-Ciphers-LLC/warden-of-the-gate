@@ -84,6 +84,15 @@ A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment k
 
 A talk description names improving the system after a bad result as a practice ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); transcript not obtained, no measurement given). That is this ADR's loop. Proposal, not applied: count the maintainer overrides in a Retro window that became a replay case or a candidate check, beside those that did not, so the loop's coverage is visible.
 
+## Evidence (2026-12-12 audit): ideas in earlier notes not carried above
+
+Proposals, not applied. The sources are talks and one team's reported practice.
+
+- **A rule's message has three parts:** what was done, why it is banned (the root cause, not the rule restated), and what to do instead ([framework corrections note](../research/FRAMEWORK-CORRECTIONS.md)). This is the same point as question 5: a rule that only says what fails invites the nearest evasion.
+- **The Retro change shows its own weight:** which rung each correction landed on, how many rules exist, and any two that conflict (same note; [pitfalls note](../research/PITFALLS.md)).
+- **A list of old instances.** A report, with no model, of the remaining instances of a banned or deprecated pattern, oldest first, since agents copy what the repository already holds (the notes call it a "garden" report; pitfalls note; [features note](../research/FEATURES.md)). The PRD's open question on Retro proposing baseline-shrinking issues is the nearest existing text.
+- **What was argued on a PR and how it was settled** (fixed, accepted risk, follow-up), recorded per PR for Retro ([Jain note](../research/TALK-JAIN-FIGHTING-SLOP.md)). Question 3's closed dismissal reasons are the part already asked.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
