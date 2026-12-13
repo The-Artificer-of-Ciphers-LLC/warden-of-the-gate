@@ -154,3 +154,11 @@ The 2026-12-09 prompt-text amendment is a proposal. Its two Triage arms ran on 2
 - ADR 0013 (code lookup), ADR 0018 (measured), ADR 0022 (qualification), ADR 0027 (replay cases are checked)
 - [Fraser note](../research/TALK-FRASER-DATA-TEAM-CONTEXT-FOR-AI.md): context as a maintained map, why Triage may need one, and the measurement ladder above (its "Would a codebase database help?" section)
 - [Maddalone note](../research/TALK-MADDALONE-SOFTWARE-FACTORIES.md): the owner's position that duplicated logic means duplicated defect paths
+
+## Candidate measurement (2026-12-12): screening tool results for instructions
+
+Proposed, not applied. Source: [Vaidya, "What It Takes to Run a Company on Agent Swarms"](../research/TALK-VAIDYA-RUN-A-COMPANY-ON-AGENT-SWARMS.md), read from the video description and the vendor's product page only; the transcript was not obtained, and neither source gives a measured result.
+
+The idea: a step between a tool and the session that reads each tool result and withholds one that carries instructions aimed at the model. Today the PRD labels issue, PR and comment text as untrusted context, validates a tool's returned structure, and checks the final effect (§3, §11); nothing reads a result for instructions.
+
+If it is ever taken up, it is a harness interception and falls under the PRD's rule for those (§3): only where a capability test proves the behaviour, and never in place of OS containment or the serialized writer. The measurement would be the §11 adversarial cases run with and without the screen, counting unauthorized effects, results withheld on cases with no attack, and added time per tool call. No such run exists.
