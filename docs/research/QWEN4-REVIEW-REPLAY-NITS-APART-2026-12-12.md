@@ -57,10 +57,22 @@ Checked 2026-12-12 by reading each cited file at the PR's head revision in the l
 
 Not checked, because each would need running code or reading the whole repository: the failure the pr-4062 nit predicts for a long temp path; the pr-2023 nit's statement that other numeric keys accept `Infinity` with exit 0; the pr-577 nit's "every other file under tests/" (two files were read); the other three places the pr-4048 nit cites for the count of 35.
 
-What this changes: the 11 false positives the scorer counts on clean cases are true observations about the PRs. On these 11 the scorer therefore measures disagreement with the set's `clean` label, not a wrong statement by the model. How the label treats points of this size is not recorded in the set (`ownerReviewed: false`). The three `minor` findings on clean cases were not checked.
+What this changes: the 11 false positives the scorer counts on clean cases are true observations about the PRs. On these 11 the scorer therefore measures disagreement with the set's `clean` label, not a wrong statement by the model. How the label treats points of this size is not recorded in the set (`ownerReviewed: false`).
 
-## 5. What is not shown
+## 5. The three `minor` findings on clean cases, checked against the code
+
+Checked 2026-12-13 the same way. **For all three, the text or code the finding cites is there as described.** For two of them, whether it amounts to a problem is not settled by reading.
+
+| Case | Finding | What was read at the head | Holds |
+|---|---|---|---|
+| pr-577 | The change makes the runtime effort resolver fall back to the manifest's `agent_overrides`; the install-time resolver, documented as using the same precedence chain, does not | The change adds the fallback at `core.cjs` lines 1858 to 1864. `bin/install.js` `resolveInstallTimeEffort` (lines 1529 to 1572) reads `agent_overrides` from the config only, and `_getGsdEffortCatalog` (lines 156 to 199) takes only tier defaults and the default from the manifest. Its header (lines 1514 to 1516) says "the same precedence chain" | yes, as a difference in the code. The manifest's `agent_overrides` is `{}` at the head, so the two resolvers give the same answer with the shipped manifest; the divergence the finding describes needs an entry there |
+| pr-3396 | The new test name cites #3321, which the repository already attributes to a different bug | The new test at line 134 is named "... (#3321)". `tests/verifier-behavior-unverified.test.cjs` lines 133, 137 and 169 attribute #3321 to "gsd-verifier runs probes instead of trusting SUMMARY claims" | yes, both texts are there. **Whether it is a wrong citation is unknown:** the guard file's own header speaks of issue references from before a migration, so the two numbers may belong to different trackers. The issue itself was not looked up |
+| pr-848 | `docs/branch-protection.md` still lists a size check that the change removes | Lines 13 to 15 list "size" among the required checks. The change deletes `.github/workflows/pr-gate.yml` and the `size-check` entry from both rulesets; a search of the head for `size-check`, `pr-gate`, `size/S` and `PR Gate` finds nothing | yes |
+
+Two of the three (pr-577 and pr-848) are in files the PR does not touch. With these, 14 of the 14 findings on clean cases point at something present in the code; none is a false statement about it.
+
+## 6. What is not shown
 
 - Run-to-run variation for review. One run per configuration exists.
-- Whether the three `minor` findings on clean cases are correct, and whether the maintainer wants the 11 nits raised.
+- Whether the maintainer wants the 14 findings on clean cases raised on a PR, and whether pr-3396's issue number is a wrong citation.
 - Whether the set's `clean` labels would survive owner review (`ownerReviewed: false`).
