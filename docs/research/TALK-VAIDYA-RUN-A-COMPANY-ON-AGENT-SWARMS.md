@@ -6,9 +6,9 @@
 - Title and channel confirmed by the YouTube oEmbed endpoint: https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=UexsaUJzmjg&format=json
 **Confidence:** LOW for the talk's content (no transcript; description and chapter titles only). MEDIUM for the one product fact read on a first-party page (Composio Firewall). The Warden section is observation and candidate measurement, not decision.
 
-> **Status: PROPOSED.** Nothing here changes code, PRD or ADRs.
+> **Status: PROPOSED.** Nothing here changes code. One idea (item 1 below) is recorded in the PRD's register of ideas not taken and as a candidate measurement in ADR 0028; the rest is already covered or out of scope.
 >
-> **Transcript: NOT OBTAINED.** `yt-dlp` is not installed. The video page lists English auto-caption tracks, but the English track URL returned an empty body to `curl` (0 bytes, 2026-12-12). No other route was tried. No third-party transcript or slides were found by search. Every statement below about the talk is therefore taken from the video description. **Nothing is a claim about what the speaker said beyond the description's own words.**
+> **Transcript: NOT OBTAINED.** `yt-dlp` is not installed. The video page lists English auto-caption tracks, but the English track URL returned an empty body to `curl` (0 bytes, 2026-12-12; a second fetch with other format parameters gave the same). A request to the page's own transcript endpoint was refused by the session's permission check and was not retried another way. The video was not played and no browser was used. No third-party transcript or slides were found by search. Every statement below about the talk is therefore taken from the video description. **Nothing is a claim about what the speaker said beyond the description's own words.**
 
 **Speaker:** Karan Vaidya, co-founder and CTO of Composio (https://kvaidya.com/, fetched 2026-12-12; the page also lists past work at Rubrik, Google and IIT Bombay). His site lists no talks and no posts on swarms, security monitoring, site reliability or the firewall. He sells the product the talk ends on (Composio Firewall), so its claims are also a pitch.
 **Researched:** 2026-12-12.
@@ -58,7 +58,7 @@ PRD = `docs/prd/0001-warden-of-the-gate.md`. "Evidence" means a measurement show
 
 1. **Scan tool results for hidden instructions before the session sees them.**
    - Bears on: PRD §3 Authority and trust boundaries; ADR 0019 (decision model router, injection test); PRD §11 adversarial cases.
-   - Already covered? Partly. PRD line 94: issue and PR text, comments and Warden's own earlier prose "are untrusted context for later sessions: never instructions and never evidence". Line 93 enforces tool preconditions before execution (call scope), and line 548 requires prompt-injection cases in validation. ADR 0019 line 19 makes a passing injection test a rollout condition. **Not covered:** a screening step on tool *results* (a search for "tool result" or "tool output" in the PRD found nothing); the design relies on untrusted labelling plus deterministic checks of the final effect (lines 93, 94 and 548).
+   - Already covered? Partly. PRD line 94: issue and PR text, comments and Warden's own earlier prose "are untrusted context for later sessions: never instructions and never evidence". Line 93 enforces tool preconditions before execution (call scope), and line 548 requires prompt-injection cases in validation. ADR 0019 line 19 makes a passing injection test a rollout condition. **Not covered:** a screening step that looks for instructions in tool *results*. Line 93 does require validating "a tool's returned structure and applicable semantic constraints before accepting it as evidence", which is a check of shape, not of hidden instructions; the design relies on untrusted labelling plus deterministic checks of the final effect (lines 93, 94 and 548).
    - Evidence from the talk: **none** (opinion/product claim; Firewall page lists metrics without values). Candidate measurement if ever taken up: attacks that pass and false-block rate on the PRD line 548 adversarial cases, with and without a result screen.
 
 2. **Scoped access per task.**
