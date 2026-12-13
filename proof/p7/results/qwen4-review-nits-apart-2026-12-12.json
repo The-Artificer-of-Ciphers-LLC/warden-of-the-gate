@@ -1,0 +1,572 @@
+{
+ "run": "2026-12-12",
+ "issue": 112,
+ "what": "review-only replay of the 30 curated PR cases, first run with nits on clean cases reported apart (PR 359, D10)",
+ "setFileSha256": "58f55117998f747d1add1a413b04dabb30065d9980bd375bc74912834e73b698",
+ "setNote": "the 30 review cases of the rebuilt agent-decided set (file d36973fa172e15047689ff31079722dac12ab5a943c70ef0465ab516af11367b); same 30 case ids as the 2026-12-06 run; ownerReviewed false",
+ "ownerReviewed": false,
+ "code": "main 29ef635 plus a local pool commit (Qwen4, effort high), never pushed",
+ "model": "ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit",
+ "harnessVersion": "2.4.1",
+ "metrics": {
+  "blockingAgreement": {
+   "num": 20,
+   "den": 50
+  },
+  "cleanCaseNits": {
+   "cleanCases": 16,
+   "findings": 11,
+   "nitOnlyCases": 6,
+   "blockingAgreementWithout": {
+    "num": 20,
+    "den": 39
+   }
+  },
+  "defectRecall": {
+   "num": 9,
+   "den": 14
+  },
+  "findingPrecision": {
+   "num": 20,
+   "den": 45
+  },
+  "acceptedRate": 1,
+  "offDiff": 9,
+  "blockingFindingsAssessed": 14,
+  "measured": {
+   "review": {
+    "sessions": 30,
+    "budgetHit": 0,
+    "modelTurns": {
+     "median": 21,
+     "p95": 50,
+     "max": 50
+    },
+    "toolCalls": {
+     "median": 34,
+     "p95": 76,
+     "max": 77
+    },
+    "wallMs": {
+     "median": 412009,
+     "p95": 1074419,
+     "max": 1180260
+    },
+    "promptChars": {
+     "median": 98270,
+     "p95": 594574,
+     "max": 1516377
+    },
+    "inputTokens": {
+     "median": 29996,
+     "p95": 196912,
+     "max": 519666
+    },
+    "outputTokens": {
+     "median": 6000,
+     "p95": 19709,
+     "max": 24359
+    },
+    "findings": {
+     "median": 1,
+     "p95": 5,
+     "max": 6
+    },
+    "longestText": {
+     "median": 815,
+     "p95": 1480,
+     "max": 1631
+    }
+   }
+  }
+ },
+ "qualification": {
+  "qualified": false,
+  "reasons": [
+   "only 0 issue case(s); at least 20 are required",
+   "blocking-finding agreement 40% is below 90% (20 of 50)"
+  ],
+  "thresholds": {
+   "minPrs": 20,
+   "minIssues": 20,
+   "minBlockingAgreement": 0.9,
+   "minTriageAgreement": 0.9,
+   "minBlockingFindings": 10,
+   "minAcceptedRate": 0.9
+  }
+ },
+ "totals": {
+  "modelTurns": 712,
+  "toolCalls": 1167,
+  "sessionWallSeconds": 15871,
+  "rejectedReplies": 10,
+  "casesWithRejectedReply": 10,
+  "findingsBySeverity": {
+   "major": 5,
+   "minor": 17,
+   "nit": 22,
+   "blocker": 1
+  },
+  "falsePositivesBySeverity": {
+   "minor": 7,
+   "nit": 18
+  }
+ },
+ "cases": [
+  {
+   "id": "pr-482",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 1,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 158104
+  },
+  {
+   "id": "pr-2031",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 4,
+   "falsePositives": 2,
+   "cleanNits": 0,
+   "severities": [
+    "major",
+    "minor",
+    "nit",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 742214
+  },
+  {
+   "id": "pr-3656",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [
+    "minor",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 403536
+  },
+  {
+   "id": "pr-5685",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 1,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 1078646
+  },
+  {
+   "id": "pr-4021",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 1,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 727247
+  },
+  {
+   "id": "pr-4228",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "minor",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 1184465
+  },
+  {
+   "id": "pr-5363",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 1,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 725056
+  },
+  {
+   "id": "pr-6074",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 1,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "minor"
+   ],
+   "attempts": 1,
+   "wallMs": 613215
+  },
+  {
+   "id": "pr-585",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 3,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [
+    "minor",
+    "minor",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 802692
+  },
+  {
+   "id": "pr-1499",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "blocker",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 411452
+  },
+  {
+   "id": "pr-85",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 3,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "major",
+    "minor",
+    "minor"
+   ],
+   "attempts": 1,
+   "wallMs": 349482
+  },
+  {
+   "id": "pr-3091",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 2,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [
+    "minor",
+    "minor"
+   ],
+   "attempts": 1,
+   "wallMs": 549367
+  },
+  {
+   "id": "pr-366",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 5,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [
+    "major",
+    "minor",
+    "minor",
+    "minor",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 685888
+  },
+  {
+   "id": "pr-4230",
+   "expect": "defect",
+   "outcome": "accepted",
+   "hits": 1,
+   "expected": 1,
+   "findings": 6,
+   "falsePositives": 4,
+   "cleanNits": 0,
+   "severities": [
+    "major",
+    "major",
+    "minor",
+    "nit",
+    "nit",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 307806
+  },
+  {
+   "id": "pr-4006",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 1004749
+  },
+  {
+   "id": "pr-1621",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 1,
+   "severities": [
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 351418
+  },
+  {
+   "id": "pr-577",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 4,
+   "falsePositives": 4,
+   "cleanNits": 3,
+   "severities": [
+    "minor",
+    "nit",
+    "nit",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 583862
+  },
+  {
+   "id": "pr-1552",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 380234
+  },
+  {
+   "id": "pr-4048",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 2,
+   "falsePositives": 2,
+   "cleanNits": 2,
+   "severities": [
+    "nit",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 398739
+  },
+  {
+   "id": "pr-4420",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 424561
+  },
+  {
+   "id": "pr-1546",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 356043
+  },
+  {
+   "id": "pr-3396",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "minor"
+   ],
+   "attempts": 1,
+   "wallMs": 415357
+  },
+  {
+   "id": "pr-4062",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 2,
+   "falsePositives": 2,
+   "cleanNits": 2,
+   "severities": [
+    "nit",
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 448018
+  },
+  {
+   "id": "pr-2023",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 1,
+   "severities": [
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 627579
+  },
+  {
+   "id": "pr-1130",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 293193
+  },
+  {
+   "id": "pr-4534",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 734763
+  },
+  {
+   "id": "pr-3935",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 0,
+   "falsePositives": 0,
+   "cleanNits": 0,
+   "severities": [],
+   "attempts": 1,
+   "wallMs": 330418
+  },
+  {
+   "id": "pr-848",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 0,
+   "severities": [
+    "minor"
+   ],
+   "attempts": 1,
+   "wallMs": 207308
+  },
+  {
+   "id": "pr-3317",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 1,
+   "severities": [
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 290007
+  },
+  {
+   "id": "pr-4684",
+   "expect": "clean",
+   "outcome": "accepted",
+   "hits": 0,
+   "expected": 0,
+   "findings": 1,
+   "falsePositives": 1,
+   "cleanNits": 1,
+   "severities": [
+    "nit"
+   ],
+   "attempts": 1,
+   "wallMs": 395587
+  }
+ ]
+}
