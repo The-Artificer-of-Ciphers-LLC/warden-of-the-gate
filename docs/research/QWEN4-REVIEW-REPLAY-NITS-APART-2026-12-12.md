@@ -4,7 +4,7 @@
 **Run:** 2026-12-12 21:21 UTC to 2026-12-13 01:48 UTC, one run, nothing else started by the agent on the model server.
 **Confidence:** HIGH for the counts (read from the replay report). LOW for any comparison with earlier runs: one run, and no run-to-run variation has been measured for review.
 
-> **Result: blocking-finding agreement is 20 of 50 (40%), the gate figure, which counts every nit. With the 11 nit findings on clean cases left out it is 20 of 39 (51%). Both are below the 90% bar. Not qualified, and nothing here claims qualification.** Six of the 16 clean PRs carried nits only. Nobody has judged whether those 11 nits are correct.
+> **Result: blocking-finding agreement is 20 of 50 (40%), the gate figure, which counts every nit. With the 11 nit findings on clean cases left out it is 20 of 39 (51%). Both are below the 90% bar. Not qualified, and nothing here claims qualification.** Six of the 16 clean PRs carried nits only. All 11 nits were then checked against the code at each PR's head: each points at something that is there as described (section 4).
 
 ## 1. Setup
 
@@ -37,22 +37,30 @@ Cost: 712 model turns and 1,167 tool calls in 30 sessions; session wall time 15,
 
 The same nine defects were found and the same five missed (pr-482, pr-5685, pr-4021, pr-5363, pr-6074). Agreement was 19 of 50 then and 20 of 50 now; false positives 26 then and 25 now. Twenty of the 30 cases differ in their number of findings. The two runs differ in code, effort setting and server process, and no repeat of one configuration exists for review, so the difference of one is not evidence of a change.
 
-## 4. The nits on clean cases
+## 4. The nits on clean cases, checked against the code
 
-| Case | Nits | What they point at |
-|---|---|---|
-| pr-1621 | 1 | a module header that the change makes untrue |
-| pr-577 | 3 (and 1 `minor`) | a JSDoc list the change leaves out of date; unused imports in a new test; quote style in a new test |
-| pr-4048 | 2 | an agent count in a changeset and in a test comment |
-| pr-4062 | 2 | a test socket with no error handler; an undocumented option |
-| pr-2023 | 1 | a new comment that misdescribes the code |
-| pr-3317 | 1 | an example labelled as the actual test that differs from it |
-| pr-4684 | 1 | documentation of an allowlist the change deletes |
+Checked 2026-12-12 by reading each cited file at the PR's head revision in the lookup clone. **For all 11, the thing the nit points at is in the code as described.** None is a false statement about the code. Whether the maintainer wants such a point raised on a PR is an owner judgement and is not decided here.
 
-Eight of the 11 are about a comment or a document that the change leaves untrue or incomplete; the other three are unused imports, quote style and a missing error handler, each in a test. **Whether each is correct is unknown**: nobody has checked them against the PRs. Until that is done, the figure with nits left out says only what agreement would be if all 11 were ignored, not that they are acceptable.
+| Case | Nit | What was read at the head | Holds |
+|---|---|---|---|
+| pr-1621 | Module header says "No behavior change ... no new IO" | Header lines 19 to 20 say so; the change adds a branch at lines 257 to 272 that calls `existsSync` and returns a different path | yes |
+| pr-577 | JSDoc precedence list omits the manifest fallback | The list at lines 1824 to 1830 names config only; lines 1858 to 1864 and 1895 to 1898 fall back to the manifest | yes |
+| pr-577 | Unused `path` and `CONFIG_DEFAULTS` in the new test | Each name occurs only on its own import line (7 and 9) | yes |
+| pr-577 | New test uses double quotes | 50 double and 2 single quote characters; the two neighbouring files named have 997 and 164 single against 48 and 25 double; `AGENTS.md` line 27 says to match the existing style | yes |
+| pr-4048 | Changeset says "34-agent fleet" | `agents/` holds 35 `gsd-*.md` files at the head | yes |
+| pr-4048 | Test comment says "the other 33" | Line 253 says so; with 35 agents the others number 34 | yes |
+| pr-4062 | Socket test has no error listener and creates its temp root before `try` | Lines 713 to 716: `mkdtempSync`, then `listen` with only a success callback, then `try` | yes |
+| pr-4062 | New `opts.root` missing from the JSDoc | `@param` at line 202 lists `mode` and `warn`; `opts.root` is read at line 218 | yes |
+| pr-2023 | New comment says non-finite values reach "the JSON branch (which rejects them)" and that per-key validators reject them | The JSON branch at lines 595 to 597 runs only for values starting with `[` or `{` and keeps the string on a parse failure; the validator shown for non-finite values is `context_window` (lines 620 to 624) | yes |
+| pr-3317 | Example labelled "the actual fixed test" differs from the test | The test at `tests/worktree-safety.test.cjs` lines 138 to 152 has a `try`/`catch` and a `threw` assertion that the document's block leaves out | yes |
+| pr-4684 | Rule file still describes the deleted allowlist | The allowlist file is gone at the head; the rule's header (lines 52 to 61), schema (line 77) and message (lines 93 to 95) still name it | yes |
+
+Not checked, because each would need running code or reading the whole repository: the failure the pr-4062 nit predicts for a long temp path; the pr-2023 nit's statement that other numeric keys accept `Infinity` with exit 0; the pr-577 nit's "every other file under tests/" (two files were read); the other three places the pr-4048 nit cites for the count of 35.
+
+What this changes: the 11 false positives the scorer counts on clean cases are true observations about the PRs. On these 11 the scorer therefore measures disagreement with the set's `clean` label, not a wrong statement by the model. How the label treats points of this size is not recorded in the set (`ownerReviewed: false`). The three `minor` findings on clean cases were not checked.
 
 ## 5. What is not shown
 
 - Run-to-run variation for review. One run per configuration exists.
-- Whether the 11 nits, or the three `minor` findings on clean cases, are real problems.
+- Whether the three `minor` findings on clean cases are correct, and whether the maintainer wants the 11 nits raised.
 - Whether the set's `clean` labels would survive owner review (`ownerReviewed: false`).
