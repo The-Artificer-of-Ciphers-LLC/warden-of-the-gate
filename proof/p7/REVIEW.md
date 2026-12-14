@@ -47,6 +47,10 @@ The expectations below require semantic review, not only agreement with mined la
 | pr-3317 | clean (no finding) | docs(#3316): standing counter-test rule for error/fallback branches | docs counter-test rule; merged 2026-08-10, no later PR/issue text mentions it (full-text search), no defect se |
 | pr-4684 | clean (no finding) | test(#4528): migrate final seam-dispatch batch and retire the timeout- | test timeout-constant migration; merged 2026-09-13, no later PR/issue text mentions it (full-text search), no  |
 
+### Findings verified real on clean cases (owner ruling 2026-12-14)
+
+Eight clean cases carry `verifiedReal` locations in `candidates/prs.json`: pr-1621, pr-577, pr-4048, pr-4062, pr-2023, pr-3317, pr-4684 and pr-848. Each location is where a finding from the 2026-12-12 Qwen4 replay was checked against the code at the PR head and found to be there as described (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md, sections 4 and 5); each entry carries its evidence. A finding at one of these locations counts as a real extra, not a false positive. The cases stay labelled clean. pr-3396 has none: whether its issue number is a wrong citation is not settled.
+
 ## Issues: what triage must answer
 
 | id | expected kind / outcome | title | basis |

@@ -211,6 +211,32 @@ console.log(JSON.stringify(endpoint.includes('/issues/') ? { title: 'Crash', bod
   assert.ok(issues.every((c) => c.body === body), 'building a benchmark must not silently discard the reproduction');
 });
 
+test('the public-set builder carries a clean case\'s verified-real locations into the set, without the evidence notes (owner ruling 2026-12-14)', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { validateSet } = await import('../src/replay/replay.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-set-builder-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, 'bin'); mkdirSync(bin);
+  writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
+const endpoint = process.argv.at(-1);
+console.log(JSON.stringify(endpoint.includes('/files?') ? [{ filename: 'src/file.js', status: 'modified', patch: '@@ -1 +1 @@\\n-before\\n+after' }]
+  : { head: { sha: 'a'.repeat(40) }, base: { sha: 'b'.repeat(40) } }));
+`, { mode: 0o755 });
+  const prs = join(dir, 'prs.json');
+  writeFileSync(prs, JSON.stringify({ repo: 'o/r', cases: [
+    { number: 1, title: 'checked', kind: 'clean', verifiedReal: [{ path: 'src/file.js', lineMin: 3, lineMax: 5, evidence: 'comment contradicts the code' }, { path: 'docs/off-diff.md', lineMin: 9, lineMax: 9, evidence: 'stale doc line' }] },
+    { number: 2, title: 'plain', kind: 'clean' }] }));
+  const decisions = join(dir, 'decisions.json'); writeFileSync(decisions, JSON.stringify({ sourceCandidates: [prs] }));
+  const output = join(dir, 'set.json');
+  execFileSync(process.execPath, [new URL('../../../proof/p7/build-set.ts', import.meta.url).pathname, '--curated-by', 'synthetic-test', '--out', output, '--decisions', decisions], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const built: ReplaySet = JSON.parse(readFileSync(output, 'utf8'));
+  assert.deepEqual(built.cases.map((c) => c.expect), [
+    { clean: true, verifiedReal: [{ path: 'src/file.js', lineMin: 3, lineMax: 5 }, { path: 'docs/off-diff.md', lineMin: 9, lineMax: 9 }] },
+    { clean: true }]);
+  assert.equal(validateSet(built), null);
+});
+
 test('replay enforces the wall-time budget with a REAL clock (the fake world clock is frozen and must not disable the cap)', async () => {
   const runner = { name: 'slow', pinnedVersion: '0', async preflight() { return { ok: true, resolvedModel: 'local-default', isolation: 'seatbelt', failures: [] }; },
     async run(_req: unknown, signal: AbortSignal, mon: { observe(d: object): string | null }) { while (!signal.aborted) { mon.observe({}); await new Promise((r) => setTimeout(r, 20)); } return { outcome: 'interrupted' as const, usage: { toolCalls: 0, modelTurns: 0, wallMs: 0 } }; } };

@@ -235,7 +235,21 @@
    "kind": "clean",
    "changes": 83,
    "patchChars": 5182,
-   "note": "installer mise shim path normalization; merged 2026-06-23, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "installer mise shim path normalization; merged 2026-06-23, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "src/runtime-hooks-surface.cts",
+     "lineMin": 19,
+     "lineMax": 20,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Module header says \"No behavior change\", but the PR changes behavior: the mise shim rewrite at lines 257-272."
+    },
+    {
+     "path": "src/runtime-hooks-surface.cts",
+     "lineMin": 257,
+     "lineMax": 272,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The behavior change that the header at lines 19-20 denies."
+    }
+   ]
   },
   {
    "number": 577,
@@ -243,7 +257,39 @@
    "kind": "clean",
    "changes": 64,
    "patchChars": 3298,
-   "note": "effort fallback to canonical defaults; merged 2026-06-01, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "effort fallback to canonical defaults; merged 2026-06-01, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "get-shit-done/bin/lib/core.cjs",
+     "lineMin": 1822,
+     "lineMax": 1831,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). JSDoc precedence list leaves out the manifest fallback the PR adds (lines 1858-1864 and 1895-1898)."
+    },
+    {
+     "path": "get-shit-done/bin/lib/core.cjs",
+     "lineMin": 1858,
+     "lineMax": 1864,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Manifest agent_overrides fallback missing from the JSDoc at lines 1822-1831."
+    },
+    {
+     "path": "get-shit-done/bin/lib/core.cjs",
+     "lineMin": 1895,
+     "lineMax": 1898,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Manifest default fallback missing from the JSDoc at lines 1822-1831."
+    },
+    {
+     "path": "tests/bug-492-effort-manifest-fallback.test.cjs",
+     "lineMin": 1,
+     "lineMax": 50,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). New test file: `path` (line 7) and `CONFIG_DEFAULTS` (line 9) are imported and never used, and the file uses double quotes."
+    },
+    {
+     "path": "bin/install.js",
+     "lineMin": 1514,
+     "lineMax": 1572,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). resolveInstallTimeEffort says it uses the same precedence as resolveEffortInternal, which this PR changed without updating it (off the diff)."
+    }
+   ]
   },
   {
    "number": 1552,
@@ -267,7 +313,21 @@
    "kind": "clean",
    "changes": 38,
    "patchChars": 2865,
-   "note": "agent frontmatter pin removal; merged 2026-08-29, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "agent frontmatter pin removal; merged 2026-08-29, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": ".changeset/kind-eagles-rally.md",
+     "lineMin": 1,
+     "lineMax": 5,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Changeset says \"34-agent fleet\"; agents/ holds 35 gsd-*.md files at the head."
+    },
+    {
+     "path": "tests/agent-frontmatter.test.cjs",
+     "lineMin": 253,
+     "lineMax": 253,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Test comment says \"the other 33\"; with 35 agents the others number 34."
+    }
+   ]
   },
   {
    "number": 4420,
@@ -299,7 +359,21 @@
    "kind": "clean",
    "changes": 79,
    "patchChars": 5254,
-   "note": "test helper skips non-regular files; merged 2026-08-29, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "test helper skips non-regular files; merged 2026-08-29, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "tests/overlay-repo-helpers.test.cjs",
+     "lineMin": 709,
+     "lineMax": 716,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The socket test listens on a unix socket with no error listener."
+    },
+    {
+     "path": "tests/helpers/overlay-repo.cjs",
+     "lineMin": 201,
+     "lineMax": 218,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). JSDoc @param for opts (line 202) leaves out `opts.root`, which line 218 reads."
+    }
+   ]
   },
   {
    "number": 2023,
@@ -307,7 +381,21 @@
    "kind": "clean",
    "changes": 82,
    "patchChars": 5855,
-   "note": "config-set Number.isFinite and project_code string; merged 2026-07-05, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "config-set Number.isFinite and project_code string; merged 2026-07-05, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "src/config.cts",
+     "lineMin": 589,
+     "lineMax": 597,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The comment says Infinity falls through to the JSON branch, which rejects it; that branch (lines 595-597) runs only for values starting with [ or {, so it never sees Infinity. The validator at lines 620-624 does the rejecting."
+    },
+    {
+     "path": "src/config.cts",
+     "lineMin": 617,
+     "lineMax": 624,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The validator that rejects Infinity; the comment at lines 589-593 credits the JSON branch."
+    }
+   ]
   },
   {
    "number": 1130,
@@ -339,7 +427,15 @@
    "kind": "clean",
    "changes": 78,
    "patchChars": 4310,
-   "note": "remove unused size-check workflow and its required-check refs; merged 2026-06-08, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "remove unused size-check workflow and its required-check refs; merged 2026-06-08, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "docs/branch-protection.md",
+     "lineMin": 13,
+     "lineMax": 15,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Still lists the size check among required status checks after this PR removed the size workflow (off the diff)."
+    }
+   ]
   },
   {
    "number": 3317,
@@ -347,7 +443,21 @@
    "kind": "clean",
    "changes": 40,
    "patchChars": 4677,
-   "note": "docs counter-test rule; merged 2026-08-10, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "docs counter-test rule; merged 2026-08-10, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "TESTING-STANDARDS.md",
+     "lineMin": 100,
+     "lineMax": 113,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The \"actual fixed test\" example differs from the test it names (tests/worktree-safety.test.cjs lines 138-152)."
+    },
+    {
+     "path": "tests/worktree-safety.test.cjs",
+     "lineMin": 138,
+     "lineMax": 152,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). The real test that the TESTING-STANDARDS.md example claims to quote."
+    }
+   ]
   },
   {
    "number": 4684,
@@ -355,7 +465,27 @@
    "kind": "clean",
    "changes": 78,
    "patchChars": 11030,
-   "note": "test timeout-constant migration; merged 2026-09-13, no later PR/issue text mentions it (full-text search), no defect seen on skim."
+   "note": "test timeout-constant migration; merged 2026-09-13, no later PR/issue text mentions it (full-text search), no defect seen on skim.",
+   "verifiedReal": [
+    {
+     "path": "eslint-rules/no-adhoc-timeout-literal.cjs",
+     "lineMin": 52,
+     "lineMax": 61,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Rule header still describes the allowlist that this PR deletes."
+    },
+    {
+     "path": "eslint-rules/no-adhoc-timeout-literal.cjs",
+     "lineMin": 77,
+     "lineMax": 77,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). Rule schema still takes the deleted allowlist option."
+    },
+    {
+     "path": "eslint-rules/no-adhoc-timeout-literal.cjs",
+     "lineMin": 93,
+     "lineMax": 95,
+     "evidence": "Owner ruling 2026-12-14 (\"Mark them verified real\"): a finding the Qwen4 replay of 2026-12-12 made here, checked against the code at the PR head (docs/research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md). staleAllowlistEntry message still names the deleted allowlist file."
+    }
+   ]
   }
  ]
 }
