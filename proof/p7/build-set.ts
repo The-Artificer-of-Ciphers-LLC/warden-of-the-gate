@@ -38,13 +38,14 @@ for (const c of issues.cases as Array<{ number: number; expect: unknown }>) {
   }
   cases.push({ id, kind: 'triage', ...tier(id), title: i.title, body: String(i.body ?? ''), ...(ctx ?? {}), expect: c.expect });
 }
-for (const c of prs.cases as Array<{ number: number; kind: string; title: string; path?: string; lineMin?: number; lineMax?: number }>) {
+// `verifiedReal` on a clean case (owner ruling 2026-12-14): code locations where a replay finding was checked and shown real; the scorer counts a finding there as a real extra, not a false positive or a clean-case nit. Only the location goes into the set; the evidence note stays in the candidate list.
+for (const c of prs.cases as Array<{ number: number; kind: string; title: string; path?: string; lineMin?: number; lineMax?: number; verifiedReal?: Array<{ path: string; lineMin: number; lineMax: number }> }>) {
   if (drop.has(`pr-${c.number}`)) continue; const files = gh(['api', `repos/${prs.repo}/pulls/${c.number}/files?per_page=100`]) as Array<{ filename: string; status: string; patch?: string }>;
   // Head and base commits let `warden replay --lookup-clone DIR` build repository context; fetch the heads into that clone with
   // `git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'` (references only; nothing from the clone is committed here).
   const pr = gh(['api', `repos/${prs.repo}/pulls/${c.number}`]) as { head: { sha: string }; base: { sha: string } };
   cases.push({ id: `pr-${c.number}`, kind: 'review', ...tier(`pr-${c.number}`), title: c.title, head: pr.head.sha, base: pr.base.sha, files: files.filter((f) => f.patch).map((f) => ({ path: f.filename, status: f.status, patch: f.patch! })),
-    expect: c.kind === 'clean' ? { clean: true } : { mustFind: [{ path: c.path!, lineMin: c.lineMin!, lineMax: c.lineMax! }] } });
+    expect: { ...(c.kind === 'clean' ? { clean: true } : { mustFind: [{ path: c.path!, lineMin: c.lineMin!, lineMax: c.lineMax! }] }), ...(c.verifiedReal?.length ? { verifiedReal: c.verifiedReal.map(({ path, lineMin, lineMax }) => ({ path, lineMin, lineMax })) } : {}) } });
 }
 mkdirSync(dirname(resolve(out)), { recursive: true, mode: 0o700 });
 writeFileSync(resolve(out), JSON.stringify({ name: dec.setName ?? 'gsd-core-maintainer-set', curatedBy, synthetic: false, cases }, null, 1), { mode: 0o600 });

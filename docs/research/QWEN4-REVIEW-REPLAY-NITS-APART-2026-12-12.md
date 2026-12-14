@@ -71,7 +71,13 @@ Checked 2026-12-13 the same way. **For all three, the text or code the finding c
 
 Two of the three (pr-577 and pr-848) are in files the PR does not touch. With these, 14 of the 14 findings on clean cases point at something present in the code; none is a false statement about it.
 
-## 6. What is not shown
+## 6. Owner ruling, 2026-12-14
+
+Asked whether to keep the 14 findings as false positives, relabel the cases or mark the findings verified real, the owner answered "Mark them verified real". The 13 confirmed findings are now `verifiedReal` locations on their clean cases (`proof/p7/candidates/prs.json`, 19 ranges over 8 cases); pr-3396 is left out. Where a finding involves two places, such as a comment and the code it misdescribes, both are recorded, because the line the model cited is not kept in the committed results.
+
+Scored against the same run, the expected figures are: gate 33 of 50 (66%, was 40%); nits on clean cases 0 (was 11); finding precision 33 of 45. These assume every one of the 13 findings falls inside its range. That is confirmed only by rebuilding the set and running the replay again; there is no command that rescores a saved report.
+
+## 7. What is not shown
 
 - Run-to-run variation for review. One run per configuration exists.
 - Whether the maintainer wants the 14 findings on clean cases raised on a PR, and whether pr-3396's issue number is a wrong citation.
