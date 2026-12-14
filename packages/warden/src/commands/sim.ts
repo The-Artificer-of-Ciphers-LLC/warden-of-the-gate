@@ -29,5 +29,11 @@ export async function sim(c: Ctx, sub: string): Promise<Result> {
     return { code: 0, data, text: JSON.stringify(data, null, 2) };
   }
   if (sub === 'advance') { w.clock = (w.clock ?? Date.now()) + Number(str(c.flags, 'ms') ?? 0); save(); return { code: 0, data: { clock: w.clock }, text: `sim clock advanced to ${new Date(w.clock).toISOString()}` }; }
-  return { code: 2, data: {}, text: 'sim: init | issue | comment | label | show | advance' };
+  if (sub === 'workflow') {   // W-16: the simulated repository's workflow: its state (--state), and a successful run now (--success) or at a given time (--success-at <ISO time>)
+    const file = str(c.flags, 'file') ?? 'warden-sweep.yml'; const cur = w.workflows[file] ?? { state: 'active', lastSuccess: null };
+    const at = str(c.flags, 'success-at') ?? (c.flags.success ? new Date(w.now()).toISOString() : undefined);
+    w.workflows[file] = { state: str(c.flags, 'state') ?? cur.state, lastSuccess: at ? { at, runId: w.nextId++, event: 'workflow_dispatch' } : cur.lastSuccess };
+    save(); return { code: 0, data: { file, ...w.workflows[file] }, text: `sim workflow ${file}: ${JSON.stringify(w.workflows[file])}` };
+  }
+  return { code: 2, data: {}, text: 'sim: init | issue | comment | label | show | advance | workflow' };
 }

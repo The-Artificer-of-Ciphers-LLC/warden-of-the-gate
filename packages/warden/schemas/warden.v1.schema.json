@@ -73,7 +73,9 @@
         },
         "signature": {
           "type": "string"
-        }
+        },
+        "contact": { "type": "string", "minLength": 1, "description": "W-17: how to reach a human maintainer, closing the sentence 'To reach a human maintainer: ...'. Not set: the comment names the configured maintainers without @." },
+        "explanation": { "type": "string", "pattern": "^(https://\\S+|(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+)$", "description": "W-17: the explanation every Warden comment links: an https URL or a path in the repository (linked on the default branch)." }
       }
     },
     "review": {
@@ -110,6 +112,31 @@
           "minimum": 0
         },
         "maxClosuresPerDay": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "missedAfterHours": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "PRD section 5: when the last successful sweep is older than this many hours, `warden status` reports the schedule as missed and `warden status --check sweep` exits non-zero. No default: unset, no age is called missed."
+        },
+        "workflow": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.ya?ml$",
+          "description": "File name of the sweep workflow in .github/workflows, whose successful runs and state `warden status` reads. Default warden-sweep.yml."
+        }
+      }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pacing of GitHub requests (PRD section 4). The defaults are GitHub's documented values: 1000 ms between mutating requests, and 60000 ms after a rate limit response that carries no wait header. A rate-limited mutation is never retried in the same run: the writer halts and the remaining operations stay pending.",
+      "properties": {
+        "mutationPauseMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rateLimitWaitMs": {
           "type": "integer",
           "minimum": 0
         }
@@ -236,6 +263,33 @@
                   }
                 },
                 "triage": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "implement": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "rework": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maxModelTurns": { "type": "integer", "minimum": 1 },
+                    "maxToolCalls": { "type": "integer", "minimum": 1 },
+                    "wallTimeSeconds": { "type": "integer", "minimum": 1 }
+                  }
+                },
+                "retro": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
@@ -538,6 +592,24 @@
           "type": "integer",
           "minimum": 1
         },
+        "ledgerAuthorIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "appUserIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "globalControl": {
           "type": "object",
           "additionalProperties": false,
@@ -606,6 +678,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "signOff": {
+          "type": "boolean"
+        },
+        "factoryEmail": {
+          "type": "string",
+          "pattern": "^[^\\s<>@]+@[^\\s<>@]+$"
+        },
         "automationLogins": {
           "type": "array",
           "items": {
@@ -798,7 +877,8 @@
         "shortWindowRuns": { "type": "integer", "minimum": 1, "description": "Length of the short recent window of the multiwindow rule." },
         "ewma": { "type": "object", "additionalProperties": false, "properties": { "lambda": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }, "L": { "type": "number", "exclusiveMinimum": 0 } } },
         "limits": { "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "additionalProperties": { "type": "number" }, "description": "Each metric's own limit, in the unit of the metric." },
-        "pauses": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "description": "The metrics whose breach pauses auto-merge for the model (W-40). The composite never does." }
+        "pauses": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,60}$" }, "description": "The metrics whose breach pauses auto-merge for the model (W-40). The composite never does." },
+        "graduateAfterPasses": { "type": "integer", "minimum": 1, "description": "ADR 0018 model scorecard (W-42): how many consecutive latest replay trials a capability case must pass to be listed as ready to move to the regression set. No default: unset, no case is listed." }
       }
     }
   }

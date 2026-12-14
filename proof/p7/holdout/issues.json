@@ -1,0 +1,400 @@
+{
+ "repo": "open-gsd/gsd-core",
+ "method": "label-derived, by the same rule as proof/p7/candidates/issues.json; selection and exclusions are in proof/p7/holdout/decisions.json",
+ "cases": [
+  {
+   "number": 410,
+   "title": "Bug: install.js writes ~/.gsd/defaults.json without a GSD_TEST_MODE guard (pollutes home in test mode)",
+   "labels": [
+    "bug",
+    "confirmed-bug",
+    "ready-for-agent"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 1329,
+   "title": "bug: scoped CI lanes crash with 'requested test file(s) not found: core.test.cjs' — ci-prepare-test-scope FALLBACK still names a file deleted in #1291",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 2252,
+   "title": "bug: plan-scan counts PLAN-REVIEW artifacts as executable plans",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "chudeemeke",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 3280,
+   "title": "gsd-health W011 never reads the frontmatter STATE format gsd-tools itself writes; W017 advises unconditional --force worktree removal",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "avireddy0",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 4266,
+   "title": "bug(execute-phase): the ${TDD_APPLICABLE} placeholder has no fail-closed guard, against the contract stated in its own file",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "davdittrich",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 5290,
+   "title": "execute:wave:post names a predicate gate form that its part never shows",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "drungrin",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 6232,
+   "title": "bug(audit-uat): the documented scope is live-phases-only while the CLI also walks the archive since #2766",
+   "labels": [
+    "bug",
+    "confirmed-bug"
+   ],
+   "author": "mwiriadi-blip",
+   "expect": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "basis": "maintainer label confirmed-bug, closed as completed"
+  },
+  {
+   "number": 777,
+   "title": "enh(hooks): register Cursor-native hooks (.cursor/hooks.json) for session-start/post-tool parity",
+   "labels": [
+    "enhancement",
+    "approved-enhancement",
+    "area: hooks",
+    "runtime: cursor"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-enhancement"
+  },
+  {
+   "number": 2346,
+   "title": "ADR: Command Dispatch Completion (graduate ADR-959 Proposed→Accepted)",
+   "labels": [
+    "enhancement",
+    "approved-enhancement"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-enhancement"
+  },
+  {
+   "number": 5559,
+   "title": "chore(#5556): ADR for agent-role dispatch on Pi — Phase 2a",
+   "labels": [
+    "approved-enhancement",
+    "area: installer",
+    "type: chore"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-enhancement"
+  },
+  {
+   "number": 6691,
+   "title": "enhancement(onboard): doc_candidate_count counts planning docs by filename convention, so a docs/ folder of design documents reports zero",
+   "labels": [
+    "enhancement",
+    "approved-enhancement"
+   ],
+   "author": "joshuakessell",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-enhancement"
+  },
+  {
+   "number": 2508,
+   "title": "feat(#2505): Phase 4 — Kimi Code PreToolUse dispatch shim (Option B locked)",
+   "labels": [
+    "approved-feature",
+    "area: workflow",
+    "feature-request"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-feature"
+  },
+  {
+   "number": 6196,
+   "title": "feat(execute-phase): check usage limits before dispatching a wave",
+   "labels": [
+    "approved-feature"
+   ],
+   "author": "TayTaySwizzle",
+   "expect": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "basis": "maintainer label approved-feature"
+  },
+  {
+   "number": 3198,
+   "title": "chore(template): init .gitignore excludes only __pycache__ — .omc/.omo agent runtime state gets versioned (436/556 dirty entries in one project)",
+   "labels": [
+    "enhancement",
+    "wontfix"
+   ],
+   "author": "ajamj",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "basis": "maintainer label wontfix"
+  },
+  {
+   "number": 4399,
+   "title": "bug(tests): emitted-attribution resolves its baseline from the local next ref, not origin/next — stale/dirty main checkout mis-attributes other agents' merged growth",
+   "labels": [
+    "bug",
+    "wontfix"
+   ],
+   "author": "trek-e",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "basis": "maintainer label wontfix"
+  },
+  {
+   "number": 6965,
+   "title": "chore(tests): bareCommandName ignores a backtick at word start",
+   "labels": [
+    "wontfix"
+   ],
+   "author": "davdittrich",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "basis": "maintainer label wontfix"
+  },
+  {
+   "number": 6299,
+   "title": "Agent prompts: reduce CRITICAL/MANDATORY density and drop issue-number history from rules",
+   "labels": [
+    "needs-info"
+   ],
+   "author": "singhrohit90",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-info"
+  },
+  {
+   "number": 1748,
+   "title": "bug: execute-phase isolated Wave 1 forks from origin/main instead of local HEAD",
+   "labels": [
+    "bug",
+    "needs-reproduction"
+   ],
+   "author": "electroheadfx",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+  },
+  {
+   "number": 4491,
+   "title": "bug: query <verb> dispatch still missing in gsd-tools.cjs v1.1.0 — regression of #444",
+   "labels": [
+    "needs-reproduction"
+   ],
+   "author": "ghuber",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+  },
+  {
+   "number": 6945,
+   "title": "Redirect test intermittently records unexpected root requests on Linux",
+   "labels": [
+    "needs-reproduction"
+   ],
+   "author": "denniyahh",
+   "expect": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+  }
+ ]
+}

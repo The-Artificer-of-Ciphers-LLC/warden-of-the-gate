@@ -79,6 +79,14 @@ test('setup: reports prerequisites, creates only explicitly approved missing sta
   assert.ok(r.data.checks.some((c: any) => c.name === 'labels' && c.status === 'missing'));
   const w0 = e.worldJson().labels.length; r = await e.json('setup', '--create-labels'); assert.ok(e.worldJson().labels.length > w0); r = await e.json('setup', '--create-labels'); assert.ok(r.data.checks.find((c: any) => c.name === 'labels').status === 'ok');
   assert.equal(e.worldJson().issues.length, 2, 'setup creates no issues and adopts nothing');
+  // W-17: the starter explanation is written only on its own flag, from the configured clocks, and never overwritten
+  assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'missing'); assert.ok(!existsSync(join(e.repo, '.github/WARDEN.md')));
+  r = await e.json('setup', '--create-explanation'); assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'created');
+  const ex = e.read('.github/WARDEN.md'); assert.equal(/\{\{/.test(ex), false, 'every placeholder is filled');
+  assert.match(ex, /maintainers of acme\/widgets/); assert.match(ex, /To reach a human maintainer: mention a maintainer in a comment here \(maint1\)\./); assert.match(ex, /A reminder at 48 hours and at 72 hours\. The pull request is closed after 5 days/); assert.match(ex, /closed after 14 days/); assert.match(ex, /closed after 28 days/); assert.match(ex, /`keep-open` label/);
+  e.write('.github/WARDEN.md', ex + '\nowner edit\n'); r = await e.json('setup', '--create-explanation'); assert.equal(r.data.checks.find((c: any) => c.name === '.github/WARDEN.md').status, 'exists-untouched'); assert.match(e.read('.github/WARDEN.md'), /owner edit/);
+  e.write('.github/warden.yml', e.read('.github/warden.yml') + '\nvoice:\n  explanation: https://github.com/acme/widgets/issues/1\n'); r = await e.json('setup');
+  assert.equal(r.data.checks.find((c: any) => c.name === 'explanation').status, 'ok');
 });
 
 test('config validate: malformed, unsupported version, unknown keys, unsafe defaults, conflicts, self-authorizing policy', async () => {
@@ -166,6 +174,20 @@ test('status: no model, no secrets, shows state/ownership/approvals/credentials/
   assert.equal(r.data.remote.inbox.pending, 0); assert.ok('automation' in r.data.credentials); assert.ok(Array.isArray(r.data.credentials.controller));
   assert.equal(JSON.stringify(r.data).includes(secret), false, 'no secrets in status output'); assert.ok(r.data.journal.unacked.length >= 1);
   const txt = await e.run('status'); assert.match(txt.out, /local stop: running/); assert.match(txt.out, /last sweep/);
+  // W-16 (PRD section 5 [R]): status shows the last real sweep, and a missed schedule beyond the configured interval raises the alert (a status line and `--check sweep` exit 1)
+  assert.match(txt.out, /last sweep: none recorded; workflow warden-sweep.yml is not installed in the repository\nsweep schedule: not checked for a missed run/); assert.equal((await e.run('status', '--check', 'sweep')).code, 2, 'no interval set: it cannot be checked');
+  assert.equal((await e.run('status', '--check', 'inbox')).code, 2);
+  const T0 = e.clock.now; const swept = await e.json('run', '--task', 'sweep'); assert.equal(swept.code, 0);
+  { const s1 = await e.json('status'); assert.equal(s1.data.lastSweep.at, new Date(T0).toISOString()); assert.equal(s1.data.lastSweep.source, 'this-host'); assert.equal(s1.data.sweepHealth.state, 'unset'); }
+  const yml = e.read('.github/warden.yml'); e.write('.github/warden.yml', yml + '\nsweep:\n  missedAfterHours: 12\n');
+  { const ok = await e.run('status', '--check', 'sweep'); assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /sweep schedule: on time/); }
+  e.clock.now = T0 + 13 * 3600_000;
+  { const late = await e.run('status', '--check', 'sweep'); assert.equal(late.code, 1); assert.match(late.out, /SWEEP MISSED: the last successful sweep was 13 hour\(s\) ago, more than sweep.missedAfterHours \(12\); clocks are not being enforced/); assert.equal((await e.run('status')).code, 0, 'without --check, status still exits 0'); }
+  await e.sim('sim', 'workflow', '--success-at', new Date(T0 + 12.5 * 3600_000).toISOString());   // a sweep ran in GitHub Actions: this host has no record of it
+  { const s2 = await e.json('status', '--check', 'sweep'); assert.equal(s2.code, 0); assert.equal(s2.data.lastSweep.source, 'actions'); assert.equal(s2.data.sweepHealth.workflow.state, 'active'); }
+  await e.sim('sim', 'workflow', '--state', 'disabled_inactivity');
+  { const off = await e.run('status', '--check', 'sweep'); assert.equal(off.code, 1); assert.match(off.out, /SWEEP MISSED: GitHub disabled the workflow warden-sweep.yml for inactivity/); }
+  await e.sim('sim', 'workflow', '--state', 'active'); e.write('.github/warden.yml', yml); e.clock.now = T0;
   // GitHub unreachable: status still works locally and says remote is unknown
   e.envVars.WARDEN_SIM_DOWN = '1'; const d = await e.run('status'); assert.equal(d.code, 0); assert.match(d.out, /UNREACHABLE|unknown/i);
 });
@@ -210,6 +232,9 @@ test('run --task triage: one issue per invocation, dry-run plans without a model
   const before = worldHash(e);
   const plan = await e.json('run', '--task', 'triage', '--item', '3', '--dry-run'); assert.equal(plan.code, 0); assert.equal(plan.data.plan.action, 'run'); assert.equal(plan.data.mutations, 0);
   const live = await e.json('run', '--task', 'triage', '--item', '3'); assert.equal(live.code, 4); assert.equal(live.data.outcome, 'blocked'); assert.equal(live.data.marker, null);
+  // W-15 (PRD section 9 [R]): a model task says how the host was kept awake; a dry-run holds nothing; WARDEN_KEEP_AWAKE=off turns it off
+  assert.equal(live.data.keepAwake.state, process.platform === 'darwin' ? 'on' : 'unsupported'); if (process.platform === 'darwin') assert.equal(live.data.keepAwake.via, `/usr/bin/caffeinate -i -w ${process.pid}`); assert.equal(plan.data.keepAwake, undefined);
+  e.envVars.WARDEN_KEEP_AWAKE = 'off'; assert.deepEqual((await e.json('run', '--task', 'triage', '--item', '3')).data.keepAwake, { state: 'unsupported', reason: 'turned off by WARDEN_KEEP_AWAKE=off' }); delete e.envVars.WARDEN_KEEP_AWAKE;
   assert.equal(worldHash(e), before, 'nothing posted, labelled or closed');
 });
 
@@ -275,4 +300,22 @@ test('discord sync: needs a channel id; a live sync without a bot token is block
   const e = await cliEnv(); assert.equal((await e.json('discord', 'sync')).code, 2); assert.equal((await e.json('discord', 'sync', '--channel', 'abc')).code, 2);
   const before = worldHash(e); const dry = await e.json('discord', 'sync', '--channel', '123456', '--dry-run'); assert.equal(dry.code, 0); assert.equal(dry.data.dryRun, true); assert.equal(worldHash(e), before);
   const live = await e.json('discord', 'sync', '--channel', '123456'); assert.equal(live.code, 4); assert.equal(live.data.reason, 'no-discord-token');
+});
+
+// W-14 (issue 75; PRD section 4 [R]): under a secondary rate limit the remaining operations stay pending and `warden status` shows them.
+test('writer drain under a simulated secondary rate limit: halts, leaves the intents pending, status shows them and the halt, the next drain on this host sends nothing until the wait has passed, then applies them', async (t) => {
+  const e = await cliEnv(); t.after(() => rmSync(e.dir, { recursive: true, force: true }));
+  await e.sim('sim', 'issue', '--title', 'First report', '--body', 'b'); await e.sim('sim', 'issue', '--title', 'Second report', '--body', 'b');   // #3 and #4
+  for (const n of ['3', '4']) assert.equal((await e.json('run', '--task', 'intake', '--item', n)).code, 0);
+  e.envVars.WARDEN_SIM_RATE_LIMIT = '0:30';                                      // every mutation is refused with retry-after: 30
+  const halted = await e.json('writer', 'drain'); assert.equal(halted.code, 5, halted.out);
+  assert.equal(halted.data.halted, 'rate-limited'); assert.equal(halted.data.rateLimit.from, 'retry-after'); assert.equal(halted.data.rateLimit.waitMs, 30_000); assert.equal(halted.data.pendingAfter.length, 2); assert.deepEqual(halted.data.processed, []);
+  delete e.envVars.WARDEN_SIM_RATE_LIMIT;
+  const st = await e.json('status'); assert.equal(st.code, 0); assert.equal(st.data.remote.inbox.pending, 2); assert.equal(st.data.rateLimit.pendingAfter, 2); assert.equal(st.data.rateLimit.kind, 'secondary'); assert.equal(st.data.rateLimit.notBefore, halted.data.rateLimit.notBefore);
+  const txt = await e.run('status'); assert.match(txt.out, /inbox: 2 pending/); assert.match(txt.out, /GitHub rate limit: the writer on this host halted at .* \(secondary, sim createLabel\); no retry before .*; 2 intent\(s\) were left pending/);
+  const before = worldHash(e); const early = await e.json('writer', 'drain');     // GitHub's limit is gone, but its wait has not passed
+  assert.equal(early.code, 5); assert.equal(early.data.halted, 'rate-limited'); assert.equal(early.data.sent, false); assert.match((await e.run('writer', 'drain')).out, /writer not started: GitHub secondary rate limit recorded on this host/); assert.equal(worldHash(e), before, 'no request changed anything');
+  e.clock.now += 31_000;
+  const done = await e.json('writer', 'drain'); assert.equal(done.code, 0, done.out); assert.equal(done.data.pendingAfter.length, 0); assert.equal(done.data.processed.length, 2);
+  const after = await e.json('status'); assert.equal(after.data.remote.inbox.pending, 0); assert.equal(after.data.rateLimit, null); assert.doesNotMatch((await e.run('status')).out, /GitHub rate limit/);
 });

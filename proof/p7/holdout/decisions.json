@@ -1,0 +1,862 @@
+{
+ "status": "AGENT-DECIDED clean holdout of triage cases (W-53, issue 113; owner ruling 2026-12-09: agent-decided with owner spot-checks). No case here has been given to any model. ownerReviewed is false on every entry.",
+ "curatedBy": "agent-decided",
+ "setName": "gsd-core-maintainer-holdout",
+ "sourceCandidates": [
+  "proof/p7/holdout/issues.json"
+ ],
+ "decidedAt": "2026-12-11",
+ "clean": true,
+ "runs": [],
+ "useRule": "The holdout is clean only while `runs` is empty. Whoever replays it adds an entry to `runs` (date, model, configuration key digest, report file) and sets `clean` to false in the same change. After that it is an observed set for every configuration tuned with knowledge of its results. Do not use it to choose prompts, settings or models.",
+ "withoutCommentsBy": [
+  "trek-e"
+ ],
+ "contextRule": "proof/p7/context.ts (labels and human comments standing before the label), less every comment by the labelling account. docs/research/QWEN4-TRIAGE-CONTEXT-112-2026-12-07.md section 9 found that every pre-label comment by that account in the main set was the maintainer pipeline's own triage output, and most stated the outcome. Eleven of the twenty cases here have such a comment.",
+ "selection": {
+  "snapshotDate": "2026-12-11",
+  "pool": "Every issue of open-gsd/gsd-core carrying exactly one of the six outcome labels, read through the GitHub REST API. Left out: the 36 issues in proof/p7/candidates/issues.json; any issue labelled duplicate or possible-duplicate or closed as a duplicate; a confirmed-bug issue not closed as completed; an open wontfix issue; a body shorter than 500 characters (200 for needs-info and needs-reproduction) or longer than 4000.",
+  "eligible": {
+   "confirmed-bug": 874,
+   "needs-info": 1,
+   "approved-enhancement": 637,
+   "approved-feature": 54,
+   "wontfix": 58,
+   "needs-reproduction": 14
+  },
+  "taken": {
+   "confirmed-bug": 7,
+   "approved-enhancement": 4,
+   "approved-feature": 2,
+   "wontfix": 3,
+   "needs-info": 1,
+   "needs-reproduction": 3
+  },
+  "pick": "Within each label the eligible issues are sorted by number and the issue at position floor((i + 0.5) * n / k) is taken for i = 0..k-1, so the picks spread evenly over the number range. No issue text was read before the pick.",
+  "proportions": "The main set keeps 10 confirmed-bug, 6 approved-enhancement, 3 approved-feature, 5 wontfix, 4 needs-info and 2 needs-reproduction of 30. Scaled to 20 that is 7, 4, 2, 3, 3, 1. Only one needs-info issue was eligible, so needs-info has 1 and needs-reproduction 3.",
+  "afterPick": "Each picked thread was then read by the agent. A pick was replaced by the next eligible issue by number when (a) its label history held another outcome label, or (b) it was a wontfix closed because the defect was already fixed, where the report was right and Warden's outcome is not settled.",
+  "excluded": [
+   {
+    "id": "issue-2343",
+    "reason": "(a) labelled needs-reproduction before approved-enhancement",
+    "replacedBy": "issue-2346"
+   },
+   {
+    "id": "issue-2990",
+    "reason": "(a) labelled needs-reproduction before wontfix",
+    "replacedBy": "issue-3198"
+   },
+   {
+    "id": "issue-3042",
+    "reason": "(b) wontfix because another pull request had already fixed it; taken as the replacement for 2990 and then left out",
+    "replacedBy": "issue-3198"
+   },
+   {
+    "id": "issue-6888",
+    "reason": "(b) wontfix because it was already fixed on the development branch; the maintainer says the report was correct",
+    "replacedBy": "issue-6965"
+   }
+  ]
+ },
+ "limits": [
+  "Triage cases only. There is no review holdout: must-find review cases need a later fix mined and mapped to lines, and clean ones a line-by-line read.",
+  "Eight of the twenty were filed by the maintainer.",
+  "Four were open at the snapshot (6691, 6196, 6299, 6945); their text or labels can change. The builder fetches the text when it runs.",
+  "The needs-reproduction to needs-info reading was decided by the owner for two cases of the main set; the agent applies it to three more here. These three are the first to spot-check.",
+  "issue-4399 carries a flag in its reason.",
+  "Labels come from one maintainer account."
+ ],
+ "ownerChanges": [],
+ "drop": [],
+ "cases": [
+  {
+   "id": "issue-410",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "Bug: install.js writes ~/.gsd/defaults.json without a GSD_TEST_MODE guard (pollutes home in test mode)",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis comment gives the current behaviour and a brief; closed completed the same day.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 410,
+    "url": "https://github.com/open-gsd/gsd-core/issues/410",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-05-28T03:01:17Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug",
+     "ready-for-agent"
+    ],
+    "bodyChars": 1761,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-05-28"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-1329",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "bug: scoped CI lanes crash with 'requested test file(s) not found: core.test.cjs' — ci-prepare-test-scope FALLBACK still names a file deleted in #1291",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer reopened after the version-gate bot closed it and closed it as completed, naming the fixing PR.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 1329,
+    "url": "https://github.com/open-gsd/gsd-core/issues/1329",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-06-16T12:49:14Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 3472,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-06-16"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-2252",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "bug: plan-scan counts PLAN-REVIEW artifacts as executable plans",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Reproduced: yes\".",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 2252,
+    "url": "https://github.com/open-gsd/gsd-core/issues/2252",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-07-14T19:15:14Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 1237,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-07-14"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-3280",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "gsd-health W011 never reads the frontmatter STATE format gsd-tools itself writes; W017 advises unconditional --force worktree removal",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Reproduced: yes — both defects\".",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 3280,
+    "url": "https://github.com/open-gsd/gsd-core/issues/3280",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-08-14T06:46:17Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 2187,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-08-09"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-4266",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "bug(execute-phase): the ${TDD_APPLICABLE} placeholder has no fail-closed guard, against the contract stated in its own file",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Reproduced against next\".",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 4266,
+    "url": "https://github.com/open-gsd/gsd-core/issues/4266",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-09-04T20:08:45Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 3964,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-09-04"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-5290",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "execute:wave:post names a predicate gate form that its part never shows",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Reproduced: yes\".",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 5290,
+    "url": "https://github.com/open-gsd/gsd-core/issues/5290",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-10-23T22:53:16Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 2885,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-10-14"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-6232",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug"
+    ],
+    "outcome": [
+     "likely-bug"
+    ]
+   },
+   "title": "bug(audit-uat): the documented scope is live-phases-only while the CLI also walks the archive since #2766",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Reproduced: yes, by reading the files\".",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6232,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6232",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-11-21T00:11:47Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "bug",
+     "confirmed-bug"
+    ],
+    "bodyChars": 1503,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "confirmed-bug",
+     "by": "trek-e",
+     "on": "2026-11-16"
+    },
+    "basis": "maintainer label confirmed-bug, closed as completed"
+   }
+  },
+  {
+   "id": "issue-777",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "enh(hooks): register Cursor-native hooks (.cursor/hooks.json) for session-start/post-tool parity",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer-filed enhancement, approved by the maintainer the same day and closed completed.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 777,
+    "url": "https://github.com/open-gsd/gsd-core/issues/777",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-06-07T23:22:50Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "enhancement",
+     "approved-enhancement",
+     "area: hooks",
+     "runtime: cursor"
+    ],
+    "bodyChars": 2892,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "approved-enhancement",
+     "by": "trek-e",
+     "on": "2026-06-07"
+    },
+    "basis": "maintainer label approved-enhancement"
+   }
+  },
+  {
+   "id": "issue-2346",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "ADR: Command Dispatch Completion (graduate ADR-959 Proposed→Accepted)",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer-filed; labelled approved-enhancement when filed; closed completed.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 2346,
+    "url": "https://github.com/open-gsd/gsd-core/issues/2346",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-07-17T11:19:18Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "enhancement",
+     "approved-enhancement"
+    ],
+    "bodyChars": 3727,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "approved-enhancement",
+     "by": "trek-e",
+     "on": "2026-07-17"
+    },
+    "basis": "maintainer label approved-enhancement",
+    "replaces": 2343
+   }
+  },
+  {
+   "id": "issue-5559",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "chore(#5556): ADR for agent-role dispatch on Pi — Phase 2a",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer-filed chore-like item labelled approved-enhancement when filed. The owner kept chore-like approved-enhancement cases in the main set on 2026-12-06.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 5559,
+    "url": "https://github.com/open-gsd/gsd-core/issues/5559",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-10-20T19:53:55Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "approved-enhancement",
+     "area: installer",
+     "type: chore"
+    ],
+    "bodyChars": 1196,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "approved-enhancement",
+     "by": "trek-e",
+     "on": "2026-10-20"
+    },
+    "basis": "maintainer label approved-enhancement"
+   }
+  },
+  {
+   "id": "issue-6691",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "enhancement(onboard): doc_candidate_count counts planning docs by filename convention, so a docs/ folder of design documents reports zero",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer comment: \"Approved as an enhancement by the maintainer.\" Open at the snapshot.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6691,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6691",
+    "snapshotDate": "2026-12-11",
+    "state": "open",
+    "labelsAtSnapshot": [
+     "enhancement",
+     "approved-enhancement"
+    ],
+    "bodyChars": 3618,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "approved-enhancement",
+     "by": "trek-e",
+     "on": "2026-11-27"
+    },
+    "basis": "maintainer label approved-enhancement"
+   }
+  },
+  {
+   "id": "issue-2508",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "feat(#2505): Phase 4 — Kimi Code PreToolUse dispatch shim (Option B locked)",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer-filed phase of an epic, labelled approved-feature when filed; closed completed.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 2508,
+    "url": "https://github.com/open-gsd/gsd-core/issues/2508",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-07-22T14:22:43Z",
+    "stateReason": "completed",
+    "labelsAtSnapshot": [
+     "approved-feature",
+     "area: workflow",
+     "feature-request"
+    ],
+    "bodyChars": 2022,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "approved-feature",
+     "by": "trek-e",
+     "on": "2026-07-22"
+    },
+    "basis": "maintainer label approved-feature"
+   }
+  },
+  {
+   "id": "issue-6196",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "enhancement",
+     "feature"
+    ],
+    "outcome": [
+     "feature-proposal"
+    ]
+   },
+   "title": "feat(execute-phase): check usage limits before dispatching a wave",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer comment: \"Approved as a feature by the maintainer, with conditions\". Open at the snapshot.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6196,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6196",
+    "snapshotDate": "2026-12-11",
+    "state": "open",
+    "labelsAtSnapshot": [
+     "approved-feature"
+    ],
+    "bodyChars": 880,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "approved-feature",
+     "by": "trek-e",
+     "on": "2026-11-16"
+    },
+    "basis": "maintainer label approved-feature"
+   }
+  },
+  {
+   "id": "issue-3198",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "title": "chore(template): init .gitignore excludes only __pycache__ — .omc/.omo agent runtime state gets versioned (436/556 dirty entries in one project)",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer disposition: \"wontfix — the premise does not hold\"; the file the report blames is not shipped to user projects.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 3198,
+    "url": "https://github.com/open-gsd/gsd-core/issues/3198",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-08-08T15:46:27Z",
+    "stateReason": "not_planned",
+    "labelsAtSnapshot": [
+     "enhancement",
+     "wontfix"
+    ],
+    "bodyChars": 1570,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "wontfix",
+     "by": "trek-e",
+     "on": "2026-08-08"
+    },
+    "basis": "maintainer label wontfix",
+    "replaces": 2990
+   }
+  },
+  {
+   "id": "issue-4399",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "title": "bug(tests): emitted-attribution resolves its baseline from the local next ref, not origin/next — stale/dirty main checkout mis-attributes other agents' merged growth",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer diagnosis: \"Not reproduced ... the described mechanism does not match the implementation\". Flag: maintainer-filed bug report; as with issue-4884 in the main set, wontfix after a failed reproduction makes not-actionable plausible, not certain.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 4399,
+    "url": "https://github.com/open-gsd/gsd-core/issues/4399",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-09-07T05:02:35Z",
+    "stateReason": "not_planned",
+    "labelsAtSnapshot": [
+     "bug",
+     "wontfix"
+    ],
+    "bodyChars": 1166,
+    "authorAssociation": "MEMBER",
+    "expectationLabelledBy": {
+     "label": "wontfix",
+     "by": "trek-e",
+     "on": "2026-09-07"
+    },
+    "basis": "maintainer label wontfix"
+   }
+  },
+  {
+   "id": "issue-6965",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "not-actionable"
+    ]
+   },
+   "title": "chore(tests): bareCommandName ignores a backtick at word start",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer comment: \"Not a defect on next\"; the code the report describes exists only in an open pull request.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6965,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6965",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-12-04T05:31:40Z",
+    "stateReason": "not_planned",
+    "labelsAtSnapshot": [
+     "wontfix"
+    ],
+    "bodyChars": 1563,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "wontfix",
+     "by": "trek-e",
+     "on": "2026-12-04"
+    },
+    "basis": "maintainer label wontfix",
+    "replaces": 6888
+   }
+  },
+  {
+   "id": "issue-6299",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "Agent prompts: reduce CRITICAL/MANDATORY density and drop issue-number history from rules",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer comment asks what purpose the change serves and whether it is a defect; no answer at the snapshot. Open.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6299,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6299",
+    "snapshotDate": "2026-12-11",
+    "state": "open",
+    "labelsAtSnapshot": [
+     "needs-info"
+    ],
+    "bodyChars": 2397,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "needs-info",
+     "by": "trek-e",
+     "on": "2026-11-19"
+    },
+    "basis": "maintainer label needs-info"
+   }
+  },
+  {
+   "id": "issue-1748",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "bug: execute-phase isolated Wave 1 forks from origin/main instead of local HEAD",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer triage notes ask for a clean reproduction and version details; the reporter answered later and the cause was an old install. The expectation is the answer at the time of the label.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 1748,
+    "url": "https://github.com/open-gsd/gsd-core/issues/1748",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-06-26T13:44:18Z",
+    "stateReason": "not_planned",
+    "labelsAtSnapshot": [
+     "bug",
+     "needs-reproduction"
+    ],
+    "bodyChars": 3392,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "needs-reproduction",
+     "by": "trek-e",
+     "on": "2026-06-26"
+    },
+    "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+   }
+  },
+  {
+   "id": "issue-4491",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "bug: query <verb> dispatch still missing in gsd-tools.cjs v1.1.0 — regression of #444",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer could not reproduce on next and asked the reporter to confirm the package name, version and install method.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 4491,
+    "url": "https://github.com/open-gsd/gsd-core/issues/4491",
+    "snapshotDate": "2026-12-11",
+    "state": "closed",
+    "closedAt": "2026-09-07T16:30:07Z",
+    "stateReason": "not_planned",
+    "labelsAtSnapshot": [
+     "needs-reproduction"
+    ],
+    "bodyChars": 1228,
+    "authorAssociation": "NONE",
+    "expectationLabelledBy": {
+     "label": "needs-reproduction",
+     "by": "trek-e",
+     "on": "2026-09-07"
+    },
+    "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+   }
+  },
+  {
+   "id": "issue-6945",
+   "kind": "triage",
+   "expectation": {
+    "kind": [
+     "bug",
+     "enhancement",
+     "feature",
+     "question",
+     "other"
+    ],
+    "outcome": [
+     "needs-info"
+    ]
+   },
+   "title": "Redirect test intermittently records unexpected root requests on Linux",
+   "proposal": "keep",
+   "labelledBy": "agent-decided",
+   "reason": "Maintainer comment: \"Not reproduced. ... To make this actionable, please add\" four items. Open at the snapshot.",
+   "ownerReviewed": false,
+   "provenance": {
+    "sourceRepo": "open-gsd/gsd-core",
+    "number": 6945,
+    "url": "https://github.com/open-gsd/gsd-core/issues/6945",
+    "snapshotDate": "2026-12-11",
+    "state": "open",
+    "labelsAtSnapshot": [
+     "needs-reproduction"
+    ],
+    "bodyChars": 857,
+    "authorAssociation": "CONTRIBUTOR",
+    "expectationLabelledBy": {
+     "label": "needs-reproduction",
+     "by": "trek-e",
+     "on": "2026-12-04"
+    },
+    "basis": "maintainer label needs-reproduction, treated as needs-info (the owner decided this for two cases on 2026-12-06; the agent applies the same reading here)"
+   }
+  }
+ ]
+}

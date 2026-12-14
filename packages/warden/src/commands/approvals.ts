@@ -20,7 +20,7 @@ export async function approvals(c: Ctx, sub: string): Promise<Result> {
     const intent = makeIntent({ v: 1, kind: 'approval-request', repo: cfg.repository, item, itemKind: (str(c.flags, 'item-kind') as 'issue' | 'pr') ?? 'issue', origin: 'deterministic',
       source: { kind: 'cli', id: `approval-request:${item}:${action}:${revision}:${str(c.flags, 'nonce') ?? ''}`, observedAt: new Date(c.now()).toISOString() }, actor: s.actor(),
       payload: { type, action, subjectAuthor: str(c.flags, 'subject-author'), binding: { revision, policyDigest: str(c.flags, 'policy-digest') ?? pol.digest, evidenceDigest: str(c.flags, 'evidence-digest') ?? '' } } });
-    let j: Journal | null = null; try { j = new Journal(openStorage(c, cfg.repository).journalPath); } catch { /* no local state: Actions-side */ }
+    let j: Journal | null = null; try { j = openStorage(c, cfg.repository).journal(); } catch { /* no local state: Actions-side */ }
     const { commentId } = await submit(s, cfg.inbox.inboxIssue, intent, j, undefined, pol.maxIntentBytes);
     const drained = c.flags.drain ? (await writerDrain(c)).data : undefined;
     return { code: 0, data: { opid: intent.opid, approvalId: 'apr_' + intent.opid.slice(3, 15), inboxCommentId: commentId, drained }, text: `approval requested: apr_${intent.opid.slice(3, 15)} (intent ${intent.opid}). Maintainers decide on GitHub with the command the writer posts on #${item}.` };

@@ -16,7 +16,7 @@ export async function cliEnv(opts: { configure?: boolean; maintainers?: string }
   const e: Env = { dir, repo, home, world, clock, run, json, sim, worldJson: () => JSON.parse(readFileSync(world, 'utf8')), write: (rel, s) => { mkdirSync(join(repo, rel, '..'), { recursive: true }); writeFileSync(join(repo, rel), s); }, read: (rel) => readFileSync(join(repo, rel), 'utf8'), envVars };
   await sim('sim', 'init');
   if (opts.configure !== false) {
-    await run('setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', opts.maintainers ?? 'maint1,maint2', '--create-orders', '--approve-ceiling', '--create-labels');
+    await run('setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', opts.maintainers ?? 'maint1,maint2', '--create-orders', '--create-explanation', '--approve-ceiling', '--create-labels');
   }
   return e;
 }

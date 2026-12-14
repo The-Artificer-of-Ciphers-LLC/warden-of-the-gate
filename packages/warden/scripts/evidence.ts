@@ -18,7 +18,7 @@ const sim = (title: string, argv: string[]) => step(title, ['sim', ...argv], ['-
 
 await sim('Disposable simulated world (inbox #1, control #2)', ['init']);
 await step('setup: report only (nothing approved)', ['setup']);
-await step('setup: approved starters, ceiling, labels', ['setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', 'maint1,maint2', '--create-orders', '--approve-ceiling', '--create-labels']);
+await step('setup: approved starters, ceiling, labels', ['setup', '--create-config', '--repo', 'acme/widgets', '--maintainers', 'maint1,maint2', '--create-orders', '--create-explanation', '--approve-ceiling', '--create-labels']);
 await step('config validate', ['config', 'validate']);
 await sim('seed a bug issue, a feature issue and a PR', ['issue', '--title', 'Crash on save', '--body', 'Steps to reproduce: open, save.']);
 await sim('seed PR', ['issue', '--title', 'Fix save crash', '--pr', '--as', 'dev1']);

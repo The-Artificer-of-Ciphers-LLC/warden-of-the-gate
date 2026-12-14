@@ -1,26 +1,33 @@
-import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun } from './store.ts';
+import type { Comment, IssueEvent, IssueState, Label, PullCommit, PullInfo, Store, WaitingRun, WorkflowHealth } from './store.ts';
+import { hasSignOff } from '../factory/takeover.ts';
 import { NetworkError, sleep } from '../util.ts';
+import { RateLimited, pauseBeforeMutation, rateLimitOf } from './rate-limit.ts';
+import type { Pace } from './rate-limit.ts';
 import type { CredentialProvider, CredentialRequest } from '../credentials/types.ts';
 
 /** Real GitHub REST store. Every request obtains a short-lived token from the CredentialProvider; there is no env/PAT fallback.
  *  CredentialUnavailable suspends the authenticated operation. Exercised by the sandbox App proof; full P1 live acceptance remains gated. */
 export class HttpStore implements Store {
   readonly name = 'github';
-  skew = 0; private who: string; private repo: string; private creds: CredentialProvider; private credReq: CredentialRequest; private apiBase: string;
-  constructor(repo: string, creds: CredentialProvider, credReq: CredentialRequest, actor: string, apiBase = 'https://api.github.com') { this.who = actor; this.repo = repo; this.creds = creds; this.credReq = credReq; this.apiBase = apiBase; }
+  skew = 0; private who: string; private repo: string; private creds: CredentialProvider; private credReq: CredentialRequest; private apiBase: string; private pace: Pace;
+  /** `pace` (W-14): the wait between mutating requests and the wait assumed for a rate limit response with no wait header; GitHub's documented values when not given (github/rate-limit.ts). */
+  constructor(repo: string, creds: CredentialProvider, credReq: CredentialRequest, actor: string, apiBase = 'https://api.github.com', pace: Pace = {}) { this.who = actor; this.repo = repo; this.creds = creds; this.credReq = credReq; this.apiBase = apiBase; this.pace = pace; }
   now() { return Date.now() + this.skew; }
   actor() { return this.who; }
   private async req(method: string, path: string, body?: unknown, o: { okStatuses?: number[]; query?: string } = {}): Promise<{ status: number; json: any }> {
     const url = `${this.apiBase}/repos/${this.repo}${path}${o.query ? '?' + o.query : ''}`;
     for (let attempt = 0; ; attempt++) {
       const token = await this.creds.token(this.credReq);
+      if (method !== 'GET') await pauseBeforeMutation(this.pace);
       let res: Response;
       try { res = await fetch(url, { method, headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json', 'user-agent': 'warden-core' }, body: body === undefined ? undefined : JSON.stringify(body) }); }
       catch (e) { if (method === 'GET') { await sleep(300 * (attempt + 1)); continue; } throw new NetworkError(String(e)); }
       const d = res.headers.get('date'); if (d) this.skew = Date.parse(d) - Date.now();
-      const limited = (res.status === 403 || res.status === 429) && (res.headers.get('retry-after') || res.headers.get('x-ratelimit-remaining') === '0' || /secondary rate/i.test(await res.clone().text()));
+      // W-14 (PRD section 4 [R]): a rate limit is read as GitHub documents it. A mutating request is not retried: it throws RateLimited, so the caller stops and what it had left stays pending (owner decision 2026-12-11).
+      // A read waits the time GitHub gave and is sent again, as before; the wait is now `retry-after`, else the `x-ratelimit-reset` time, else the documented minimum.
+      const limited = res.status === 403 || res.status === 429 ? rateLimitOf(res.status, (n) => res.headers.get(n), await res.clone().text(), this.now(), this.pace.noHeaderWaitMs) : null;
       if (res.status === 401) this.creds.reportUnauthorized?.(this.credReq);
-      if (limited) { await sleep((Number(res.headers.get('retry-after')) || 5 * (attempt + 1)) * 1000); continue; }
+      if (limited) { if (method !== 'GET') throw new RateLimited(limited, this.now(), `${method} ${path}`); await (this.pace.sleep ?? sleep)(limited.waitMs); continue; }
       if (res.status >= 500 && method === 'GET') { await sleep(500 * (attempt + 1)); continue; }
       const text = await res.text(); let json: any = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       if (!(res.status < 300 || (o.okStatuses ?? []).includes(res.status))) { const err: Error & { status?: number; json?: unknown } = new Error(`${method} ${path} -> ${res.status}`); err.status = res.status; err.json = json; throw err; }
@@ -32,7 +39,7 @@ export class HttpStore implements Store {
     for (let page = 1; ; page++) { const r = await this.req('GET', path, undefined, { query: `per_page=100&page=${page}${query ? '&' + query : ''}` }); out.push(...r.json); if (r.json.length < 100) break; }
     return out;
   }
-  private cm = (c: any): Comment => ({ id: c.id, body: c.body, author: c.user?.login ?? 'unknown', createdAt: c.created_at, updatedAt: c.updated_at });
+  private cm = (c: any): Comment => ({ id: c.id, body: c.body, author: c.user?.login ?? 'unknown', ...(typeof c.user?.id === 'number' ? { authorId: c.user.id } : {}), createdAt: c.created_at, updatedAt: c.updated_at });
   private is = (j: any): IssueState => ({ number: j.number, assignees: (j.assignees ?? []).map((a: any) => a.login), labels: (j.labels ?? []).map((l: any) => (typeof l === 'string' ? l : l.name)), state: j.state, title: j.title, body: j.body ?? '', author: j.user?.login ?? 'unknown', isPr: !!j.pull_request, draft: j.draft, head: j.head?.sha, createdAt: j.created_at, updatedAt: j.updated_at });
   async listComments(issue: number) { return (await this.paged(`/issues/${issue}/comments`)).map(this.cm).sort((a, b) => a.id - b.id); }
   async createComment(issue: number, body: string) { return this.cm((await this.req('POST', `/issues/${issue}/comments`, { body })).json); }
@@ -91,7 +98,7 @@ export class HttpStore implements Store {
   async removeAssignee(n: number, login: string) { await this.req('DELETE', `/issues/${n}/assignees`, { assignees: [login] }); }
   async addLabel(n: number, label: string) { await this.req('POST', `/issues/${n}/labels`, { labels: [label] }); }
   async removeLabel(n: number, label: string) { await this.req('DELETE', `/issues/${n}/labels/${encodeURIComponent(label)}`, undefined, { okStatuses: [404] }); }
-  async listEvents(n: number): Promise<IssueEvent[]> { return (await this.paged(`/issues/${n}/events`)).map((e) => ({ id: e.id, event: e.event, actor: e.actor?.login ?? 'unknown', label: e.label?.name, createdAt: e.created_at })); }
+  async listEvents(n: number): Promise<IssueEvent[]> { return (await this.paged(`/issues/${n}/events`)).map((e) => ({ id: e.id, event: e.event, actor: e.actor?.login ?? 'unknown', ...(typeof e.actor?.type === 'string' ? { actorType: e.actor.type } : {}), label: e.label?.name, createdAt: e.created_at })); }
   async listLabels(): Promise<Label[]> { return (await this.paged('/labels')).map((l) => ({ name: l.name, description: l.description ?? '' })); }
   async createLabel(name: string, description: string, color = 'ededed') {
     try { const r = await this.req('POST', '/labels', { name, description, color }); return { name: r.json.name, description: r.json.description ?? '' }; }
@@ -100,7 +107,7 @@ export class HttpStore implements Store {
   async updateLabel(name: string, description: string) { const r = await this.req('PATCH', `/labels/${encodeURIComponent(name)}`, { description }); return { name: r.json.name, description: r.json.description ?? '' }; }
   async deleteLabel(name: string) { await this.req('DELETE', `/labels/${encodeURIComponent(name)}`, undefined, { okStatuses: [404] }); }
   async createIssue(title: string, body: string) { return (await this.req('POST', '/issues', { title, body })).json.number; }
-  async listPullCommits(n: number): Promise<PullCommit[]> { return (await this.paged(`/pulls/${n}/commits`)).map((c: any) => ({ sha: c.sha, authorLogin: c.author?.login ?? c.commit?.author?.name ?? 'unknown', authorName: c.commit?.author?.name ?? 'unknown', authorEmail: c.commit?.author?.email ?? '', subject: String(c.commit?.message ?? '').split('\n')[0] })); }
+  async listPullCommits(n: number): Promise<PullCommit[]> { return (await this.paged(`/pulls/${n}/commits`)).map((c: any) => ({ sha: c.sha, authorLogin: c.author?.login ?? c.commit?.author?.name ?? 'unknown', authorName: c.commit?.author?.name ?? 'unknown', authorEmail: c.commit?.author?.email ?? '', ...(typeof c.author?.id === 'number' ? { authorId: c.author.id } : {}), signedOff: hasSignOff(String(c.commit?.message ?? '')), subject: String(c.commit?.message ?? '').split('\n')[0] })); }
   /** GitHub's contents API: base64 text for files up to 1 MB; anything else (a directory, a larger file, a missing path, no Contents read permission) is null. */
   async getFileText(path: string, ref: string): Promise<string | null> {
     const r = await this.req('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}`, undefined, { okStatuses: [403, 404], query: `ref=${encodeURIComponent(ref)}` });
@@ -114,6 +121,14 @@ export class HttpStore implements Store {
     return out;
   }
   async getRun(runId: number): Promise<WaitingRun | null> { const r = await this.req('GET', `/actions/runs/${runId}`, undefined, { okStatuses: [404] }); return r.status === 404 ? null : this.run(r.json); }
+  /** W-16. GitHub REST: "You can replace workflow_id with the workflow file name"; `status=success` filters the run list. GitHub's page does not state the order of the list (observed 2026-12-11: newest first), so the newest of the page returned is taken, never the first entry. */
+  async getWorkflow(file: string): Promise<WorkflowHealth | null> {
+    const p = `/actions/workflows/${encodeURIComponent(file)}`; const w = await this.req('GET', p, undefined, { okStatuses: [404] }); if (w.status === 404) return null;
+    const rs = ((await this.req('GET', `${p}/runs`, undefined, { query: 'status=success&per_page=100' })).json?.workflow_runs ?? []) as any[];
+    let best: WorkflowHealth['lastSuccess'] = null;
+    for (const r of rs) { const at = String(r.run_started_at ?? r.created_at ?? ''); if (!Number.isFinite(Date.parse(at))) continue; if (!best || Date.parse(at) > Date.parse(best.at)) best = { at: new Date(Date.parse(at)).toISOString(), runId: Number(r.id), event: String(r.event ?? ''), ...(r.html_url ? { url: String(r.html_url) } : {}) }; }
+    return { state: String(w.json?.state ?? 'unknown'), lastSuccess: best };
+  }
   async approveRun(runId: number) { await this.req('POST', `/actions/runs/${runId}/approve`); }
   async getBranchHead(branch: string) { return String((await this.req('GET', `/branches/${encodeURIComponent(branch)}`)).json.commit.sha); }
   async mergePull(n: number, expectedHead: string) { await this.req('PUT', `/pulls/${n}/merge`, { sha: expectedHead, merge_method: 'merge' }); }

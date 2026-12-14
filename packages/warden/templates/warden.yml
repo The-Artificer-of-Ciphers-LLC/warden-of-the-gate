@@ -11,6 +11,23 @@ mode: shadow
 inbox:
   inboxIssue: 1
   controlIssue: 2
+  # The numeric GitHub user ids allowed to write ledger and receipt comments (the App's own id; find one with `gh api users/<login> --jq .id`).
+  # A ledger or receipt comment by anyone else is ignored and reported. Not set: the author is not pinned, and `warden status` says so.
+  # ledgerAuthorIds: [123456]
+  # The numeric user ids of Warden's own App. An event sent by one of them (or by a ledger author) never starts Warden work. Not set: the sender's login is compared.
+  # appUserIds: [123456]
+# Sweep schedule health. `warden status` shows the last successful sweep: the newer of this host's record and the newest successful run of the sweep
+# workflow. Set missedAfterHours to have status report SWEEP MISSED, and `warden status --check sweep` exit 1, when that sweep is older. No default:
+# unset, no age is called missed. A workflow that GitHub disabled is reported as missed either way.
+# sweep:
+#   missedAfterHours: 12
+#   workflow: warden-sweep.yml
+# Pacing of GitHub requests. The defaults are GitHub's documented values: 1000 ms between mutating requests, and 60000 ms assumed after a rate limit
+# response that carries no wait header. A mutation GitHub refuses with a rate limit is not retried in the same run: the writer halts, the remaining
+# intents stay pending in the inbox, and `warden status` shows them.
+# github:
+#   mutationPauseMs: 1000
+#   rateLimitWaitMs: 60000
 # Optional per-model interaction profile (ADR 0033, Proposed), keyed by a runtime.modelPool id. None by default: no profile means no override,
 # an unset key sends nothing, and a null window limit is unbounded. Sampling stays in runtime.sampling. Effort is a closed set
 # (default | off | xhigh | high | medium | low; "default" sends nothing, "off" is rendered per channel) and needs a sentVia other than none. Effort, structured-output method and sampling are part of a model's

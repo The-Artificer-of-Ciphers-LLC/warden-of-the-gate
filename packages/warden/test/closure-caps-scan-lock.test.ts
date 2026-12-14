@@ -45,7 +45,15 @@ test('closure caps: at most `perRun` closures are submitted, the day allowance i
 });
 
 test('config: the closure cap keys validate; there is no default cap, a set value applies', () => {
-  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: undefined, maxClosuresPerDay: undefined });
+  assert.deepEqual(DEFAULT_WARDEN.sweep, { maxClosuresPerRun: undefined, maxClosuresPerDay: undefined, missedAfterHours: undefined, workflow: 'warden-sweep.yml' });   // W-16: the missed-sweep interval has no default either
   const ok = (o: unknown) => validateWardenSchema({ schemaVersion: 1, repository: 'a/b', maintainers: ['m'], ...(o as object) }) === true;
   assert.equal(ok({ sweep: { maxClosuresPerRun: 0, maxClosuresPerDay: 3 } }), true); assert.equal(ok({ sweep: { maxClosuresPerRun: -1 } }), false); assert.equal(ok({ sweep: { other: 1 } }), false);
+  assert.equal(ok({ sweep: { missedAfterHours: 12, workflow: 'sweep.yaml' } }), true); assert.equal(ok({ sweep: { missedAfterHours: 0 } }), false); assert.equal(ok({ sweep: { workflow: '../x.yml' } }), false);
+  // W-17: the contact line has no default text of its own (the maintainers are named); the explanation defaults to the starter path
+  assert.deepEqual(DEFAULT_WARDEN.voice, { style: 'neutral', signature: '', contact: undefined, explanation: '.github/WARDEN.md' });
+  assert.equal(ok({ voice: { contact: 'open a discussion', explanation: 'docs/warden.md' } }), true); assert.equal(ok({ voice: { explanation: 'https://github.com/a/b/issues/1' } }), true);
+  assert.equal(ok({ voice: { explanation: '../x.md' } }), false); assert.equal(ok({ voice: { explanation: '/abs.md' } }), false); assert.equal(ok({ voice: { explanation: 'http://x.example/a' } }), false); assert.equal(ok({ voice: { contact: '' } }), false);
+  // W-18: sign-off is off unless the repository says it requires the DCO; the factory commit email has no default of its own
+  assert.equal(DEFAULT_WARDEN.merge.signOff, false); assert.equal(DEFAULT_WARDEN.merge.factoryEmail, undefined);
+  assert.equal(ok({ merge: { signOff: true, factoryEmail: '55+warden-app[bot]@users.noreply.github.com' } }), true); assert.equal(ok({ merge: { signOff: 'yes' } }), false); assert.equal(ok({ merge: { factoryEmail: 'not an address' } }), false); assert.equal(ok({ merge: { factoryEmail: 'a@b>\nSigned-off-by: x <y@z>' } }), false);
 });

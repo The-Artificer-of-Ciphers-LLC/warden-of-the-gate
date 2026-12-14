@@ -45,3 +45,25 @@ test('no matching event: the expectation date cannot be established, and no cont
   assert.deepEqual(issueTimeContext([ev('2026-09-22T00:20:06Z', 'labeled', 'maint', 'confirmed-bug')], [], decision), { ok: false, reason: 'no labeled event for confirmed-bug by maint on 2026-09-21' });
   assert.equal(issueTimeContext('not events' as never, [], decision).ok, false);
 });
+
+// W-53 (issue 113): "Every label is marked agent-decided, and each label the owner changes on a spot-check is recorded with the change." The decided set also carries each kept case's tier (ADR 0018 model scorecard).
+test('the decided set is marked agent-decided on every label, records each owner change against a case it holds, and gives every kept case a tier', async () => {
+  const { readFileSync } = await import('node:fs'); const { CASE_TIERS } = await import('../src/replay/replay.ts');
+  const d = JSON.parse(readFileSync(new URL('../../../proof/p7/decisions.proposed.json', import.meta.url), 'utf8')) as { status: string; curatedBy: string; drop: string[]; ownerChanges: Array<{ id: string; on: string; change: string; before: string; after: string }>; holdout: { clean: boolean }; cases: Array<{ id: string; proposal: string; labelledBy: string; ownerReviewed: boolean; tier?: string }> };
+  assert.match(d.status, /^AGENT-DECIDED/); assert.equal(d.curatedBy, 'agent-decided'); assert.ok(d.cases.every((c) => c.labelledBy === 'agent-decided' && c.ownerReviewed === false));
+  const ids = new Set(d.cases.map((c) => c.id)); assert.ok(d.ownerChanges.length > 0 && d.ownerChanges.every((o) => ids.has(o.id) && o.change && o.before && o.after && !Number.isNaN(Date.parse(o.on))));
+  const kept = d.cases.filter((c) => c.proposal === 'keep'); assert.ok(kept.every((c) => (CASE_TIERS as readonly string[]).includes(c.tier ?? '')), 'every kept case has a tier'); assert.ok(d.cases.filter((c) => c.proposal === 'drop').every((c) => c.tier === undefined && d.drop.includes(c.id)));
+  assert.equal(d.holdout.clean, false, 'every kept case has been run: the file must not claim a clean holdout');
+});
+
+// W-53: the MVP plan (2026-12-09) asks for "a clean holdout". Clean means no model has been given the case, so the holdout may share no case with the main set or with any stored result.
+test('the holdout shares no case with the main set or any stored result, is marked agent-decided with a decision for each case, and claims to be clean only while it records no run', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs'); const p7 = (f: string) => new URL(`../../../proof/p7/${f}`, import.meta.url);
+  const h = JSON.parse(readFileSync(p7('holdout/decisions.json'), 'utf8')) as { curatedBy: string; clean: boolean; runs: unknown[]; withoutCommentsBy: string[]; cases: Array<{ id: string; labelledBy: string; ownerReviewed: boolean; tier?: string; provenance: { number: number; expectationLabelledBy: { label: string; by: string; on: string } } }> };
+  const cand = JSON.parse(readFileSync(p7('holdout/issues.json'), 'utf8')) as { cases: Array<{ number: number }> }; const main = JSON.parse(readFileSync(p7('candidates/issues.json'), 'utf8')) as { cases: Array<{ number: number }> };
+  assert.equal(h.curatedBy, 'agent-decided'); assert.ok(h.cases.length >= 20); assert.deepEqual(h.cases.map((c) => c.provenance.number).sort(), cand.cases.map((c) => c.number).sort());
+  assert.ok(h.cases.every((c) => c.labelledBy === 'agent-decided' && c.ownerReviewed === false && c.tier === undefined && c.provenance.expectationLabelledBy.label && !Number.isNaN(Date.parse(c.provenance.expectationLabelledBy.on))));
+  const seen = new Set(main.cases.map((c) => `issue-${c.number}`)); const stored = [readFileSync(p7('decisions.proposed.json'), 'utf8'), ...readdirSync(p7('results')).map((f) => readFileSync(p7(`results/${f}`), 'utf8'))].join('\n');
+  for (const c of h.cases) { assert.ok(!seen.has(c.id), `${c.id} is in the main set`); assert.ok(!new RegExp(`"${c.id}"`).test(stored), `${c.id} appears in a stored result`); }
+  assert.equal(h.clean, h.runs.length === 0, 'clean exactly while no run is recorded'); assert.ok(h.cases.every((c) => h.withoutCommentsBy.includes(c.provenance.expectationLabelledBy.by)), "the labelling account's comments are left out of the context");
+});

@@ -5,64 +5,66 @@
 **Confidence:** HIGH that the talk says what is recorded here. LOW as evidence for Warden: it is a vendor's framework for its own product, with no numbers, no study and no example from a real repository. Nothing below rests on it alone.
 
 > **Transcript quality.** The captions are complete and readable. Two names were misheard ("Guitar" for Gitar, "Tarek" for Tariq) and fixed in the copy. The slides were not seen. Segment labels [C1] to [C8] follow the eight chapters in the description.
+>
+> **Times.** The copy of the captions used for the first version had no caption times. Times were added on 2026-12-11 from the conference's timestamped transcript of the livestream recording, <https://ai.engineer/api/code/reading-download/transcripts/andrew-finch.md> (recording `ZZ19zhYnDKY`). They are livestream clock (the talk runs about 3:10:06 to 3:24:30 on it), not times in the single-talk upload `c3Zw3I_aowU`, and are written `LS h:mm:ss`. Each range is where the transcript says the point, rounded to its caption lines. The chapter boundaries are not in that transcript, so the [C1] to [C8] labels have no times of their own; the ranges sit on the claims. A point not found in that transcript is listed under "Not located" at the end.
 
 ## Who and what
 
 | Fact | Source |
 |---|---|
-| Title "Building a Safe Software Factory"; speaker Andrew Finch, staff software engineer at Sonar, working on Gitar ("Sonar's AI code review product"); channel AI Engineer; 14:39. | Video page; [C1] |
+| Title "Building a Safe Software Factory"; speaker Andrew Finch, staff software engineer at Sonar, working on Gitar ("Sonar's AI code review product"); channel AI Engineer; 14:39. | Video page; [C1]; speaker, employer and product said at LS 03:10:12 to 03:10:36 |
 | Sonar bought Gitar on 21 May 2026. Gitar reviews pull requests, diagnoses CI failures and "commits fixes, without waiting for a human to intervene"; Sonar sells it beside SonarQube. | [Press release](https://www.sonarsource.com/company/press-releases/sonar-acquires-gitar/); [CEO's post](https://www.sonarsource.com/blog/welcoming-gitar-to-sonar/) |
-| Description: four loops (pull request checks, verification after deployment, continuous maintenance, shared knowledge); AI code review and evidence guide merge decisions and low-risk automation; engineers stay responsible for risky changes, incidents, architecture and product intent. | Video description |
+| Description: four loops (pull request checks, verification after deployment, continuous maintenance, shared knowledge); AI code review and evidence guide merge decisions and low-risk automation; engineers stay responsible for risky changes, incidents, architecture and product intent. | Video description; in the talk, the four loops are named at LS 03:14:29 to 03:14:54 and the human roles at LS 03:22:47 to 03:24:10 |
 
 ## The speaker's claims, and what each rests on
 
 Labels: **verified** = checked against a primary source; **speaker's claim** = his framing, not independently checkable; **unverified** = could not be checked.
 
-### 1. Automation follows the bottleneck [C2]
+### 1. Automation follows the bottleneck [C2] (LS 03:12:28 to 03:14:29)
 
-- Coding agents moved the bottleneck from writing code to review; AI is now arriving at every step (monitoring, deploys, rollouts, triage, planning). **Speaker's claim**, the same premise as Warden's PRD §1.
-- "Code is abundant, confidence is not", attributed to Sonar's CEO. **Unverified**: not in the press release or the CEO's post read here. A trade-press interview with the same CEO says the opposite of what a reader might infer about AI review as a gate: "you can run the AI code review a dozen times and get a dozen different results. It's not auditable" ([BankInfoSecurity, 2026-05-27](https://www.bankinfosecurity.com/sonar-acquires-gitar-to-eliminate-ai-code-review-gaps-a-31798)). That matches Warden's rule that a model's verdict is one layer and never the authority (ADR 0008).
-- Safety comes from "defense in depth ... adding more loops". **Speaker's claim.**
+- Coding agents moved the bottleneck from writing code to review; AI is now arriving at every step (monitoring, deploys, rollouts, triage, planning) (LS 03:12:28 to 03:13:25). **Speaker's claim**, the same premise as Warden's PRD §1.
+- "Code is abundant, confidence is not", attributed to Sonar's CEO (LS 03:13:54 to 03:14:01). **Unverified**: not in the press release or the CEO's post read here. A trade-press interview with the same CEO says the opposite of what a reader might infer about AI review as a gate: "you can run the AI code review a dozen times and get a dozen different results. It's not auditable" ([BankInfoSecurity, 2026-05-27](https://www.bankinfosecurity.com/sonar-acquires-gitar-to-eliminate-ai-code-review-gaps-a-31798)). That matches Warden's rule that a model's verdict is one layer and never the authority (ADR 0008).
+- Safety comes from "defense in depth ... adding more loops" (LS 03:14:17 to 03:14:26). **Speaker's claim.**
 
-### 2. Loop one: pull request checks [C3]
+### 2. Loop one: pull request checks [C3] (LS 03:14:57 to 03:18:04)
 
-Catching a problem before merge is cheaper than after, so widen review past tests and code review. His list, each a **speaker's claim** about what a team "could do", none with a result:
+Catching a problem before merge is cheaper than after, so widen review past tests and code review (LS 03:15:34 to 03:15:53). His list, each a **speaker's claim** about what a team "could do", none with a result:
 
 | His check | What he says it does |
 |---|---|
-| AI code review, static analysis | as named |
-| Functional validation | "look at what the ticket asks for and see if the PR actually addresses those things" |
-| Team rules | coding conventions and best practices the team sets |
-| Knowledge | company documentation and lessons from past reviews and past outages |
-| Cross-repo checks | whether the PR breaks something in another repository |
-| Cross-PR analysis | "look at all the other open PRs ... see if there's anything in this PR that conflicts with one of those" |
-| Security review | vulnerabilities, secrets, dependencies |
-| End-to-end testing | for a web app, open it in a browser and click around |
-| Risk assessment | compute the blast radius, sort into low, medium or high, and use that to decide "if this is a PR that a human even needs to look at at all" |
+| AI code review, static analysis | as named (LS 03:15:53 to 03:16:03) |
+| Functional validation | "look at what the ticket asks for and see if the PR actually addresses those things" (LS 03:16:03 to 03:16:12) |
+| Team rules | coding conventions and best practices the team sets (LS 03:16:15 to 03:16:30) |
+| Knowledge | company documentation and lessons from past reviews and past outages (LS 03:16:30 to 03:16:43) |
+| Cross-repo checks | whether the PR breaks something in another repository (LS 03:16:43 to 03:16:52) |
+| Cross-PR analysis | "look at all the other open PRs ... see if there's anything in this PR that conflicts with one of those" (LS 03:16:56 to 03:17:07) |
+| Security review | vulnerabilities, secrets, dependencies (LS 03:17:10 to 03:17:14) |
+| End-to-end testing | for a web app, open it in a browser and click around (LS 03:17:17 to 03:17:22) |
+| Risk assessment | compute the blast radius, sort into low, medium or high, and use that to decide "if this is a PR that a human even needs to look at at all" (LS 03:17:27 to 03:17:45) |
 
-Every pushed fix reruns these "at least in some degree".
+Every pushed fix reruns these "at least in some degree" (LS 03:17:53 to 03:18:00).
 
-### 3. Gate the merge on evidence [C4]
+### 3. Gate the merge on evidence [C4] (LS 03:18:04 to 03:19:17)
 
-- Gate the merge not on "the fact that a test ran or that it passed, but on the evidence": the review findings, quality-gate results, vulnerabilities and risk level, checked against criteria the team sets, and recorded on the PR. **Speaker's claim**, and established practice (it is what required status checks and Warden's check run already do).
-- Teams that do this well turn on automatic merge blocking, then auto-approve for low-risk changes, then auto-merge for low-risk approved PRs. **Speaker's claim**; no team, rate or error figure is given.
+- Gate the merge not on "the fact that a test ran or that it passed, but on the evidence": the review findings, quality-gate results, vulnerabilities and risk level, checked against criteria the team sets (LS 03:18:04 to 03:18:35), and recorded on the PR (LS 03:18:35 to 03:18:41). **Speaker's claim**, and established practice (it is what required status checks and Warden's check run already do).
+- Teams that do this well turn on automatic merge blocking, then auto-approve for low-risk changes, then auto-merge for low-risk approved PRs (LS 03:18:44 to 03:19:17). **Speaker's claim**; no team, rate or error figure is given.
 
-### 4. Loop two: verification after deployment [C5]
+### 4. Loop two: verification after deployment [C5] (LS 03:19:22 to 03:20:24)
 
-- Read production logs, traces and metrics to see whether the change behaves as expected; agents widen or roll back a rollout or turn a flag off; AI watches alerts and helps find the cause of outages. He says this loop is "very much in its early stages". **Speaker's claim.**
+- Read production logs, traces and metrics to see whether the change behaves as expected; agents widen or roll back a rollout or turn a flag off; AI watches alerts and helps find the cause of outages. He says this loop is "very much in its early stages" (LS 03:19:27 to 03:19:36). **Speaker's claim.**
 
-### 5. Loop three: continuous maintenance [C6]
+### 5. Loop three: continuous maintenance [C6] (LS 03:20:24 to 03:21:33)
 
-- On a schedule, scan the whole codebase with the same checks as the PR loop and open remediation PRs. It catches what a PR gate cannot: a rule added after the code merged, a vulnerability published after it merged, and slow drift (duplication, complexity) invisible in one PR. **Speaker's claim.**
+- On a schedule, scan the whole codebase with the same checks as the PR loop and open remediation PRs. It catches what a PR gate cannot: a rule added after the code merged, a vulnerability published after it merged, and slow drift (duplication, complexity) invisible in one PR (LS 03:20:39 to 03:21:28). **Speaker's claim.**
 - The pilot repository shows the second case is real. `scripts/npm-audit-baseline.cjs` in `open-gsd/gsd-core` (issue #4196, read 2026-12-10) records that a PR passed the advisory gate at merge and failed it about 15 minutes later on the same commit because a new advisory was published; the gate was changed to block only advisories a PR introduces. **Verified** (the script's header comment). So an advisory published after merge is, by design, not the PR gate's job there.
 
-### 6. Loop four: shared knowledge [C7]
+### 6. Loop four: shared knowledge [C7] (LS 03:21:33 to 03:22:47)
 
-- Collect documentation, specs, business decisions and lessons from past reviews and outages, curate it, and feed it to every agent. Coding agents given it "can probably do a better job the first time ... fewer review laps". **Speaker's claim**, no measurement.
+- Collect documentation, specs, business decisions and lessons from past reviews and outages, curate it, and feed it to every agent. Coding agents given it "can probably do a better job the first time ... fewer review laps" (LS 03:22:25 to 03:22:42). **Speaker's claim**, no measurement.
 
-### 7. "Dim, not dark" [C8]
+### 7. "Dim, not dark" [C8] (LS 03:22:47 to 03:24:28)
 
-- Not a dark factory "right now". Humans audit risky code, verify the evidence, handle exceptions (rollbacks, incidents), review architecture ("Agents are not very good at this yet"), supply the why (product intent, trade-offs, business decisions) and engineer the factory itself. **Speaker's claim.**
+- Not a dark factory "right now" (LS 03:22:47 to 03:23:12). Humans audit risky code, verify the evidence, handle exceptions (rollbacks, incidents), review architecture ("Agents are not very good at this yet", LS 03:23:37 to 03:23:43), supply the why (product intent, trade-offs, business decisions) and engineer the factory itself (LS 03:23:20 to 03:24:10). **Speaker's claim.**
 
 ## Checked against GitHub's documentation
 
@@ -119,3 +121,10 @@ Questions for the owner, recorded in PRD §12 and nowhere applied:
 - The slides and the diagram of the four loops.
 - The CEO quote "code is abundant, confidence is not".
 - Any outcome for any team using the loops he describes, including Sonar's own.
+
+## Not located
+
+- The length "14:39" and the chapter list: video-page data, not in the transcript of the livestream recording (it has no chapter boundaries).
+- The sentence "commits fixes, without waiting for a human to intervene" and the Gitar acquisition: from Sonar's press release and blog, not part of the talk.
+- Wording of the video description, as such. The topics it lists are in the talk and are timed above.
+- The slides and the diagram of the four loops (a transcript carries speech only).

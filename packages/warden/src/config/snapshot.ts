@@ -11,7 +11,7 @@ export interface PolicySnapshot {
   maxAttempts: number; dedupeHorizon: number; maxIntentAgeMs: number; maxIntentBytes: number;
   draftsAllowed?: boolean;
   /** ADR 0003: how contributor-facing comments are headed and signed. */
-  voice?: { style: 'neutral' | 'friendly' | 'terse'; signature: string };
+  voice?: { style: 'neutral' | 'friendly' | 'terse'; signature: string; contact?: string; explanation?: string };
   /** P4 merge facts from approved config. Absent => merge requests are rejected (fail closed). */
   merge?: { gates: { blocker: true; major: boolean; minor: boolean; nit: boolean }; automationLogins: string[]; factoryLogins: string[]; requiredApprovals: number };
   /** ADR 0015 boundary classes (path globs) from approved config. Absent => the built-in defaults apply (never fewer classes than the defaults for an old snapshot). */
@@ -26,7 +26,7 @@ export function buildPolicy(w: WardenConfig, o: Orders | null): PolicySnapshot {
     requireIndependentApprover: w.approvals.requireIndependentApprover, actionExpiryHours: w.approvals.actionExpiryHours, mode: w.mode as 'shadow' | 'live', orders, config: w,
     labelStates: w.labels.projection ? w.labels.states : {}, projection: w.labels.projection, stopLabel: w.inbox.stopLabel,
     maxAttempts: w.runtime.budgets.maxOperationRetries ?? Infinity, dedupeHorizon: w.inbox.dedupeHorizon ?? Infinity, maxIntentAgeMs: w.inbox.maxIntentAgeHours === undefined ? Infinity : w.inbox.maxIntentAgeHours * 3600_000, maxIntentBytes: w.inbox.maxIntentBytes,
-    draftsAllowed: w.drafts.allowed, voice: { style: w.voice.style as 'neutral' | 'friendly' | 'terse', signature: w.voice.signature },
+    draftsAllowed: w.drafts.allowed, voice: { style: w.voice.style as 'neutral' | 'friendly' | 'terse', signature: w.voice.signature, ...(w.voice.contact ? { contact: w.voice.contact } : {}), explanation: w.voice.explanation },
     merge: { gates: { blocker: true, major: w.gates.major, minor: w.gates.minor, nit: w.gates.nit }, automationLogins: [...w.merge.automationLogins], factoryLogins: [...w.merge.factoryLogins], requiredApprovals: w.merge.requiredApprovals },
     boundaries: Object.fromEntries(Object.entries(w.boundaries.classes).map(([k, v]) => [k, [...v]])),
     sweep: { clocks: clockConfigOf(w), keepOpenLabel: w.labels.keepOpen, deliveryHours: w.clocks.initialDeliveryHours, fixWindowHours: w.clocks.fixWindowHours, contributorFixRounds: w.clocks.contributorFixRounds ?? Infinity, reworkCycles: w.clocks.reworkCycles ?? Infinity },

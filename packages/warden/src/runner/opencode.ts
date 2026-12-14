@@ -367,7 +367,7 @@ export class OpenCodeRunner implements AgentRunner {
           const lastIn = Math.max(0, ...asst.map((m) => Number(m.tokens?.input ?? 0)));
           maxIn = Math.max(maxIn, lastIn); maxOut = Math.max(maxOut, ...asst.map((m) => Number(m.tokens?.output ?? 0) + Number(m.tokens?.reasoning ?? 0)));
           if (!nudged && this.o.windowGuard > 0 && lastIn > this.o.windowGuard * this.o.contextLimit) { nudged = true; selfInterrupt = true; if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-guard ${JSON.stringify({ lastIn, threshold: this.o.windowGuard * this.o.contextLimit, contextLimit: this.o.contextLimit, wallMs: Date.now() - t0 })}\n`); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); }
-          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: 'budget-exceeded', reason: `${monitor.exceeded} (${turnShape(asst)})`, usage: usage() }; }
+          if (monitor.exceeded) { dbg(round, msgs); await s.api('POST', `/api/session/${sid}/interrupt`, {}).catch(() => undefined); return { outcome: monitor.kind ?? 'budget-exhausted', reason: `${monitor.exceeded} (${turnShape(asst)})`, usage: usage() }; }
           idle = msgs.find((m) => !seen.has(key(m)) && m.type === 'idle' && (m.time?.created ?? 0) >= created);
           if (!idle) await new Promise((res) => setTimeout(res, 400));
         }

@@ -1,5 +1,7 @@
 # TEMPLATE, not installed in this repository (it only runs from .github/workflows; install waits on issue #194). The ONE serialized effect path. Runs as the runner's own GITHUB_TOKEN identity (a different identity from the submit token),
 # one drain at a time. Triggered by new inbox activity; schedule is intentionally absent (see warden-sweep.yml).
+# The Warden version and ledger schema this workflow was written for. The CLI refuses to act when they differ from its own (keep this line; replace the file when upgrading Warden).
+# warden-workflow: version=0.1.0-p4 ledger=1
 name: warden-writer
 on:
   issues: { types: [opened, edited] }

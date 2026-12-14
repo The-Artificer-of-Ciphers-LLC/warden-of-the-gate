@@ -5,8 +5,8 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Comment, IssueState, Store } from '../github/store.ts';
 import { readOnly } from '../github/store.ts';
-import { runValidated } from '../runner/agent-runner.ts';
-import type { AgentRunner, PreflightReport } from '../runner/agent-runner.ts';
+import { budgetNotice, budgetOutcomeOf, countBudgetHit, runValidated } from '../runner/agent-runner.ts';
+import type { AgentRunner, BudgetHits, BudgetOutcome, PreflightReport } from '../runner/agent-runner.ts';
 import { classifyPreflight, REVIEW_REPO_TOOLS } from '../review/slice.ts';
 import { recordSurface } from '../runner/tool-surface.ts';
 import { skillRecords } from '../skills/skills.ts';
@@ -24,10 +24,10 @@ import type { TriageOutput } from './schema.ts';
  *  whole-result rejection, bound to the issue revision it saw, unchanged revision reuses the accepted result with no model call, nothing is posted,
  *  labelled or closed. The result is a draft proposal card only the maintainer sees. */
 export interface TriageMarker { revision: string; output: TriageOutput; acceptedAt: string; policyDigest?: string; rulesDigest?: string; /** The endpoint tier, endpoint and exact model that produced this verdict (owner ruling 2026-11-27). */ provenance?: Provenance }
-export interface TriageRecord { v: 1; item: number; attempts: { used: number }; marker: TriageMarker | null; card: { text: string; posted: false; revision: string } | null; invalidated?: Array<{ marker: TriageMarker; card: TriageRecord['card']; reason: string; at: string }>; log: Array<{ at: string; event: string; detail?: string }> }
+export interface TriageRecord { v: 1; item: number; attempts: { used: number }; /** W-15: sessions of this item that ended on a budget; they use no attempt. Absent: none. */ budgetHits?: BudgetHits; marker: TriageMarker | null; card: { text: string; posted: false; revision: string } | null; invalidated?: Array<{ marker: TriageMarker; card: TriageRecord['card']; reason: string; at: string }>; log: Array<{ at: string; event: string; detail?: string }> }
 export interface TriageKV { read(item: number): TriageRecord | null; write(item: number, r: TriageRecord): void }
 export interface TriageOpts { store: Store; item: number; runner: AgentRunner; kv: TriageKV; cfg: ReviewConfig; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number; policyDigest?: string; context?: (dest: string) => void | Promise<void>; /** Ladder arm B (ADR 0028): add Warden's model-free orientation block. Off by default; needs `context`. */ orientation?: boolean }
-export type TriageKind = 'reused' | 'accepted' | 'rejected' | 'interrupted' | 'blocked';
+export type TriageKind = 'reused' | 'accepted' | 'rejected' | 'interrupted' | 'blocked' | BudgetOutcome;
 export interface TriageOutcome { kind: TriageKind; notice: string; reason?: string; attempts: { used: number; max: number }; marker: TriageMarker | null; card: TriageRecord['card']; invalidated?: string }
 
 const machinery = (c: Comment) => [INTENT_MARK, RECEIPT_MARK, LEDGER_MARK].some((m) => c.body.startsWith(m)) || c.body.includes('<!-- warden-effect');
@@ -95,6 +95,8 @@ export async function runTriage(o: TriageOpts): Promise<TriageOutcome> {
   const res = await runValidated(o.runner, { task: 'triage', item: o.item, packetDir, tools: { allow: triageTools }, ...(o.cfg.skills?.triage?.length ? { skills: o.cfg.skills.triage } : {}), repoContext: !!o.context, resultSchema: triageSchemaFor(priorRul.length > 0, !!snapshot), budgets: o.cfg.budgets, expectedModel: o.cfg.expectedModel }, { stopped: () => false, signal: o.signal, clock: o.clock, semantic: (v) => incomplete(v as TriageOutput, ctx) });
   if (!res.accepted) {
     if (o.signal?.aborted || res.result?.outcome === 'interrupted') { note('interrupted', res.reason); return out('interrupted', 'The running triage was cancelled and checkpointed: its attempt stays counted and the accepted triage (if any) is unchanged.', { reason: res.reason }); }
+    const hit = budgetOutcomeOf(res);   // W-15: a budget outcome is not an item failure; the attempt is given back and the hit is counted on its own
+    if (hit) { rec.attempts.used--; rec.budgetHits = countBudgetHit(rec.budgetHits, hit); note(hit, res.reason); return out(hit, budgetNotice(hit, 'The triage session', res.reason, 'Its attempt was given back and the accepted triage (if any) is unchanged.'), { reason: res.reason }); }
     return fail(`The triage did not complete: ${res.reason}.`, res.reason);
   }
   const output = res.output as TriageOutput; const why = incomplete(output, ctx); if (why) return fail(`The schema was fine, but the result is incomplete: ${why}. Rejected whole.`, `incomplete:${why}`);

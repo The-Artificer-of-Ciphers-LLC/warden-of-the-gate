@@ -1,7 +1,8 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, writeSync, chmodSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Store } from '../github/store.ts';
-import { Faults, redactDeep } from '../util.ts';
+import { Faults, redact, redactDeep } from '../util.ts';
+import { OutgoingBlocked } from './outgoing.ts';
 import { INTENT_MARK, encodeIntent, parseIntent, parseReceipt } from './protocol.ts';
 import type { Intent, Receipt } from './protocol.ts';
 
@@ -11,6 +12,8 @@ export interface JournalEntry { opid: string; intent?: Intent; state: 'pending' 
  *  An intent is durable HERE before any network call. */
 export class Journal {
   path: string;
+  /** Called when `submit` refuses an intent before posting it (W-12). The instance's storage sets it to write the security audit. */
+  onRefused?: (detail: { opid: string; kind: string; item: number; why: string }) => void;
   constructor(path: string) {
     this.path = path; mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     if (!existsSync(path)) closeSync(openSync(path, 'a', 0o600)); else chmodSync(path, 0o600);
@@ -27,6 +30,14 @@ export class Journal {
 
 export async function submit(store: Store, inboxIssue: number, intent: Intent, journal: Journal | null, faults = new Faults(), maxBytes?: number): Promise<{ commentId: number }> {
   const body = encodeIntent(intent, maxBytes);       // throws over limit: rejected visibly at the edge, never truncated
+  // W-12 (issue 73; PRD section 3 [R]; owner decision 2026-12-11): an intent is posted as a comment on the inbox issue before the writer checks its plan, so a secret in it would be public by then. It is refused here, before the journal's pending record and before the post, so it is never sent and never resubmitted.
+  // The JSON sits in a code fence, where a mention pings no one and an image is not shown, so the secret rule is the one applied. The refusal is recorded locally (journal entry without the intent, and the security audit) and thrown to the caller.
+  if (redact(body) !== body) {
+    const why = 'intent refused at submission: it contains a secret or credential-like string (nothing was posted)';
+    journal?.append({ opid: intent.opid, state: 'acked', result: 'rejected', reason: why, at: new Date().toISOString() });
+    journal?.onRefused?.({ opid: intent.opid, kind: intent.kind, item: intent.item, why });
+    throw new OutgoingBlocked(why);
+  }
   journal?.append({ opid: intent.opid, intent, state: 'pending', at: new Date().toISOString() });
   faults.hit('after-journal-before-post');
   const c = await store.createComment(inboxIssue, body);   // NetworkError here => unknown whether it landed => stays 'pending'

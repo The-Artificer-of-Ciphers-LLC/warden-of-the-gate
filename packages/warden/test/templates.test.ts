@@ -65,3 +65,10 @@ test('the Actions-hardening check finds event text in scripts, unpinned actions 
   assert.deepEqual(rules('jobs: ['), ['invalid']);
 });
 
+
+// W-13 (issue 74; PRD section 4 [R]): "workflows filter on the App's ID before acting."
+test("workflow templates: the events doorbell skips an event sent by Warden's own App when its id is configured; the writer does not, because the App's intents are what it drains", () => {
+  const job = (f: string) => Object.values(parse(readFileSync(new URL(f, dir), 'utf8')).jobs)[0] as { if?: string };
+  const cond = job('warden-events.yml').if ?? ''; assert.match(cond, /github\.event\.sender\.id/); assert.match(cond, /vars\.WARDEN_APP_USER_ID/); assert.match(cond, /vars\.WARDEN_APP_USER_ID == ''/, 'not configured: the job still runs and the CLI makes the check');
+  assert.equal(job('warden-writer.yml').if, undefined); assert.equal(job('warden-sweep.yml').if, undefined, 'the sweep is started by workflow_dispatch only');
+});

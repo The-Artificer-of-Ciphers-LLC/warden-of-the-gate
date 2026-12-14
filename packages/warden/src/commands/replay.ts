@@ -138,8 +138,10 @@ function measuredLine(m: { offDiff?: number; dropped?: number; measured?: Partia
   const f = [m.offDiff ? `${m.offDiff} off-diff finding(s)` : null, m.dropped ? `${m.dropped} finding(s) dropped for citing a file the reviewer was not shown` : null].filter(Boolean);
   return t + (f.length ? `\nbeside the gate: ${f.join('; ')}` : '');
 }
-function perDefect(m: { defectRecall?: { num: number; den: number } | null; findingPrecision?: { num: number; den: number } | null; nearMisses?: number }): string {
+function perDefect(m: { defectRecall?: { num: number; den: number } | null; findingPrecision?: { num: number; den: number } | null; nearMisses?: number; cleanCaseNits?: { cleanCases: number; findings: number; nitOnlyCases: number; blockingAgreementWithout: { num: number; den: number } | null } }): string {
   const parts = [m.defectRecall ? `found ${m.defectRecall.num} of ${m.defectRecall.den} known defects` : null, m.findingPrecision ? `${m.findingPrecision.num} of ${m.findingPrecision.den} findings agreed` : null,
     m.nearMisses ? `${m.nearMisses} false positive(s) on a known defect's file but outside its hunk` : null].filter(Boolean);
-  return parts.length ? `\nper defect: ${parts.join('; ')}` : '';
+  const n = m.cleanCaseNits; const w = n?.blockingAgreementWithout;
+  const nits = n?.findings ? `\nnits on clean cases, reported apart (the gate figure counts them): ${n.findings} nit finding(s) on ${n.cleanCases} clean case(s), ${n.nitOnlyCases} of which had nits only${w ? `; blocking agreement without them ${w.num} of ${w.den}` : ''}` : '';
+  return (parts.length ? `\nper defect: ${parts.join('; ')}` : '') + nits;
 }

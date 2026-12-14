@@ -76,6 +76,23 @@ Until a repository has activated checks, the arm cannot run; on the pilot it wai
 
 A related question from the same talk is recorded for the owner in PRD §12 and not applied: whether Retro should propose issues that shrink a ratchet baseline, so that a baseline which may only shrink does shrink.
 
+## Evidence (2026-12-11): same root cause across rounds
+
+A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment kept finding new ones each round. Its public review prompts say that after repeated blocked pushes the reviewer must list every other site of the same root cause in one pass, and that a ruling covers the same instance and its variants but not a different defect elsewhere ([note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md); the prompts were read in part, no effect size is given). Proposal, not applied: a replay arm for Review and Rework that asks for all sites of a root cause after a second blocked round, compared on rework cycles per factory PR and findings per review, and adopted only if not worse, as for the arm above.
+
+## Evidence (2026-12-12): improve the system after a bad result
+
+A talk description names improving the system after a bad result as a practice ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); transcript not obtained, no measurement given). That is this ADR's loop. Proposal, not applied: count the maintainer overrides in a Retro window that became a replay case or a candidate check, beside those that did not, so the loop's coverage is visible.
+
+## Evidence (2026-12-12 audit): ideas in earlier notes not carried above
+
+Proposals, not applied. The sources are talks and one team's reported practice.
+
+- **A rule's message has three parts:** what was done, why it is banned (the root cause, not the rule restated), and what to do instead ([framework corrections note](../research/FRAMEWORK-CORRECTIONS.md)). This is the same point as question 5: a rule that only says what fails invites the nearest evasion.
+- **The Retro change shows its own weight:** which rung each correction landed on, how many rules exist, and any two that conflict (same note; [pitfalls note](../research/PITFALLS.md)).
+- **A list of old instances.** A report, with no model, of the remaining instances of a banned or deprecated pattern, oldest first, since agents copy what the repository already holds (the notes call it a "garden" report; pitfalls note; [features note](../research/FEATURES.md)). The PRD's open question on Retro proposing baseline-shrinking issues is the nearest existing text.
+- **What was argued on a PR and how it was settled** (fixed, accepted risk, follow-up), recorded per PR for Retro ([Jain note](../research/TALK-JAIN-FIGHTING-SLOP.md)). Question 3's closed dismissal reasons are the part already asked.
+
 ## Questions for the owner
 
 1. Build only step 1 (Retro's read-only candidate list) first and judge yield before steps 2 and 3?
@@ -91,3 +108,4 @@ A related question from the same talk is recorded for the owner in PRD §12 and 
 - [TALK-SLOP](../research/TALK-SLOP.md): the same conclusion (a repeated correction belongs in an executable check), reached from the author side
 - [Poehnelt note](../research/TALK-POEHNELT-FINISHING-AGENT-MIGRATIONS-AST-GREP.md): a ratchet's ignore list as the to-do list and shortcut rules, from one speaker's migration benchmark
 - [Finch note](../research/TALK-FINCH-SAFE-SOFTWARE-FACTORY.md): the knowledge loop behind the 2026-12-10 replay arm
+- [Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md): a talk description naming system improvement after a bad result; no data

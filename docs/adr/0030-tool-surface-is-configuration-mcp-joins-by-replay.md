@@ -59,13 +59,17 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 - A tool added in one place, whether an MCP server or ADR 0028's snapshot tools, cannot silently change what a qualification means.
 - Provenance and the session record grow by a short surface descriptor; the digest is cheap to compute at preflight.
 - Every candidate costs a replay run before it can matter, which is the point: the talk's cost of connecting is low and its cost of reactive debugging high.
-- Whether OpenCode 2.x runs a configured local MCP server inside the contained process is unverified and is a capability-spike item (ADR 0006); this ADR does not assume the answer.
+- Whether OpenCode 2.x runs a configured local MCP server inside the contained process was a capability-spike item (ADR 0006). **Spike run 2026-12-07** ([survey](../research/TALKS-SKILLS-AND-MCP-SURVEY-2026-12-07.md), section 3.1, M1 to M12), on OpenCode 2.4.1 with CodeGraph 1.6.2: it runs, with conditions. The server connected inside Seatbelt only when started through its bundled `node` with the version directory as a read-only path. OpenCode offers an MCP tool only inside its code-mode `execute` tool, and the permission action is `<server>_<tool>`. CodeGraph cannot open a read-only workspace, so the index was copied to the per-run scratch directory; its file watcher cannot run there, so the index is frozen at the snapshot. Not tested: whether `websearch` and `webfetch`, which the model listed in one deny-all run, can be called (M12). The adapter writes no `mcp` entry today, so no replay arm exists (section 3.3 lists what one needs).
 - Recording the existing surface would initially add provenance, not grant new tools.
 - *Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance prefers a few general tools (a shell, SQL) over many narrow, overlapping ones, and keeps narrow tools that enforce a boundary. Its evidence is frontier Claude; one open-weight data point (a 17.4B-active model gaining on Terminal-Bench with a four-tool harness) is a vendor write-up. On the pool model, a general-tool arm is a replay candidate under section 2, never a default, and Warden's named, exact-name tools are boundary tools in the post's own sense. A report-a-problem tool joins by the same route ([ADR 0036](0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)).
 
 ## Implementation note (WP-10, step 1 only)
 
 `packages/warden/src/runner/tool-surface.ts` records the descriptor (sorted tool names, servers, digest) in review and Triage provenance (`surface`) and in the configuration key (`toolSurface`). `runValidated` refuses before any session when a runner's preflight reports a live tool or server that is not on the request's surface. The OpenCode runner does not yet report a live surface (whether it can is unverified), so that check is exercised with fakes only. Implement, Rework and Retro sessions are covered by the preflight check but write no provenance record. The replay manifest key carries no surface yet. No MCP is adopted.
+
+## Evidence added 2026-12-11
+
+[Pinner (Exa), "What Your AI Doesn't Know"](../research/VIDEO-4P4T9fvAsmA-AGENT-SEARCH-KNOWLEDGE-LAYER-2026-12-11.md) argues that a model's knowledge is out of date and that a search tool helps. It is a vendor talk on the vendor's own benchmark, so it shows no effect for Warden's tasks. If a search or documentation tool is ever proposed, it joins by this route (recorded surface, replay with and without). Its egress would be a separate boundary decision for the owner (ADR 0004; the shortlist rejected hosted Context7 for that reason). Proposal only; nothing here is decided.
 
 ## Owner decision
 

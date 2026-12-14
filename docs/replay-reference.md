@@ -101,6 +101,71 @@ null task budgets mean unbounded. Null sampling means no client override, not a
 known server policy. Server-side context and output restrictions can still apply.
 The configured model alias does not prove which underlying model a broker routed.
 
+### Case tiers and the model scorecard (W-42, ADR 0018)
+
+A case may carry `"tier": "regression"` or `"tier": "capability"`. A regression case is
+expected to pass every time; a capability case is a hard one. Any other value rejects
+the set. A case with no tier is scored apart and is never counted as either set. The
+tier is copied to the case's result in the report.
+
+`warden metrics` reads every replay report in the instance and shows one scorecard per
+configuration (the report's configuration key) and per set contents. Each report is one
+trial:
+
+- per tier, the cases that passed every trial (pass^k), with review cases, which decide
+  auto-merge, counted separately, and the share of trials passed with a 95% interval
+  clustered by case. Below `scorecard.minSample`, or with none set, the interval reads
+  "insufficient data";
+- regression cases that failed any trial, by id and report;
+- a note when the regression set passed every trial, so new cases get added;
+- capability cases that passed their latest `scorecard.graduateAfterPasses` trials. With
+  no count set, none is listed. The maintainer edits the set; Warden does not;
+- for two configurations on the same set contents, the paired difference in pass rate
+  and the cost (model turns, tool calls, wall time) over the cases both passed in every
+  trial, with that count.
+
+The maintainer set's tiers are in `proof/p7/decisions.proposed.json` (`tiers` gives the rule
+and the trials they rest on); `proof/p7/build-set.ts` copies them into the set it builds.
+
+The clean holdout is `proof/p7/holdout/`: 20 triage cases no model has been given. Its
+`decisions.json` gives the selection rule and the rule of use; it stays clean only while
+its `runs` list is empty. Build it with
+`node proof/p7/build-set.ts --out /abs/path/holdout.json --decisions proof/p7/holdout/decisions.json`.
+There is no review holdout.
+
+A triage case passes when its result was accepted and matched. A review case passes
+when it was accepted, found every known defect, made no false finding and, where it has
+a mutation report, judged it as expected. A regression drop is shown as a pause request
+only when `scorecard.pauses` lists `model-regression`; the report does not submit it.
+
+### Process scorecard (W-41, ADR 0018)
+
+`warden metrics` also judges the newest replay report of each configuration and set
+against the earlier comparable ones, on three rates: `replay-accepted`,
+`replay-triage-agreement` and `replay-review-pass`. For each it shows:
+
+- the rate with a 95% interval clustered by case, and the previous run's rate;
+- the baseline median and MAD over the `scorecard.baselineRuns` reports before the
+  newest, and the modified z-score (beyond 3.5 is marked an outlier);
+- a p-chart: centre from those baseline reports, limits for the newest report's size;
+- an EWMA over the baseline rates followed by the newest, when `scorecard.ewma.lambda`
+  and `scorecard.ewma.L` are set. Its mean and spread are the baseline rates' mean and
+  sample standard deviation;
+- the metric's `scorecard.limits` entry. A limit is breached only when the pooled rate
+  over the newest `baselineRuns` reports and over the newest `shortWindowRuns` reports
+  both cross it.
+
+Nothing has a default. A value that cannot be judged reads "insufficient data" with
+the reason, such as no minimum sample or no baseline window configured.
+`scorecard.minSample` counts cases. The composite is the weighted sum of the rates
+(`scorecard.weights`), shown with its terms and with the verdict under equal weights.
+It is a summary and never pauses anything.
+
+`warden model-pause raise` submits a pause request for each breach of a metric listed
+in `scorecard.pauses`, and for a regression drop when `model-regression` is listed. A
+model already paused is skipped, and a synthetic set never pauses. The command is run
+by hand.
+
 ### Mutation cases (W-32, ADR 0016)
 
 A review case may carry `mutation: { report, cleared? }`, a recorded mutation report in the

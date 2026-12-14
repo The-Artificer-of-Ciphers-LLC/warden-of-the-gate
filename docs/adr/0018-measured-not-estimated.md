@@ -106,6 +106,10 @@ These parts follow Anthropic's guidance on agent evals and on eval statistics, a
   - Retro samples session transcripts each window.
   - Retro flags a regression set that has sat at 100%, so new cases get added.
 
+**Built so far (2026-12-11, issue 101):** the weighted, robust scorecard runs on replay rates in `warden metrics`, and `warden model-pause raise` submits a pause for a breach ([replay reference](../replay-reference.md)). Fixed in code because this text leaves them open: the baseline is the configured number of reports before the newest; the long and short windows compare pooled rates with the limit; the EWMA's mean and spread come from the baseline reports' rates. Not fed: live rates, which have no per-model record.
+
+**Built so far (2026-12-11, issue 102):** case tiers in the replay set, pass^k per tier over repeated replay reports, regression drops, the 100% flag, graduation candidates, and the paired comparison with cost over the cases both passed, all in `warden metrics` ([replay reference](../replay-reference.md)). Not built: live rates per model, scheduled runs on every change, grader calibration and transcript sampling. No set carries tiers yet.
+
 ### Decided (2026-11-28): cost compared only where both passed
 
 **Decided 2026-11-28 (@trek-e): "Merge" on PR 175, in answer to "Merging it is your yes to the four proposals."** Research: [Hugging Face, "Introducing harness adapters"](../research/HARNESS-ADAPTERS-AT-SCALE.md), lesson C. The post reports tool calls and tokens "on tasks both solve" when it compares two models (Adapter merging evaluation results). A model that gives up early spends little, so a cost figure over all cases can reward failure.
@@ -129,6 +133,27 @@ These parts follow Anthropic's guidance on agent evals and on eval statistics, a
 - The low-volume floor means a quiet repository may never reach a live verdict. There, the replay sets carry the signal.
 - More abstentions may surface as findings at first, which is the point: they become visible instead of silent.
 - No authority changes. Retro still only proposes, and only the maintainer lifts a pause.
+
+## Evidence (2026-12-12): candidate measurements from two talks
+
+Neither talk's transcript was obtained; both notes rest on the video description and first-party pages. Proposals, not applied, and none is a gate, a target or a limit:
+
+- **Fix share.** Factory reports that 21 of 61 implementation features in one self-reported run were fixes found by independent validators ([Alvoeiro note](../research/TALK-ALVOEIRO-EARNING-AUTONOMY-MISSIONS-TO-WORKSTREAMS.md)). Candidate: Rework rounds and blocking Review findings per factory PR, compared run over run. One vendor run is not a baseline.
+- **Evidence before code.** Factory's Missions write the validation contract before any feature (same note). Candidate: the share of merged factory PRs whose acceptance evidence existed before the implementing session started ([ADR 0014](0014-frozen-acceptance-tests.md)).
+- **Findings with proof.** A talk description names reviews backed by reproducible findings ([Meijer note](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md); no measurement given). Candidate: the share of Review findings that carry a runnable reproduction, and the rate at which the maintainer upholds a finding with one against a finding without ([ADR 0016](0016-verification-loop-and-test-quality-evidence.md)).
+
+## Evidence (2026-12-12 audit): candidate measurements from earlier notes
+
+Proposals, not applied; none is a gate, a target or a limit.
+
+- **By work kind.** Report replay agreement, auto-merge rate and reverts per work kind (bug, feature, dependency, docs, chore), because a docs-heavy mix raises every rate ([factory claims note](../research/FACTORY-CLAIMS-VS-EVIDENCE.md)).
+- **Human touch-ups.** Count pushes by a maintainer or contributor to a factory PR before it merges (same note; its 15.4% figure is from a preprint and is no Warden baseline).
+- **Late findings on unchanged code.** Tag a finding raised on lines an earlier review of the same PR passed, and report the rate and how often the maintainer upholds one. Whether such a finding counts toward the three contributor fix rounds is an owner question (same note, section 3.6).
+- **A calibrated confidence drop.** Where the maintainer selects dropping findings below a confidence level (PRD §5 Review), report on the replay set the share of dropped findings the maintainer would have kept, with the setting, and again on a model change (same note, section 3.4).
+- **Counter-metrics.** Pair a rate that can be gamed with the one that exposes it: "zero re-reviews" with the count of changes no review saw, and quick merges of factory PRs with escaped defects ([pitfalls note](../research/PITFALLS.md)).
+- **By session length.** Report replay results by turn count or peak prompt tokens, to test whether long sessions are the ones that miss ([Kumar note](../research/TALK-KUMAR-CODING-AGENT-HARNESS-FROM-AN-EMPTY-LOOP.md); [Ableidinger note](../research/TALK-ABLEIDINGER-VIBE-VS-AGENTIC.md), which also proposes a measured usable context length per model).
+- **A three-way replay verdict.** Passed, scored (every gate passed, a tracked threshold missed) or failed, so breaking a rule and slipping on a metric read differently ([Mastra note](../research/MASTRA-COMPARISON.md); the shape only).
+- **One run is not a cost result.** A paired interval that excludes zero occurred between runs that differed in nothing, so a claimed cost effect needs repeated runs of both arms ([variation report](../research/QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md)).
 
 ## Open questions for the owner
 

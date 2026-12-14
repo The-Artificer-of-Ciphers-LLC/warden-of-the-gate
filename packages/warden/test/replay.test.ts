@@ -218,7 +218,7 @@ test('replay enforces the wall-time budget with a REAL clock (the fake world clo
   const t0 = Date.now();
   const rep = await runReplay(set, { runner: runner as never, localModels: ['local-default'], maxAttempts: 3, budgets: { maxToolCalls: 5, maxModelTurns: 5, wallTimeMs: 150 } });
   assert.ok(Date.now() - t0 < 5000, 'the session was cut off by the budget instead of running forever');
-  assert.equal(rep.results[0].outcome, 'rejected'); assert.match(rep.results[0].reason ?? '', /wall-time budget/);
+  assert.equal(rep.results[0].outcome, 'timed-out', 'W-15: reported under its own name, not as a rejection; the case is not run again'); assert.match(rep.results[0].reason ?? '', /wall-time budget/);
 });
 
 test('a finding outside mustFind that evidence showed to be real is counted as a real extra, not a false positive; an unverified extra stays one', async () => {
@@ -395,4 +395,12 @@ test('replay records each case\'s environmentProblem reports, on a healthy case 
   assert.equal(by.get('issue-crash')!.outcome, 'accepted', 'a report is not an item failure'); assert.equal(by.get('planted-missing-file')!.outcome, 'accepted'); assert.equal(by.get('issue-crash')!.attempts, 1, 'and it uses no attempt');
   assert.deepEqual(rep.metrics.environmentProblems, { total: 2, byKind: { environment: 1, 'missing-input': 1, 'tool-failure': 0, 'contract-ambiguous': 0 } });
   const none = await runReplay(set(), o(new Model(smart))); assert.equal(none.metrics.environmentProblems, undefined, 'a replay with no report carries no count');
+});
+
+// ADR 0018 model scorecard (W-42): "The §11 replay corpus is split into a regression set ... and a capability set (hard cases)."
+test('a case may name its tier, regression or capability; anything else is refused, and the tier is copied to the case result', async () => {
+  const s = set(); const [a, b] = s.cases; (a as { tier?: string }).tier = 'regression'; (b as { tier?: string }).tier = 'capability'; assert.equal(validateSet(s), null);
+  const bad = set(); (bad.cases[0] as { tier?: string }).tier = 'easy'; assert.match(validateSet(bad)!, /tier must be regression or capability/);
+  const rep = await runReplay(s, o(new Model(smart))); const byId = new Map(rep.results.map((r) => [r.id, r.tier]));
+  assert.equal(byId.get(a.id), 'regression'); assert.equal(byId.get(b.id), 'capability'); assert.ok(rep.results.filter((r) => r.id !== a.id && r.id !== b.id).every((r) => !('tier' in r)), 'a case with no tier gets none');
 });

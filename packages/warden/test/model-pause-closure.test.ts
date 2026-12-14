@@ -140,7 +140,7 @@ test('consumer adoption inventory: the control issue is never offered for adopti
 });
 test('consumer discord card sync: nothing is read from the control ledger', async () => {
   const { r } = await withControl(); const posted: unknown[] = [];
-  const rep = await syncCards({ store: r.world.view('x'), gateway: { post: async (_c: string, card: unknown) => { posted.push(card); return { messageId: 'm' }; }, edit: async () => {} } as never, channelId: 'c', repo: REPO, kv: { read: () => ({}), write: () => {} }, now: r.world.now(), dryRun: false });
+  const rep = await syncCards({ store: r.world.view('x'), gateway: { post: async (_c: string, card: unknown) => { posted.push(card); return { messageId: 'm' }; }, edit: async () => {} } as never, channelId: 'c', repo: REPO, kv: { read: () => ({}), write: () => {} }, now: r.world.now(), dryRun: false, mentionable: new Set() });
   assert.deepEqual(posted, []); assert.deepEqual(rep.posted, []);
 });
 test('consumer triage scan: the control issue (a needs-triage issue ledger by construction) is never a candidate, with no skip set', async () => {

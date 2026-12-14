@@ -2,6 +2,8 @@
 # best effort (they can be hours late, and under load some are dropped), so the primary trigger is `workflow_dispatch`, started on a
 # timer by an external scheduler (for the MVP a launchd LaunchAgent running `gh workflow run warden-sweep.yml`; see docs/quickstart.md).
 # Sweeps are idempotent, so a late, dropped or duplicate run does no harm and the next run catches up. Never an exact-deadline guarantee.
+# The Warden version and ledger schema this workflow was written for. The CLI refuses to act when they differ from its own (keep this line; replace the file when upgrading Warden).
+# warden-workflow: version=0.1.0-p4 ledger=1
 name: warden-sweep
 on:
   workflow_dispatch:

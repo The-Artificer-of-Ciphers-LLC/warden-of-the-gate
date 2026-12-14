@@ -22,6 +22,12 @@ test('clone checks out exactly the requested base; branch, change listing (incl.
   const sha = commitAll(ws, 'Fix the thing', { name: 'warden-factory', email: 'f@x.io' }, ['Co-authored-by: Contrib One <c1@x.io>']);
   assert.match(git(ws, ['log', '-1', '--format=%B']), /Co-authored-by: Contrib One/); assert.equal(git(ws, ['log', '-1', '--format=%an']).trim(), 'warden-factory');
   pushBranch(ws, o.bare, 'warden/fix-7'); assert.equal(git(o.bare, ['rev-parse', 'refs/heads/warden/fix-7']).trim(), sha);
+  assert.doesNotMatch(git(ws, ['log', '-1', '--format=%B']), /Signed-off-by/, 'no sign-off unless asked');
+  // W-18: a sign-off names the commit's own author, after the credit trailers, in one trailer block that git itself parses.
+  writeFileSync(join(ws, 'c.txt'), 'c\n'); commitAll(ws, 'Signed change', { name: 'warden-factory', email: '55+warden-factory@users.noreply.github.com' }, ['Co-authored-by: contrib1 <101+contrib1@users.noreply.github.com>'], { signOff: true });
+  assert.equal(git(ws, ['log', '-1', '--format=%(trailers:key=Signed-off-by,valueonly)']).trim(), git(ws, ['log', '-1', '--format=%an <%ae>']).trim()); assert.equal(git(ws, ['log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)']).trim(), 'contrib1 <101+contrib1@users.noreply.github.com>');
+  writeFileSync(join(ws, 'd.txt'), 'd\n'); assert.throws(() => commitAll(ws, 'x', { name: 'a\nSigned-off-by: Someone Else <s@x.io>', email: 'a@x.io' }, [], { signOff: true }), /cannot sign off/); assert.throws(() => commitAll(ws, 'x', { name: 'a', email: 'a b@x.io' }, [], { signOff: true }), /cannot sign off/);
+  git(ws, ['add', '-A']); git(ws, ['commit', '-q', '-m', 'tidy'], { env: { GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@x.io', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@x.io' } });
   assert.throws(() => commitAll(ws, 'empty', { name: 'a', email: 'a@x.io' }), /nothing to commit/);
   assert.throws(() => cloneBase(o.bare, join(o.root, 'bad'), 'deadbeef'), /git (checkout|clone) failed/);
 });

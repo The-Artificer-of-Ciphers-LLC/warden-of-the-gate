@@ -1,3 +1,4 @@
+import { Journal } from '../writer/journal.ts';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -63,6 +64,8 @@ export class InstanceStorage {
     try { appendFileSync(file, redact(JSON.stringify(v)) + '\n', { mode: 0o600 }); chmodSync(file, 0o600); }
     catch (e) { throw new StorageError(`append ${file}: ${(e as Error).message}`); }
   }
+  /** The instance's write-ahead journal. An intent refused at submission (W-12) is written to the security audit. */
+  journal(): Journal { const j = new Journal(this.journalPath); j.onRefused = (d) => this.securityAudit('intent-refused', d); return j; }
   securityAudit(event: string, detail: Record<string, unknown> = {}) { this.appendLine(this.auditPath, { at: iso(Date.now()), event, ...detail }); }
   /** Decision corpus: durable, scoped to this instance, never purged by transcript retention. Idempotent per approval+decision. */
   recordDecision(d: { approvalId: string; decision: string; [k: string]: unknown }): boolean {

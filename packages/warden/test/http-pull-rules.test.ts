@@ -88,3 +88,21 @@ test('a base branch with a slash is encoded in every read: the rules, the protec
   const s = await serve(routes);
   try { const p = await s.store.getPull(7); assert.equal(p.behindBase, true); assert.deepEqual(p.branchRules, { rules: [] }); assert.ok(s.seen.includes(`/repos/acme/widgets/compare/release%2F1.x...${HS}`)); } finally { s.close(); }
 });
+
+// W-16 (issue 77): the sweep workflow's state and newest successful run, shaped like GitHub's "Get a workflow" and "List workflow runs for a workflow" responses.
+test('getWorkflow reads the workflow by file name, asks for successful runs only, and takes the newest run whatever order the page is in', async () => {
+  const urls: string[] = []; const srv = createServer((req, res) => { urls.push(String(req.url)); const path = String(req.url).split('?')[0]; res.setHeader('content-type', 'application/json');
+    if (path === '/repos/acme/widgets/actions/workflows/warden-sweep.yml') return res.end(JSON.stringify({ id: 1, state: 'disabled_inactivity', path: '.github/workflows/warden-sweep.yml' }));
+    if (path === '/repos/acme/widgets/actions/workflows/warden-sweep.yml/runs') return res.end(JSON.stringify({ total_count: 3, workflow_runs: [
+      { id: 10, event: 'schedule', created_at: '2026-12-01T00:00:00Z', run_started_at: '2026-12-01T00:00:05Z', html_url: 'https://github.test/runs/10' },
+      { id: 12, event: 'workflow_dispatch', created_at: '2026-12-09T00:00:00Z', run_started_at: '2026-12-09T00:00:07Z', html_url: 'https://github.test/runs/12' },
+      { id: 11, event: 'workflow_dispatch', created_at: '2026-12-05T00:00:00Z' }] }));
+    res.statusCode = 404; res.end(JSON.stringify({ message: 'Not Found' })); });
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok)); const port = (srv.address() as { port: number }).port;
+  const store = new HttpStore('acme/widgets', { token: async () => 't', status: () => [] }, { operation: 'write', repository: 'acme/widgets', permissions: { issues: 'write' } }, 'warden', `http://127.0.0.1:${port}`);
+  try {
+    assert.deepEqual(await store.getWorkflow('warden-sweep.yml'), { state: 'disabled_inactivity', lastSuccess: { at: '2026-12-09T00:00:07.000Z', runId: 12, event: 'workflow_dispatch', url: 'https://github.test/runs/12' } });
+    assert.ok(urls.some((u) => u.startsWith('/repos/acme/widgets/actions/workflows/warden-sweep.yml/runs?') && /status=success/.test(u)), urls.join(' '));
+    assert.equal(await store.getWorkflow('absent.yml'), null, 'a workflow the repository does not have is null, not an error');
+  } finally { srv.close(); }
+});

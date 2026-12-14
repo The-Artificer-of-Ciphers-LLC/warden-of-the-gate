@@ -5,6 +5,7 @@ import { DEFAULT_DIFFERENTIAL_RUN } from '../verify/differential-run.ts';
 import type { DifferentialRunCfg } from '../verify/differential-run.ts';
 import { DEFAULT_HOLDOUTS } from '../verify/holdout.ts';
 import { DEFAULT_ENDPOINT_ID } from './endpoints.ts';
+import { GITHUB_MUTATION_PAUSE_MS, GITHUB_NO_HEADER_WAIT_MS } from '../github/rate-limit.ts';
 import type { Endpoint } from './endpoints.ts';
 
 /** Real default materialization. JSON Schema `default` does NOT populate values (PRD section 10), so defaults live here,
@@ -30,7 +31,7 @@ export interface ModelProfile {
 export const SESSION_ATTEMPTS = Infinity;
 
 /** ADR 0018 (W-41) scorecard settings. Every key is optional and none has a default: absent stays absent, and the scorecard says "not configured" in words. */
-export interface ScorecardConfig { weights?: Record<string, number>; minSample?: number; baselineRuns?: number; shortWindowRuns?: number; ewma?: { lambda?: number; L?: number }; limits?: Record<string, number>; pauses?: string[] }
+export interface ScorecardConfig { weights?: Record<string, number>; minSample?: number; baselineRuns?: number; shortWindowRuns?: number; ewma?: { lambda?: number; L?: number }; limits?: Record<string, number>; pauses?: string[]; /** ADR 0018 model scorecard (W-42): how many consecutive latest trials a capability case must pass to be listed as ready to move to the regression set. No default: unset, no case is listed and the scorecard says so. */ graduateAfterPasses?: number }
 
 export const DEFAULT_WARDEN = {
   schemaVersion: 1,
@@ -47,9 +48,14 @@ export const DEFAULT_WARDEN = {
     keepOpen: 'keep-open',
     urgent: 'urgent',
   },
-  voice: { style: 'neutral', signature: '' },
+  /** W-17 (PRD section 5 [R]): `contact` is how to reach a human maintainer (not set: the comment names the configured maintainers, without `@`). `explanation` is what every comment links: an https URL or a path in the repository, linked on the default branch. */
+  voice: { style: 'neutral', signature: '', contact: undefined as string | undefined, explanation: '.github/WARDEN.md' },
   /** Closure caps for one sweep run and per calendar day (UTC): none by default; a configured value still defers the excess and reports it. */
-  sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined },
+  /** W-16 (PRD section 5 [R]): `missedAfterHours` is the age of the last successful sweep past which `warden status` reports the schedule as missed. No default: no number is set until the owner sets one (2026-11-29 limits ruling). `workflow` is the sweep workflow's file name, whose run history status reads. */
+  sweep: { maxClosuresPerRun: undefined as number | undefined, maxClosuresPerDay: undefined as number | undefined, missedAfterHours: undefined as number | undefined, workflow: 'warden-sweep.yml' },
+  /** W-14 (PRD section 4 [R]): pacing of GitHub requests. Both numbers are GitHub's own, from its REST documentation, shipped as defaults by owner ruling 2026-12-11 (github/rate-limit.ts quotes the passages):
+   *  at least one second between mutating requests, and at least one minute after a rate limit response that carries no wait header. */
+  github: { mutationPauseMs: GITHUB_MUTATION_PAUSE_MS as number, rateLimitWaitMs: GITHUB_NO_HEADER_WAIT_MS as number },
   /** What one review shows; the ledger keeps every finding either way. */
   review: { maxPostedFindings: undefined as number | undefined, uncertainFindings: 'maintainer-decides' as 'maintainer-decides' | 'drop-below-confidence', minConfidence: 0.5 },
   runtime: {
@@ -62,7 +68,7 @@ export const DEFAULT_WARDEN = {
        *  we can't measure if we limit it already". The earlier 40 turns, 200 tool calls and 1,800 s were never measured. Set them, per task where it differs, from a replay's measured numbers. */
       maxModelTurns: undefined as number | undefined, maxToolCalls: undefined as number | undefined, wallTimeSeconds: undefined as number | undefined,
       /** PRD budgets [R]: per task, from measured runs. Empty until a replay on the tested model and hardware measures them. */
-      perTask: {} as Partial<Record<'review' | 'triage', { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> },
+      perTask: {} as Partial<Record<'review' | 'triage' | 'implement' | 'rework' | 'retro', { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number }>> },
     /** Sampling sent with every request, keyed by a modelPool id (the model card's recommended values). A model with no entry, and any key left out, sends nothing, so the server's defaults apply. */
     sampling: {} as Record<string, Sampling>,
     /** ADR 0033 per-model interaction profile, keyed by a modelPool id. None by default: no profile means no override, and a window limit left unset or null stays unbounded (owner ruling 2026-11-29). */
@@ -85,12 +91,13 @@ export const DEFAULT_WARDEN = {
   /** ADR 0015: boundary classes as path globs (a change touching one is a one-way door and always a maintainer decision). Taken from the DEFAULT-BRANCH config only. */
   boundaries: { classes: Object.fromEntries(Object.entries(DEFAULT_BOUNDARY_CLASSES).map(([k, v]) => [k, [...v]])) as Record<string, string[]> },
   /** Merge facts the writer cannot read from GitHub: identities by LOGIN (never label), and how many independent GitHub approvals the branch rules require. */
-  merge: { automationLogins: [] as string[], factoryLogins: [] as string[], requiredApprovals: 0 },
+  /** `signOff`: the repository requires the DCO, so factory commits carry `Signed-off-by`. `factoryEmail`: the commit email of the factory identity (its GitHub noreply address); unset, an address on the reserved `.invalid` domain is used. */
+  merge: { automationLogins: [] as string[], factoryLogins: [] as string[], requiredApprovals: 0, signOff: false, factoryEmail: undefined as string | undefined },
   gates: { blocker: true, major: true, minor: true, nit: true },
   approvals: { actionExpiryHours: undefined as number | undefined, requireIndependentApprover: true },
   notifications: { discord: { enabled: false, userMap: {} as Record<string, string> } },
   retention: { transcriptDays: undefined as number | undefined, securityAuditDays: undefined as number | undefined },
-  inbox: { inboxIssue: 1, controlIssue: 2, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
+  inbox: { inboxIssue: 1, controlIssue: 2, /** W-13 (PRD section 4 [R]): the numeric GitHub user ids allowed to author ledger and receipt comments (the App's own id, as GitHub's `user.id`). No default: an id belongs to one installation. Unset, the author is not pinned and `warden status` says so. */ ledgerAuthorIds: undefined as number[] | undefined, /** W-13 (PRD section 4 [R]): the numeric GitHub user ids of Warden's own App. An event whose sender is one of them, or a ledger author, never starts Warden work. No default. Unset, the sender is compared by login. */ appUserIds: undefined as number[] | undefined, stopLabel: 'warden:stop', maxIntentBytes: 65536, dedupeHorizon: undefined as number | undefined, maxIntentAgeHours: undefined as number | undefined },
   /** ADR 0018 scorecard: empty, every key absent until the maintainer sets it. */
   scorecard: {} as ScorecardConfig,
   mode: 'shadow',

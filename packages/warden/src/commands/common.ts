@@ -4,12 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { ORDERS_FILE, WARDEN_FILE, loadOrders, loadWarden, workingTree } from '../config/load.ts';
 import { effectiveProfile } from '../config/profile.ts';
 import type { EffectiveProfile } from '../config/profile.ts';
+import { WARDEN_WORKFLOWS, checkPairing } from '../control/pairing.ts';
 import { trustedSource, workingTreeDrift } from '../config/trusted.ts';
 import type { Orders, WardenConfig } from '../config/load.ts';
 import type { SkillOffers } from '../skills/skills.ts';
 import { InstanceStorage, wardenHome } from '../storage/instance.ts';
 import { openSim } from '../github/filesim.ts';
 import type { Store } from '../github/store.ts';
+import { pinLedgerAuthors } from '../github/ledger-trust.ts';
+import type { Lookalike } from '../github/ledger-trust.ts';
 import type { AuthorityCeiling } from '../credentials/types.ts';
 import { CredentialUnavailable } from '../credentials/types.ts';
 import type { CredentialProvider, CredentialRequest } from '../credentials/types.ts';
@@ -19,7 +22,7 @@ import { HttpStore } from '../github/http.ts';
 
 export type Flags = Record<string, string | boolean>;
 export interface Parsed { cmd: string[]; flags: Flags }
-const BOOL = new Set(['json', 'dry-run', 'confirm', 'global', 'create-config', 'create-orders', 'create-labels', 'approve-ceiling', 'approve-control-read', 'replace', 'show-effective', 'drain', 'post', 'pr', 'draft', 'help', 'version', 'validate-only', 'require-repo-context', 'patch-only', 'orientation']);
+const BOOL = new Set(['json', 'dry-run', 'confirm', 'global', 'create-config', 'create-orders', 'create-explanation', 'create-labels', 'approve-ceiling', 'approve-control-read', 'replace', 'show-effective', 'drain', 'post', 'pr', 'draft', 'help', 'version', 'validate-only', 'require-repo-context', 'patch-only', 'orientation']);
 export function parseArgs(argv: string[]): Parsed {
   const cmd: string[] = []; const flags: Flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -51,7 +54,7 @@ export const promptChars = (f: Flags): number | undefined => { const v = str(f, 
 /** Session budgets: `runtime.budgets.perTask.<task>` where it is set, then the shared value, and no cap (`Infinity`) where neither is set. PRD budgets [R]: per task, from measured
  *  runs; owner ruling 2026-11-29: no limit that is not measured. */
 type BudgetKeys = { maxModelTurns?: number; maxToolCalls?: number; wallTimeSeconds?: number };
-export const budgetsFor = (cfg: WardenConfig, task?: 'review' | 'triage'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
+export const budgetsFor = (cfg: WardenConfig, task?: 'review' | 'triage' | 'implement' | 'rework' | 'retro'): { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number } => {
   const b = cfg.runtime.budgets as BudgetKeys & { perTask?: Partial<Record<string, BudgetKeys>> }; const t = (task && b.perTask?.[task]) || {};
   return { maxToolCalls: t.maxToolCalls ?? b.maxToolCalls ?? Infinity, maxModelTurns: t.maxModelTurns ?? b.maxModelTurns ?? Infinity, wallTimeMs: (t.wallTimeSeconds ?? b.wallTimeSeconds ?? Infinity) * 1000 };
 };
@@ -62,7 +65,7 @@ export const homeDir = (c: Ctx) => resolve(c.cwd, str(c.flags, 'home') ?? warden
 
 export interface Loaded { warden: WardenConfig; orders: Orders | null; errors: string[]; /** ADR 0035: the skills each task is assigned, read from the same trusted base as the config. */ skills: SkillOffers;
   /** Where the policy in force was read from (PRD §3 trusted base), and which policy files in the working tree differ from it (not in force). */
-  trusted: { kind: 'revision' | 'directory'; ref?: string; revision?: string; note: string; drift: string[] } }
+  trusted: { kind: 'revision' | 'directory'; ref?: string; revision?: string; note: string; drift: string[]; /** Reads one repository file from the same trusted base (null when it is not there). */ read: (rel: string) => string | null } }
 /** The policy that acts: read from the trusted base revision when `--repo-dir` is a git checkout (`--trusted-ref` / WARDEN_TRUSTED_REF, else
  *  origin's default branch), never from the working tree, so a checked-out pull request cannot change the rules that judge it. Authoring commands
  *  (`setup`, `config validate`, `upgrade`) read the working tree on purpose, to check an edit before it is committed. */
@@ -76,20 +79,34 @@ export function loadConfigs(c: Ctx, opts: { stopping?: boolean } = {}): Loaded |
   const errors = [...w.errors, ...(o.present ? o.errors : [])];
   if (!w.ok || (o.present && !o.ok)) return { errors };
   const v = t.value;
-  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], skills: w.skills ?? {}, trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]) } };
+  return { warden: w.value!, orders: o.present ? o.value! : null, errors: [], skills: w.skills ?? {}, trusted: { kind: v.kind, ref: v.ref, revision: v.revision, note: v.note, drift: workingTreeDrift(repoDir(c), v, [WARDEN_FILE, ORDERS_FILE]), read: (rel) => v.source.read(rel) } };
 }
 
 export type Role = 'operator' | 'submit' | 'writer';
 export interface Backend { name: string; open(role: Role, repository?: string): Store | null; unavailable?: string; submitLogin?: string;
+  /** W-13: ledger and receipt comments this process left out because their author is not a configured ledger author (`inbox.ledgerAuthorIds`). Absent when the key is not set. */
+  lookalikes?: Lookalike[];
   /** Factory publishing access (contents + pull-request write on THIS repository only), issued by the App through the controller and bounded by the protected ceiling; never a PAT or the operator token. */
   publish?(): { store: Store; token: () => Promise<string> } | null }
 /** Each live credential source is explicitly selected; App failure never selects a human or runner credential. */
+/** W-13 (PRD section 4 [R]): with `inbox.ledgerAuthorIds` set, every store this backend opens leaves out ledger and receipt comments by any other author, and each one is written to the security audit (`ledger-lookalike`) and listed on the backend for `warden status`. Unset, stores are returned as they are (owner decision 2026-12-11: fall back and warn). */
 export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
+  const be = openBackendUnpinned(c, cfg); const ids = cfg.inbox.ledgerAuthorIds;
+  if (!ids?.length) return be;
+  const seen = new Set<number>(); const found: Lookalike[] = []; be.lookalikes = found;
+  const report = (l: Lookalike) => { if (seen.has(l.commentId)) return; seen.add(l.commentId); found.push(l); try { openStorage(c, cfg.repository).securityAudit('ledger-lookalike', { ...l }); } catch { /* no instance storage yet: the look-alike is still left out and listed */ } };
+  const open = be.open.bind(be);
+  be.open = (role, repository) => { const s = open(role, repository); return s ? pinLedgerAuthors(s, ids, report) : s; };
+  return be;
+}
+function openBackendUnpinned(c: Ctx, cfg: WardenConfig): Backend {
   const spec = str(c.flags, 'backend') ?? c.env.WARDEN_BACKEND ?? 'github';
   if (spec.startsWith('sim:')) {
     const path = resolve(c.cwd, spec.slice(4));
     const op = str(c.flags, 'as') ?? cfg.operators[0] ?? cfg.maintainers[0];
-    return { name: 'sim', open: (role) => openSim(path, role === 'operator' ? op : role === 'submit' ? SUBMIT_LOGIN : WRITER_LOGIN, c.env.WARDEN_SIM_DOWN === '1').store };
+    // W-14: `WARDEN_SIM_RATE_LIMIT=<allowed mutations>[:<retry-after seconds>]` puts each store this process opens under a simulated secondary rate limit.
+    const rl = /^(\d+)(?::(\d+))?$/.exec(c.env.WARDEN_SIM_RATE_LIMIT ?? '');
+    return { name: 'sim', open: (role) => openSim(path, role === 'operator' ? op : role === 'submit' ? SUBMIT_LOGIN : WRITER_LOGIN, c.env.WARDEN_SIM_DOWN === '1', rl ? { allow: Number(rl[1]), ...(rl[2] === undefined ? {} : { retryAfterSeconds: Number(rl[2]) }) } : null).store };
   }
   if (spec !== 'github') throw new Error(`unknown backend: ${spec}`);
   for (const [flag, expected] of [['operator-auth', 'gh'], ['writer-auth', 'actions'], ['submit-auth', 'actions-secret'], ['control-auth', 'actions-secret']]) {
@@ -98,6 +115,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
   const be: Backend = { name: 'github', unavailable: 'GitHub backend unavailable: configure an App installation and protected operator ceiling; no ambient/PAT fallback is used', open };
   let controller: CredentialController | undefined;
   let operatorToken: string | undefined;
+  const pace = { mutationPauseMs: cfg.github.mutationPauseMs, noHeaderWaitMs: cfg.github.rateLimitWaitMs };   // W-14: GitHub's documented values unless warden.yml sets others
   const source = (get: (r: CredentialRequest) => Promise<string>): CredentialProvider => ({ token: get, status: () => [] });
   function open(role: Role, repository = cfg.repository): Store | null {
     if (repository !== cfg.repository && repository !== cfg.inbox.globalControl?.repository) throw new CredentialUnavailable('denied', 'repository is outside this instance');
@@ -118,7 +136,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
         }
         return operatorToken;
       });
-      return new HttpStore(repository, provider, req, str(c.flags, 'as') ?? cfg.maintainers[0]);
+      return new HttpStore(repository, provider, req, str(c.flags, 'as') ?? cfg.maintainers[0], undefined, pace);
     }
     if (str(c.flags, 'operator-auth') && str(c.flags, 'operator-auth') !== 'gh') throw new CredentialUnavailable('denied', 'unknown operator authentication source');
     const st = openStorage(c, cfg.repository);
@@ -137,7 +155,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
         if (!c.env[secretName]) throw new CredentialUnavailable('none', `explicit runner credential ${secretName} is missing`);
         return c.env[secretName];
       });
-      return new HttpStore(repository, provider, req, !control && role === 'writer' ? 'github-actions[bot]' : installation.appLogin);
+      return new HttpStore(repository, provider, req, !control && role === 'writer' ? 'github-actions[bot]' : installation.appLogin, undefined, pace);
     }
     if (role === 'writer' && !control) { be.unavailable = 'writer requires explicit --writer-auth actions; the App submit identity cannot become the writer'; return null; }
     if (!controller) {
@@ -145,7 +163,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
       if (!ceiling) return null;
       controller = new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     }
-    return new HttpStore(repository, controller, req, installation.appLogin);
+    return new HttpStore(repository, controller, req, installation.appLogin, undefined, pace);
   }
   be.publish = () => {
     const st = openStorage(c, cfg.repository); const installation = st.readJson<unknown>(st.path('github.json'));
@@ -158,7 +176,7 @@ export function openBackend(c: Ctx, cfg: WardenConfig): Backend {
     controller ??= new CredentialController({ issuer: new GitHubAppIssuer(installation), ceiling, stateDir: st.credentialsDir, now: c.now });
     const ctl = controller;
     ctl.preflight(req);   // W-43: a sticky denied/revoked/backing-off publish credential stops the run here, before any model session
-    return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin), token: () => ctl.token(req) };
+    return { store: new HttpStore(cfg.repository, ctl, req, installation.appLogin, undefined, pace), token: () => ctl.token(req) };
   };
   return be;
 }
@@ -173,3 +191,9 @@ export function ceilingFor(st: InstanceStorage, cfg: WardenConfig): AuthorityCei
 export const ceilingPath = (st: InstanceStorage) => st.path('ceiling.json');
 export const openStorage = (c: Ctx, repository: string, create = false) => InstanceStorage.open(homeDir(c), repository, { create });
 export const joinRepo = (c: Ctx, ...p: string[]) => join(repoDir(c), ...p);
+
+/** W-49 (PRD section 10 [R]): the Warden workflows installed on the trusted base must record this CLI's version and ledger schema. Returns the refusal for a command that makes effects, or null. */
+export function pairingRefusal(cfgs: Loaded, what: string): Result | null {
+  const p = checkPairing(cfgs.trusted.read, [...WARDEN_WORKFLOWS, cfgs.warden.sweep.workflow]);
+  return p.state === 'mismatch' ? { code: 4, data: { outcome: 'blocked', reason: 'version-mismatch', pairing: p }, text: `${what} blocked: ${p.message}` } : null;
+}

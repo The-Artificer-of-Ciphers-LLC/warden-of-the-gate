@@ -1,6 +1,8 @@
 # P7 candidate set for owner review (open-gsd/gsd-core)
 
-Mark each row keep or drop. A drop list is all the agent needs; everything else is kept. The set is signed as curated by the owner only after this review.
+**Status, 2026-12-11:** the set is agent-decided with owner spot-checks (owner ruling 2026-12-09). The owner does not sign each row. `decisions.proposed.json` holds the decided set, each label the owner changed (`ownerChanges`), the rows the owner checked and left as they were (`ownerSpotChecks`), and each kept case's tier. This table is the candidate list as first proposed and is kept for reference.
+
+As first written: mark each row keep or drop. A drop list is all the agent needs; everything else is kept. The set is signed as curated by the owner only after this review.
 
 ## Input and expectation caveats
 
