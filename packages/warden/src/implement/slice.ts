@@ -19,7 +19,7 @@ import { cardIntent } from '../factory/post-card.ts';
 import { renderDecisionCard } from '../factory/decision-card.ts';
 import { branchFrom, changes, cloneBase, commitAll, copyPaths, git } from '../git/workspace.ts';
 import type { Change } from '../git/workspace.ts';
-import { compare, detectWeakening, evidenceFor, runChecks } from '../verify/executor.ts';
+import { compare, detectWeakening, evidenceFor, runChecks, withFiles } from '../verify/executor.ts';
 import type { Check, CheckResult } from '../verify/executor.ts';
 import { renderPrBody } from '../factory/pr-body.ts';
 import type { Door } from '../factory/pr-body.ts';
@@ -68,7 +68,7 @@ export interface LoopEvent { signature: LoopSignature; action: 'escalated' | 'st
 export interface LoopTurn { attempt: number; turn: number; at: string; failing: string[]; limit: number | null; limitReached: boolean; outcome?: string }
 export interface ImplKV { read(item: number): ImplRecord | null; write(item: number, r: ImplRecord): void }
 export interface ImplConfig { repository: string; source: string; baseSha: string; factoryLogins: string[]; factoryAuthor: { name: string; email: string }; /** The repository requires the DCO: factory commits are signed off, and abandoned work is ported only when every one of its commits was signed off. */ signOff?: boolean; model: string; harness: string; maxFactoryPrs: number; maxAttempts: number; maxLaunchRetries: number;
-  budgets: Budgets; localModels: string[]; /** ADR 0035: the skills assigned to each task (`runtime.skills`, resolved from the trusted base by loadConfigs). Implement reads `implement`, Rework reads `rework`; absent: none. */ skills?: SkillOffers; workRoot?: string; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check. Unset by default: the loop then has no turn limit. */ loopTurns?: number }
+  budgets: Budgets; localModels: string[]; /** ADR 0035: the skills assigned to each task (`runtime.skills`, resolved from the trusted base by loadConfigs). Implement reads `implement`, Rework reads `rework`; absent: none. */ skills?: SkillOffers; workRoot?: string; /** Trusted operator preparation of every fresh base checkout before a check runs in it (dependencies, `verify/prepare.ts`). Never given to a model. */ prepare?: (dir: string) => void; checks: Check[]; readonlyPaths?: string[]; maxFiles?: number; maxPatchChars?: number; /** ADR 0014 `verification.testPaths`: which paths are tests (defaults when unset). */ testPaths?: string[]; /** ADR 0015 `boundaries.classes` (defaults when unset). */ boundaries?: Record<string, string[]>; /** ADR 0016 `verification.mutation` (no command => mutation testing is reported as unsupported). */ mutation?: MutationCfg; /** ADR 0016 hidden-checks pilot (features only, off unless enabled) and the operator store directory it lives in. */ holdouts?: HoldoutCfg; holdoutDir?: string; /** ADR 0016 `verification.loopTurns`: how many fix sessions one attempt may use while the executor still sees a failing check. Unset by default: the loop then has no turn limit. */ loopTurns?: number }
 export interface ImplementOpts { store: Store; item: number; policy: PolicySnapshot; cfg: ImplConfig; runner: AgentRunner; kv: ImplKV; publisher: PrPublisher; intents: IntentSink; stopped: () => boolean | Promise<boolean>; signal?: AbortSignal; clock?: () => number;
   /** W-40 (ADR 0018, #100): records a breach (an unresolved citation) as a pause of auto-merge for the model that wrote the session, on the control issue's ledger through the writer. Absent: breaches are still refused, nothing is recorded. */ pause?: PauseRequest }
 export type ImplKind = 'opened' | 'prepared' | 'blocked' | 'rejected' | 'insufficient-evidence' | 'interrupted' | 'owner-decision' | BudgetOutcome;
@@ -222,7 +222,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     // DCO clause (c): work provided by another person can be passed on only when that person certified it. Without a sign-off on every abandoned commit the factory does not read the abandoned work at all.
     let dcoSkip = '';
     if (c.signOff && ab && (!ab.commits.length || ab.commits.some((x) => !x.signedOff))) { dcoSkip = `abandoned PR #${ab.pr} was not used: ${ab.commits.length ? `${ab.commits.filter((x) => !x.signedOff).length} of its ${ab.commits.length} commits carry no Signed-off-by` : 'its commits could not be read'}, and this repository requires the DCO`; note('takeover-skipped', dcoSkip); ab = undefined; }
-    cloneBase(c.source, ws, c.baseSha); const branch = `warden/${kind}-${o.item}`; assertFactoryBranch(branch, ab ? `pr-${ab.pr}` : '(none)'); branchFrom(ws, branch); rec.branch = branch;   // the TRUSTED base, never the abandoned head
+    cloneBase(c.source, ws, c.baseSha); c.prepare?.(ws); const branch = `warden/${kind}-${o.item}`; assertFactoryBranch(branch, ab ? `pr-${ab.pr}` : '(none)'); branchFrom(ws, branch); rec.branch = branch;   // the TRUSTED base, never the abandoned head
     // ADR 0014: two serial sessions. The test session writes tests only; they must fail on the base (a bug), are frozen (path + sha256 + base commit), and the fix session
     // cannot change them (OS write denial, then digest re-check). A frozen test judged wrong comes back as a dispute, never as an edit.
     const globs = c.testPaths?.length ? c.testPaths : DEFAULT_TEST_PATHS; let seq = 0;
@@ -249,7 +249,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       const tr = await session('test', { dispute }); if (!tr.accepted) return dead(tr);
       const tch = changes(ws, c.baseSha); const tv = vetted(tch); if (!tv.ok) return vetFail(tv);
       const notTests = nonTestChanges(tch, globs); if (notTests.length) return fail('rejected', `The test session changed files that are not tests (${notTests.join(', ')}): only test files may change before the freeze.`, 'test-session-touched-code');
-      pre = await runChecks({ workspace: ws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
+      pre = await runChecks({ workspace: ws, revision: 'base+frozen-tests', checks: withFiles(c.checks, tch.filter((x) => x.status !== 'D').map((x) => x.path)), readonlyPaths: c.readonlyPaths, now });
       if (kind === 'bug' && pre.filter((r) => testIds.includes(r.id)).every((r) => r.code === 0)) return fail('rejected', 'The new tests pass on the unchanged base, so they do not reproduce the bug.', 'tests-pass-on-base');
       frozen = freezeTests(ws, tch.filter((x) => x.status !== 'D').map((x) => x.path), c.baseSha); rec.frozen = frozen; fcopy = snapshotFrozen(ws, frozen, join(work, 'frozen')); note('tests-frozen', `${frozen.files.length} file(s) at ${c.baseSha.slice(0, 12)}`);   // the executor's own copy, kept outside the workspace the fix session writes (ADR 0014 layer 2)
       const tracked = git(ws, ['ls-files']).split('\n').filter(Boolean); const deny = [...new Set([...frozen.files.map((f) => f.path), ...tracked.filter((p) => isGuardedPath(p, globs))])]; denied = deny;
@@ -265,8 +265,8 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
     // ADR 0016 verify-and-continue: the executor, never the session, decides it is finished. Failing checks go back to a fresh fix session (same frozen inputs) as the executor's own
     // output, up to `loopTurns` sessions in all; the frozen digests are re-checked every turn and one change to them ends the attempt. Turns are part of this attempt, not rework or retries.
     const maxTurns = Math.max(1, c.loopTurns ?? Infinity); const fp = new Set(frozen.files.map((f) => f.path)); const weak: Weakening[] = [];
-    cloneBase(c.source, bws, c.baseSha); copyPaths(fcopy.dir, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, from the executor's own copy, never the fix session's own additions or edits
-    const base = await runChecks({ workspace: bws, revision: 'base+frozen-tests', checks: c.checks, readonlyPaths: c.readonlyPaths, now });
+    cloneBase(c.source, bws, c.baseSha); c.prepare?.(bws); copyPaths(fcopy.dir, bws, frozen.files.map((f) => f.path));   // the base run gets ONLY the frozen tests, from the executor's own copy, never the fix session's own additions or edits
+    const base = await runChecks({ workspace: bws, revision: 'base+frozen-tests', checks: withFiles(c.checks, frozen.files.map((f) => f.path)), readonlyPaths: c.readonlyPaths, now });
     // Loop monitor (src/implement/loop-monitor.ts): repeated state only, never a count, a clock or a token total. Escalation: a higher effort word for the next fix session, then the owner; the model is never changed here.
     const prof = prof0; const events: LoopEvent[] = []; let effortNow: string | undefined;
     const monitor = new LoopMonitor({ effort: { word: prof?.reasoning?.effort, controllable: o.runner.supportsEffortOverride === true }, pool: c.localModels, model: c.localModels[0], roots: [ws, bws, work] });
@@ -286,7 +286,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       if (!ch.some((x) => !isTestPath(x.path, globs))) return fail('rejected', 'The fix session changed no code.', 'no-change');
       const vet = vetted(ch); if (!vet.ok) return vetFail(vet);
       // Evidence comes ONLY from the trusted executor: candidate checks, and the frozen tests run against the unchanged base (fail-before).
-      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: c.checks, readonlyPaths: c.readonlyPaths, now, frozen: fcopy });   // the frozen tests run from the executor's copy, whatever the workspace holds at those paths
+      cand = await runChecks({ workspace: ws, revision: 'candidate', checks: withFiles(c.checks, frozen!.files.map((f) => f.path)), readonlyPaths: c.readonlyPaths, now, frozen: fcopy });   // the frozen tests run from the executor's copy, whatever the workspace holds at those paths
       cmp = compare(base, cand); const failing = cmp.filter((x) => x.candidate === 'fail' && (x.kind === 'test' || x.relation !== 'baseline-failure-persists'));   // the frozen tests fail on the base by design, so a failing test check always counts; other checks that already failed on the base do not
       rec.turns = [...(rec.turns ?? []), { attempt: rec.attempts.completed, turn, at: iso(now()), failing: failing.map((x) => x.id), limit: Number.isFinite(maxTurns) ? maxTurns : null, limitReached: turn >= maxTurns }]; o.kv.write(o.item, rec);
       if (!failing.length) break;
@@ -333,7 +333,7 @@ export async function runImplement(o: ImplementOpts): Promise<ImplOutcome> {
       else try {
         const hdir = join(c.holdoutDir, String(o.item)); let checks = loadHoldouts(hdir);
         if (!checks.length) {
-          const hws = join(work, 'holdout'); cloneBase(c.source, hws, c.baseSha); const hp = join(packet, 'holdout'); mkdirSync(hp); writeFileSync(join(hp, 'prompt.txt'), buildImplementPrompt(it, comments, l, kind, undefined, { phase: 'holdout' }));
+          const hws = join(work, 'holdout'); cloneBase(c.source, hws, c.baseSha); c.prepare?.(hws); const hp = join(packet, 'holdout'); mkdirSync(hp); writeFileSync(join(hp, 'prompt.txt'), buildImplementPrompt(it, comments, l, kind, undefined, { phase: 'holdout' }));
           const hr = await recorded('holdout', undefined, runValidated(o.runner, { task: 'implement', item: o.item, packetDir: hp, workspace: { dir: hws, writable: true }, tools: { allow: IMPL_TOOLS }, ...skillsFor, resultSchema: implTestSchema, budgets: c.budgets, expectedModel: c.localModels[0] }, { stopped: () => false, signal: o.signal, clock: o.clock }));
           if (hr.result) { const u = hr.result.usage; authored = { toolCalls: u.toolCalls, modelTurns: u.modelTurns, wallMs: u.wallMs, ...(u.maxInputTokens !== undefined ? { maxInputTokens: u.maxInputTokens } : {}), ...(u.maxOutputTokens !== undefined ? { maxOutputTokens: u.maxOutputTokens } : {}) }; }
           if (!hr.accepted) holdNote = `the holdout session did not complete (${hr.reason})`;

@@ -58,6 +58,7 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0034](docs/adr/0034-every-ai-function-gets-the-tools-it-needs.md) | Every AI-facing function gets the tools, MCP servers and skills it needs; replay matches live | Decided |
 | [ADR 0035](docs/adr/0035-skills-are-trusted-base-guidance-loaded-by-task.md) | Skills are guidance read from the trusted base, assigned to a task by name, and judged by replay | Open |
 | [ADR 0036](docs/adr/0036-sessions-see-their-limits-and-can-report-a-broken-environment.md) | A session is told the limits that apply to it and can report a broken environment; adds no limit | Proposed |
+| [ADR 0037](docs/adr/0037-replay-builds-past-issues-through-the-real-pipeline.md) | Replay builds past issues through triage, Implement and review, scored by the real fix's own tests as hidden checks | Proposed |
 
 There is no ADR 0031: the number is unused (a gap between 0030 and 0032), whether it was reserved for something is unknown. Statuses are those in each ADR's status line. Under the alpha rule (owner, 2026-12-05) "Proposed" means a working draft that is implemented and under test where built; no ADR waits for a formal accept, and the ADRs marked Accepted are unchanged.
 
