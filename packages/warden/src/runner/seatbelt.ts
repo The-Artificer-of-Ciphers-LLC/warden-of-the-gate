@@ -66,6 +66,29 @@ export function nodeRoots(): string[] {
   return [...roots];
 }
 
+/** The system's own command-line tools, read-only, so a check can run what a repository's test suite runs by name (bash -c "ls | grep | wc -l", sh, git):
+ *  /usr/bin and the other system bin directories, /private/var/select (where /bin/sh finds the shell it runs), and, for git and the other developer tools
+ *  /usr/bin forwards to, the active developer directory and the link that selects it. Programs and their data only: none of these holds user files or
+ *  credentials. Without them a test that spawns a tool fails inside the boundary and passes outside it (gsd-core #4869, 2026-12-15). */
+let toolsMemo: { roots: string[]; developerBin?: string } | undefined;
+function systemTools(): { roots: string[]; developerBin?: string } {
+  if (toolsMemo) return toolsMemo;
+  const roots = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/share', '/private/var/select', '/private/var/db/xcode_select_link'].filter((p) => existsSync(p));
+  let developerBin: string | undefined;
+  try {
+    const dev = execFileSync('/usr/bin/xcode-select', ['-p'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (dev && existsSync(dev)) {
+      const real = realpath(dev); roots.push(real.endsWith('/Contents/Developer') ? path.dirname(path.dirname(real)) : real);
+      if (existsSync(path.join(real, 'usr', 'bin'))) developerBin = path.join(real, 'usr', 'bin');
+    }
+  } catch { /* no developer tools installed: git from /usr/bin is unavailable inside the boundary, as it is outside it */ }
+  return (toolsMemo = { roots, ...(developerBin ? { developerBin } : {}) });
+}
+export function systemToolRoots(): string[] { return systemTools().roots; }
+/** The developer tools' own bin directory, put on PATH ahead of /usr/bin: the /usr/bin entries for git and the like are xcrun forwarders that write a cache
+ *  to the user's shared temporary directory and read the Xcode licence state, which the boundary rightly refuses; the real tools they forward to need neither. */
+export function developerBin(): string | undefined { return systemTools().developerBin; }
+
 function ancestors(paths: string[]): string[] {
   const out = new Set<string>(['/']);
   for (const p of paths) {
@@ -87,8 +110,9 @@ export function buildProfile(spec: ContainmentSpec): string {
     '(allow process-exec)',
     '(allow signal (target self))',
     // stat() (metadata only - no contents, no directory listing) on ancestors of allowed roots: node/npm lstat each path component.
-    ...ancestors([...nodeRoots(), ...ro, ws, scratch]).map((p) => `(allow file-read-metadata (literal ${q(p)}))`),
+    ...ancestors([...nodeRoots(), ...systemToolRoots(), ...ro, ws, scratch]).map((p) => `(allow file-read-metadata (literal ${q(p)}))`),
     ...nodeRoots().map((p) => `(allow file-read* (subpath ${q(p)}))`),
+    ...systemToolRoots().map((p) => `(allow file-read* (subpath ${q(p)}))`),
     ...ro.map((p) => `(allow file-read* (subpath ${q(p)}))`),
     `(allow file-read* (subpath ${q(ws)}))`,
     spec.workspaceWritable ? `(allow file-write* (subpath ${q(ws)}))` : '',
@@ -116,7 +140,7 @@ export function containedEnv(spec: ContainmentSpec): Record<string, string> {
   const tmp = path.join(scratch, 'tmp');
   mkdirSync(tmp, { recursive: true });
   return {
-    PATH: [path.dirname(realpath(process.execPath)), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    PATH: [path.dirname(realpath(process.execPath)), ...(developerBin() ? [developerBin()!] : []), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     HOME: scratch,
     TMPDIR: tmp,
     LANG: 'C.UTF-8',
