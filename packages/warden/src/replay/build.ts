@@ -103,7 +103,7 @@ export function validateBuildSet(s: unknown): string | null {
 
 export async function runBuildReplay(set: BuildSet, o: BuildOpts): Promise<BuildReport> {
   const bad = validateBuildSet(set); if (bad) throw new Error(bad);
-  const root = mkdtempSync(join(o.workRoot ?? tmpdir(), 'warden-build-')); mkdirSync(o.depsCache, { recursive: true, mode: 0o700 });
+  const base = o.workRoot ?? tmpdir(); mkdirSync(base, { recursive: true, mode: 0o700 }); const root = mkdtempSync(join(base, 'warden-build-')); mkdirSync(o.depsCache, { recursive: true, mode: 0o700 });
   const results: BuildResult[] = []; const notes: string[] = []; const now = o.clock ?? Date.now;
   // Candidates are kept in a scratch repository that borrows the lookup clone's objects, so the lookup clone itself is never written.
   const scratch = join(root, 'candidates.git'); git(null, ['init', '-q', '--bare', scratch]); writeFileSync(join(scratch, 'objects', 'info', 'alternates'), `${join(gitDir(o.lookupClone), 'objects')}\n`);
