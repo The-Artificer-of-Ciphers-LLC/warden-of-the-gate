@@ -139,7 +139,7 @@ export async function runBuildReplay(set: BuildSet, o: BuildOpts): Promise<Build
       const writer = () => new Writer(world.view(WRITER_ID), defaultWriterConfig({ repository: o.cfg.repository, inboxIssue: inbox, controlIssue: control, policy, submitters: [SUBMITTER], writerIdentities: [WRITER_ID], leaseTtlMs: 5000, leaseWaitMs: 2000, fenceMarginMs: 500, assignable: (login) => login === FACTORY }));
       const n = world.addIssue({ title: c.title, body: c.body, author: 'reporter', labels: [...(c.labels ?? [])] });
       for (const m of c.comments ?? []) { world.clock = Date.parse(m.createdAt); await world.view(m.author).createComment(n, m.body); } world.clock = Date.parse('2026-01-01T00:00:00Z');
-      const runner = recording(o.runner, sessions);
+      const runner = recording(o.runner, sessions, (x) => o.onStage?.(c.id, `session ${sessions.length} ${x.task} ${x.outcome} ${Math.round(x.wallMs / 1000)}s`));
       const reviewish = { patchOnly: false, maxAttempts: Infinity, localModels: o.localModels, expectedModel: o.localModels[0], ...(o.skills ? { skills: o.skills } : {}) };
       // 3. Triage at the base, with the repository at that commit.
       o.onStage?.(c.id, 'triage');
@@ -198,9 +198,9 @@ export async function runBuildReplay(set: BuildSet, o: BuildOpts): Promise<Build
 const gitDir = (clone: string) => { const d = git(clone, ['rev-parse', '--absolute-git-dir']).trim(); return d; };
 const ledgerOf = async (w: FakeWorld, n: number): Promise<Ledger | null> => { const c = (await w.view('x').listComments(n)).find((x) => x.body.startsWith(LEDGER_MARK)); return c ? parseLedger(c.body) : null; };
 
-/** The runner every stage uses, recording each session's measured use (no caps: the numbers are what limits would later be set from). */
-function recording(r: AgentRunner, out: BuildSession[]): AgentRunner {
+/** The runner every stage uses, recording each session's measured use (no caps: the numbers are what limits would later be set from) and reporting each finished session as progress. */
+function recording(r: AgentRunner, out: BuildSession[], done?: (s: BuildSession) => void): AgentRunner {
   return { name: r.name, pinnedVersion: r.pinnedVersion, get observedVersion() { return r.observedVersion; }, get contextWindow() { return r.contextWindow; }, reportProblem: (p) => r.reportProblem?.(p), preflight: () => r.preflight(),
     get supportsEffortOverride() { return (r as { supportsEffortOverride?: boolean }).supportsEffortOverride ?? false; },
-    run: async (req, signal, mon) => { const x = await r.run(req, signal, mon); out.push({ task: req.task, modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: x.usage.wallMs, outcome: mon.exceeded ? (mon.kind ?? 'budget-exhausted') : x.outcome, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}) }); return x; } } as AgentRunner;
+    run: async (req, signal, mon) => { const x = await r.run(req, signal, mon); out.push({ task: req.task, modelTurns: mon.modelTurns, toolCalls: mon.toolCalls, wallMs: x.usage.wallMs, outcome: mon.exceeded ? (mon.kind ?? 'budget-exhausted') : x.outcome, ...(mon.exceeded ? { budgetHit: mon.exceeded } : {}) }); done?.(out[out.length - 1]); return x; } } as AgentRunner;
 }

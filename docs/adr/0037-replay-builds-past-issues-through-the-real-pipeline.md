@@ -48,6 +48,8 @@ For an npm repository, the base's lockfile is installed once into a cache with `
 
 Live Implement has no attempt cap. In replay a model that fails the same way would retry without end, so a case makes one Implement attempt unless `--implement-attempts N` asks for more. This is the size of the run being measured, not a limit on live work (ADR 0034).
 
+Inside an attempt, the verify loop takes `verification.loopTurns` from the repository's configuration, as live does. Unset, it has no turn limit, so a case runs until its checks pass or the run is stopped. Each finished session is printed as progress and recorded in the report with its turns, tool calls and wall time, so a limit can later be set from measurement.
+
 ## Not built yet
 
 - A separate security review and adversarial review, and a rule that every finding is fixed or shown not to be a defect.
