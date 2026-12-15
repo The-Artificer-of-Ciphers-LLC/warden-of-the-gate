@@ -66,6 +66,21 @@ export function nodeRoots(): string[] {
   return [...roots];
 }
 
+/** The system's own command-line tools, read-only, so a check can run what a repository's test suite runs by name (bash -c "ls | grep | wc -l", sh, git):
+ *  /usr/bin and the other system bin directories, /private/var/select (where /bin/sh finds the shell it runs), and, for git and the other developer tools
+ *  /usr/bin forwards to, the active developer directory and the link that selects it. Programs and their data only: none of these holds user files or
+ *  credentials. Without them a test that spawns a tool fails inside the boundary and passes outside it (gsd-core #4869, 2026-12-15). */
+let toolRootsMemo: string[] | undefined;
+export function systemToolRoots(): string[] {
+  if (toolRootsMemo) return toolRootsMemo;
+  const roots = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/share', '/private/var/select', '/private/var/db/xcode_select_link'].filter((p) => existsSync(p));
+  try {
+    const dev = execFileSync('/usr/bin/xcode-select', ['-p'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (dev && existsSync(dev)) { const real = realpath(dev); roots.push(real.endsWith('/Contents/Developer') ? path.dirname(path.dirname(real)) : real); }
+  } catch { /* no developer tools installed: git from /usr/bin is unavailable inside the boundary, as it is outside it */ }
+  return (toolRootsMemo = roots);
+}
+
 function ancestors(paths: string[]): string[] {
   const out = new Set<string>(['/']);
   for (const p of paths) {
@@ -87,8 +102,9 @@ export function buildProfile(spec: ContainmentSpec): string {
     '(allow process-exec)',
     '(allow signal (target self))',
     // stat() (metadata only - no contents, no directory listing) on ancestors of allowed roots: node/npm lstat each path component.
-    ...ancestors([...nodeRoots(), ...ro, ws, scratch]).map((p) => `(allow file-read-metadata (literal ${q(p)}))`),
+    ...ancestors([...nodeRoots(), ...systemToolRoots(), ...ro, ws, scratch]).map((p) => `(allow file-read-metadata (literal ${q(p)}))`),
     ...nodeRoots().map((p) => `(allow file-read* (subpath ${q(p)}))`),
+    ...systemToolRoots().map((p) => `(allow file-read* (subpath ${q(p)}))`),
     ...ro.map((p) => `(allow file-read* (subpath ${q(p)}))`),
     `(allow file-read* (subpath ${q(ws)}))`,
     spec.workspaceWritable ? `(allow file-write* (subpath ${q(ws)}))` : '',

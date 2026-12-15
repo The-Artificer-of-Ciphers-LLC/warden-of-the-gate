@@ -36,14 +36,15 @@ test('baseline separation: fail-before/pass-after is `fixed`; a failure present 
   assert.equal(evidenceFor('feature', compare(c, c), []).sufficient, true); assert.equal(evidenceFor('bug', compare(c, b), []).sufficient, false);
 });
 
-test('a check can run the system shell and its standard tools inside the boundary, as test suites do (bash -c "ls | grep | wc -l")', async (t) => {
+test('a check can run the system shell and its standard tools inside the boundary, as test suites do (bash -c "ls | grep | wc -l", sh, git)', async (t) => {
   const d = proj(BUG_TEST); t.after(() => rmSync(d, { recursive: true, force: true }));
   // Spawned by name through PATH, the way a repository's own test helpers spawn them; each prints what it saw so a failure names the tool.
   const probe = String.raw`const { spawnSync } = require('node:child_process'); const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8' }); return { status: r.status, out: (r.stdout || '').trim(), err: r.error ? r.error.code : (r.stderr || '').trim().slice(0, 200) }; };
-console.log(JSON.stringify({ bash: run('bash', ['-c', "(ls *.js 2>/dev/null || true) | grep -v '^x' | wc -l"]), sh: run('sh', ['-c', 'echo ok']), env: run('env', []).status, uname: run('uname', ['-s']) }));`;
+console.log(JSON.stringify({ bash: run('bash', ['-c', "(ls *.js 2>/dev/null || true) | grep -v '^x' | wc -l"]), sh: run('sh', ['-c', 'echo ok']), env: run('env', []).status, uname: run('uname', ['-s']), git: run('git', ['init', '-q', 'gitprobe']).status === 0 ? run('git', ['-C', 'gitprobe', 'rev-parse', '--is-inside-work-tree']) : run('git', ['init', '-q', 'gitprobe']) }));`;
   const [r] = await runChecks({ workspace: d, revision: 'x', checks: [{ id: 'tools', kind: 'test', command: process.execPath, args: ['-e', probe], timeoutMs: 60_000 }] });
-  const seen = JSON.parse(r.outputTail.trim().split('\n')[0]) as { bash: { status: number; out: string }; sh: { status: number; out: string }; env: number; uname: { status: number; out: string } };
-  assert.deepEqual({ bash: [seen.bash.status, seen.bash.out], sh: [seen.sh.status, seen.sh.out], env: seen.env, uname: [seen.uname.status, seen.uname.out] }, { bash: [0, '1'], sh: [0, 'ok'], env: 0, uname: [0, 'Darwin'] }, r.outputTail);
+  const seen = JSON.parse(r.outputTail.trim().split('\n')[0]) as { bash: { status: number; out: string }; sh: { status: number; out: string }; env: number; uname: { status: number; out: string }; git: { status: number; out: string } };
+  assert.deepEqual({ bash: [seen.bash.status, seen.bash.out], sh: [seen.sh.status, seen.sh.out], env: seen.env, uname: [seen.uname.status, seen.uname.out], git: [seen.git.status, seen.git.out] }, { bash: [0, '1'], sh: [0, 'ok'], env: 0, uname: [0, 'Darwin'], git: [0, 'true'] }, r.outputTail);
+  assert.doesNotMatch(r.outputTail, /Operation not permitted/, 'no tool was refused a read it needs');
 });
 
 test('a timeout is a failure with timedOut recorded, never a pass', async (t) => {
