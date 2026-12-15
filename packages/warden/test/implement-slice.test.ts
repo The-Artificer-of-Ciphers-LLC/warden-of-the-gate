@@ -714,7 +714,7 @@ test('build replay: triage branches to a fix, Implement builds it test-first, an
       writeFileSync(join(ws, 'sum.js'), fixed); return done(RESULT); } });
   const set = { name: 'synthetic', curatedBy: 'test', kind: 'build' as const, repo: { testFiles: { id: 'files', kind: 'test' as const, command: process.execPath, args: ['--test', '{files}'], timeoutMs: 60_000 } },
     cases: [{ id: 'c1', kind: 'build' as const, issue: 7, title: 'sumTo includes n', body: 'sumTo(4) should be 6 (1+2+3) but returns 10.', base, fix, hidden: ['test/hidden.test.js'] }] };
-  const opts = { lookupClone: repo, cfg: wardenCfg(), localModels: ['local-default'], budgets: { triage: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, implement: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, review: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 } }, depsCache: join(root, 'deps'), workRoot: root };
+  const opts = { lookupClone: repo, cfg: wardenCfg(), localModels: ['local-default'], budgets: { triage: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, implement: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, review: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 } }, depsCache: join(root, 'deps'), workRoot: join(root, 'state', 'replay', 'work') };
   const good = await runBuildReplay(set, { ...opts, runner: runner(FIXED) }); const r = good.results[0];
   assert.deepEqual(r.oracle, { base: 'fail', fix: 'pass', valid: true }, 'the real fix\'s test fails at the base and passes at the fix');
   assert.equal(r.triage?.workKind, 'bug'); assert.equal(r.implement?.outcome, 'prepared', JSON.stringify(r.implement)); assert.ok(r.implement?.changed?.includes('sum.js'));
