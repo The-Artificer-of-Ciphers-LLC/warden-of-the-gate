@@ -54,9 +54,12 @@ export interface BuildCase { id: string; kind: 'build'; issue: number; title: st
   /** The hidden files the test check runs (its `{files}`). Absent: all of `hidden`. */ run?: string[] }
 export interface BuildSet { name: string; curatedBy: string; kind: 'build'; repo: BuildRepo; cases: BuildCase[] }
 
+export interface OracleCheck { id: string; exit: number | null; timedOut: boolean; outputTail: string }
 export interface BuildSession { task: string; phase?: string; modelTurns: number; toolCalls: number; wallMs: number; outcome: string; budgetHit?: string }
 export interface BuildResult { id: string; issue: number;
-  oracle: { base: 'fail' | 'pass' | 'error'; fix: 'pass' | 'fail' | 'error'; valid: boolean; why?: string };
+  oracle: { base: 'fail' | 'pass' | 'error'; fix: 'pass' | 'fail' | 'error'; valid: boolean; why?: string;
+    /** What each side's test check printed, so an oracle that does not hold says why (the environment, not the case, is often the cause). */
+    checks?: { base: OracleCheck[]; fix: OracleCheck[] } };
   triage?: { outcome: string; kind?: string; result?: string; workKind?: string; reason?: string };
   implement?: { outcome: string; reason?: string; notice: string; attempts: number; candidate?: string; changed?: string[] };
   hidden?: { pass: boolean; checks: Array<{ id: string; exit: number | null; timedOut: boolean; outputTail: string }> };
@@ -119,14 +122,15 @@ export async function runBuildReplay(set: BuildSet, o: BuildOpts): Promise<Build
       const res: BuildResult = { id: c.id, issue: c.issue, oracle: { base: 'error', fix: 'error', valid: false }, verdict: 'not-counted', sessions, wallMs: 0 };
       const done = () => { res.wallMs = now() - t0; results.push(res); o.onCase?.(res, i + 1, set.cases.length); rmSync(dir, { recursive: true, force: true }); };
       if (await o.stopped?.() || o.signal?.aborted) { res.oracle.why = 'not run: stopped'; done(); continue; }
-      const prepare = prepFor(c.base); const runs = c.run ?? c.hidden;
+      if (!deps.has(c.base)) o.onStage?.(c.id, 'dependencies'); const prepare = prepFor(c.base); const runs = c.run ?? c.hidden;
       // 1. The oracle. Base with ONLY the real fix's tests: they must fail. The real fix: they must pass.
       o.onStage?.(c.id, 'oracle');
       try {
         const fixWs = join(dir, 'fix'); cloneBase(o.lookupClone, fixWs, c.fix); prepare(fixWs);
         const baseWs = join(dir, 'oracle-base'); cloneBase(o.lookupClone, baseWs, c.base); prepare(baseWs); copyPaths(fixWs, baseWs, c.hidden);
-        res.oracle.base = failed(await run(baseWs, 'base+hidden-tests', runs)) ? 'fail' : 'pass';
-        res.oracle.fix = failed(await run(fixWs, 'fix', runs)) ? 'fail' : 'pass';
+        const atBase = await run(baseWs, 'base+hidden-tests', runs); const atFix = await run(fixWs, 'fix', runs);
+        const keep = (rs: CheckResult[]): OracleCheck[] => rs.map((x) => ({ id: x.id, exit: x.code, timedOut: x.timedOut, outputTail: tail(x) }));
+        res.oracle.base = failed(atBase) ? 'fail' : 'pass'; res.oracle.fix = failed(atFix) ? 'fail' : 'pass'; res.oracle.checks = { base: keep(atBase), fix: keep(atFix) };
       } catch (e) { res.oracle.why = `the oracle could not run: ${(e as Error).message}`; done(); continue; }
       res.oracle.valid = res.oracle.base === 'fail' && res.oracle.fix === 'pass';
       if (!res.oracle.valid) { res.oracle.why = res.oracle.base === 'pass' ? 'the real fix\'s tests already pass at the base' : 'the real fix\'s tests do not pass at the real fix'; done(); continue; }
