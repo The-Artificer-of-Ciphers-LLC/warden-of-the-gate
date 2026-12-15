@@ -51,6 +51,34 @@ task-call limits. Follow offsets or narrow searches; an incomplete result is not
 evidence of absence. These tool details are verified for OpenCode 2.4.3, not
 automatically for every accepted 2.x version.
 
+## Build sets (ADR 0037)
+
+A set with `"kind": "build"` runs Warden's own pipeline on past issues instead of
+scoring review comments against curated lines. It needs `--lookup-clone`, and the
+clone must hold every base and fix commit. Each case is an issue as filed (title
+and body), its `base` (the fix's single parent), its `fix`, `hidden` (the test files
+the fix added or changed) and optionally `run` (which of those files to execute).
+
+The set's `repo` block is configuration for the repository: `testFiles`, a check
+whose arguments contain `{files}` (an argument that is exactly `{files}` becomes one
+argument per file; inside a longer argument the files are joined by spaces);
+`testPaths` globs; and optional `checks` and `mutation`.
+
+Per case: the fix's hidden tests must fail on the base and pass on the fix, or the
+case is not counted. Triage reads the issue at the base and gives the work kind.
+Implement runs tests first, freezes them and runs the executor loop under the
+sandbox. Review runs on the candidate. The case passes when the hidden tests pass on
+Warden's candidate; review's verdict is reported beside the score. Stand-ins for a
+live owner's answers are marked `replay-historical` in the ledger. An npm base's
+lockfile is installed once into the state directory's `replay/deps` cache with
+`npm ci --ignore-scripts`. `--implement-attempts N` (default 1) sets how many
+Implement attempts a case gets. The report is written to
+`replay/build-report-<stamp>.json`.
+
+`proof/p7/build-issue-set.ts` builds a local set from
+`proof/p7/candidates/build-issues.json`. It writes the set outside this repository,
+since it holds third-party issue text.
+
 ## Reports and scoring
 
 Saved reports include:

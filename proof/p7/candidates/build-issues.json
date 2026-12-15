@@ -1,0 +1,23 @@
+{
+  "note": "Build replay references (owner direction 2026-12-14): past issues and the commit that fixed each. References only; the issue text is fetched by build-issue-set.ts and written outside this repository. The repo block is how this repository installs dependencies and runs named test files (ADR 0005: repository facts are data, not code).",
+  "repository": "open-gsd/gsd-core",
+  "repo": {
+    "testFiles": { "id": "tests", "kind": "test", "command": "node", "args": ["scripts/run-tests.cjs", "--files={files}"] },
+    "testPaths": ["tests/", "*.test.*", "*.spec.*"]
+  },
+  "cases": [
+    { "issue": 4869, "fix": "62549bf24110ea5981d76d00e2c1f0c7003a27b6" },
+    { "issue": 5004, "fix": "651a960f09bd99cf82d5993ed63b1286a8743f78" },
+    { "issue": 5061, "fix": "6fe6789007ddf479db56560e89468b8dd19ab640" },
+    { "issue": 5189, "fix": "f0f0387ee561fed7516a08986a5a80bb3b760d08" },
+    { "issue": 5451, "fix": "47b5c8f7c46705a1da4bec09c64a9a3619bd0bff" },
+    { "issue": 5553, "fix": "62d741dd44023b5708c57881c66f549dd5297bbe" },
+    { "issue": 5726, "fix": "6ada270a112dfa834976644e89b356a97457e101" },
+    { "issue": 5857, "fix": "61dffee7740282f4ead2c65d8ea7d029e5669a90" },
+    { "issue": 5960, "fix": "5cd3e61bb6b67f6343ca2c78ddb9f73adcde367f" },
+    { "issue": 2856, "fix": "14679b866befb65c1768b085e16f47ad8839e853" },
+    { "issue": 3241, "fix": "58d73dd2206cb6bc76e82061a1327bdf03e356d4" },
+    { "issue": 5560, "fix": "423e63ad448ce1f0db1f949a57f9fbcf95c2cb95" },
+    { "issue": 1451, "fix": "34bc096ec2d111a8dd66712c2ba7315f4633bcd5" }
+  ]
+}

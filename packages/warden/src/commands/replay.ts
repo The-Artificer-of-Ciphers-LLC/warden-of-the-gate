@@ -20,6 +20,8 @@ import type { AgentRunner } from '../runner/agent-runner.ts';
 import { runReplay, validateCases, validateSet } from '../replay/replay.ts';
 import type { CaseValidation, ReplaySet } from '../replay/replay.ts';
 import { SESSION_ATTEMPTS } from '../config/defaults.ts';
+import { runBuildReplay, validateBuildSet } from '../replay/build.ts';
+import type { BuildReport, BuildSet } from '../replay/build.ts';
 import { disputeLine, readDisputeTrial } from '../implement/dispute-trial.ts';
 
 /** `warden replay --set FILE [--runner opencode] [--validate-only] [--split dev|holdout] [--lookup-clone DIR] [--context-pack] [--context-chars N] [--orientation]`: replay a maintainer-curated set against the local model in a SIMULATED repository and print a
@@ -49,7 +51,12 @@ async function replayCommand(c: Ctx, forwarders: Forwarder[], flags: string[]): 
   }
   const file = str(c.flags, 'set'); if (!file || !existsSync(file)) return { code: 2, data: {}, text: 'replay: --set FILE (a replay set JSON) is required' };
   let set: ReplaySet; try { set = JSON.parse(readFileSync(file, 'utf8')) as ReplaySet; } catch (e) { return { code: 2, data: {}, text: `replay: the set is not valid JSON: ${(e as Error).message}` }; }
-  const bad = validateSet(set); if (bad) return { code: 2, data: { problem: bad }, text: `replay: invalid set: ${bad}` };
+  // A build set (kind "build"): past issues run through Triage, Implement and Review, judged by the real fix's hidden tests (src/replay/build.ts).
+  const build = (set as { kind?: string }).kind === 'build' ? (set as unknown as BuildSet) : null;
+  if (build) { const why = validateBuildSet(build); if (why) return { code: 2, data: { problem: why }, text: `replay: invalid build set: ${why}` };
+    if (c.flags['validate-only']) return { code: 0, data: { name: build.name, cases: build.cases.length }, text: `replay: build set "${build.name}": ${build.cases.length} case(s); each case's oracle is checked when it runs` };
+    if (!str(c.flags, 'lookup-clone')) return { code: 2, data: {}, text: 'replay: a build set needs --lookup-clone DIR (a local clone holding every base and fix commit)' }; }
+  const bad = build ? null : validateSet(set); if (bad) return { code: 2, data: { problem: bad }, text: `replay: invalid set: ${bad}` };
   // `--split dev|holdout`: a stable half of the cases (by hash of the case id) for TUNING. A half never reaches the qualification size, so it can never qualify: the
   // honest number comes only from the untouched holdout, run once after tuning.
   const split = str(c.flags, 'split');
@@ -98,6 +105,7 @@ async function replayCommand(c: Ctx, forwarders: Forwarder[], flags: string[]): 
   // `--max-turns` and `--max-wall-seconds` override every task's budget for this replay only.
   const over = (b: { maxToolCalls: number; maxModelTurns: number; wallTimeMs: number }) => ({ ...b, ...(str(c.flags, 'max-turns') ? { maxModelTurns: Number(str(c.flags, 'max-turns')) } : {}), ...(str(c.flags, 'max-wall-seconds') ? { wallTimeMs: Number(str(c.flags, 'max-wall-seconds')) * 1000 } : {}) });
   const taskBudgets = { review: over(budgetsFor(cfg, 'review')), triage: over(budgetsFor(cfg, 'triage')) };
+  if (build) return buildCommand(c, build, { cfg, cfgs, st, runner, stamp, lookupClone: lookupClone!, budgets: { triage: over(budgetsFor(cfg, 'triage')), implement: over(budgetsFor(cfg, 'implement')), review: over(budgetsFor(cfg, 'review')) } });
   const rep = await runReplay(set, { skills: cfgs.skills, record: recorder, uncertain: { option: cfg.review.uncertainFindings, minConfidence: cfg.review.minConfidence }, lookupClone, patchOnly, requireRepoContext, fileInput, contextPack: !!c.flags['context-pack'], orientation: !!c.flags['orientation'], maxContextChars: contextChars, maxPromptChars: promptChars(c.flags), runner, contextFor, localModels: backend === 'broker' ? [selectedModel] : cfg.runtime.modelPool, budgets: taskBudgets.review, taskBudgets, stopped: () => readLocalStop(st).stopped, onCase: (r, done, total) => console.error(`replay ${done}/${total} ${r.id} ${r.outcome}${r.matched !== undefined ? (r.matched ? ' matched' : ' no-match') : r.hits !== undefined ? ` hits ${r.hits}/${r.expected} findings ${r.findings}` : ''}${r.files ? ` files ${r.files.whole} whole ${r.files.patch} patch` : ''}${r.context ? ` context ${r.context.status} ${r.context.items} item(s)` : ''}${r.attempts && r.attempts > 1 ? ` attempts ${r.attempts}` : ''}${r.offDiff ? ` off-diff ${r.offDiff}` : ''}${r.dropped ? ` dropped ${r.dropped}` : ''}`) });
   if (backend === 'broker') { rep.qualification.qualified = false; rep.qualification.reasons.push('broker replay is experimental and cannot qualify an endpoint'); }
   const profile = backend === 'mlx-serve' ? profileOptions(cfg, selectedModel, c.flags).profile ?? null : null;   // the effective profile, window override marked (ADR 0033 d1, d3)
@@ -144,4 +152,16 @@ function perDefect(m: { defectRecall?: { num: number; den: number } | null; find
   const n = m.cleanCaseNits; const w = n?.blockingAgreementWithout;
   const nits = n?.findings ? `\nnits on clean cases, reported apart (the gate figure counts them): ${n.findings} nit finding(s) on ${n.cleanCases} clean case(s), ${n.nitOnlyCases} of which had nits only${w ? `; blocking agreement without them ${w.num} of ${w.den}` : ''}` : '';
   return (parts.length ? `\nper defect: ${parts.join('; ')}` : '') + nits;
+}
+
+/** `warden replay --set BUILD-SET --lookup-clone DIR --runner opencode`: each case is a past issue at the commit before its real fix. The report (instance storage, never the
+ *  repository: it holds third-party text) has, per case, the oracle check, what Triage decided, what Implement did, whether the real fix's hidden tests pass on Warden's
+ *  patch, and what Review said about it; the text holds counts and per-case outcomes only. */
+async function buildCommand(c: Ctx, set: BuildSet, x: { cfg: Parameters<typeof runBuildReplay>[1]['cfg']; cfgs: { skills?: Parameters<typeof runBuildReplay>[1]['skills'] }; st: ReturnType<typeof openStorage>; runner: AgentRunner; stamp: string; lookupClone: string; budgets: Parameters<typeof runBuildReplay>[1]['budgets'] }): Promise<Result> {
+  const ia = str(c.flags, 'implement-attempts'); if (ia !== undefined && !(Number.isInteger(Number(ia)) && Number(ia) >= 1)) return { code: 2, data: {}, text: 'replay: --implement-attempts must be a whole number of at least 1' };
+  const caseLine = (r: BuildReport['results'][number]) => `${r.id} (#${r.issue}): ${r.verdict}${r.oracle.valid ? '' : ` (${r.oracle.why})`}${r.triage ? `; triage ${r.triage.kind ?? '-'}/${r.triage.result ?? r.triage.outcome}${r.triage.workKind ? ` -> ${r.triage.workKind}` : ''}` : ''}${r.implement ? `; implement ${r.implement.outcome}${r.implement.reason ? ` (${r.implement.reason})` : ''}, ${r.implement.attempts} attempt(s)` : ''}${r.hidden ? `; hidden tests ${r.hidden.pass ? 'pass' : 'FAIL'}` : ''}${r.review ? `; review ${r.review.verdict ?? r.review.outcome}, ${r.review.findings} finding(s)` : ''}; ${r.sessions.length} session(s), ${Math.round(r.wallMs / 1000)} s`;
+  const rep = await runBuildReplay(set, { runner: x.runner, lookupClone: x.lookupClone, cfg: x.cfg, skills: x.cfgs.skills, localModels: x.cfg.runtime.modelPool, budgets: x.budgets, depsCache: x.st.path('replay', 'deps'), workRoot: x.st.path('replay', 'work'), ...(str(c.flags, 'implement-attempts') ? { implementAttempts: Number(str(c.flags, 'implement-attempts')) } : {}),
+    stopped: () => readLocalStop(x.st).stopped, onStage: (id, stage) => process.stderr.write(`replay ${id}: ${stage}\n`), onCase: (r, i, n) => process.stderr.write(`replay ${i}/${n} ${caseLine(r)}\n`) });
+  mkdirSync(x.st.path('replay'), { recursive: true, mode: 0o700 }); const out = x.st.path('replay', `build-report-${x.stamp}.json`); x.st.writeJson(out, { ...rep, model: x.cfg.runtime.modelPool[0], ...(x.runner.observedVersion ? { harnessVersion: x.runner.observedVersion } : {}) });
+  return { code: 0, data: { ...rep, reportFile: out } as unknown as Record<string, unknown>, text: `replay build "${rep.set}": ${rep.cases} case(s); ${rep.counted} with a valid oracle; ${rep.built} built a patch; ${rep.passed} pass the real fix's hidden tests\n${rep.notes.join('\n')}${rep.results.map((r) => `\n  ${caseLine(r)}`).join('')}\nreport: ${out}` };
 }

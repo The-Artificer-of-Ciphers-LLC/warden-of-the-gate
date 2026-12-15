@@ -430,3 +430,47 @@ test('a case may name its tier, regression or capability; anything else is refus
   const rep = await runReplay(s, o(new Model(smart))); const byId = new Map(rep.results.map((r) => [r.id, r.tier]));
   assert.equal(byId.get(a.id), 'regression'); assert.equal(byId.get(b.id), 'capability'); assert.ok(rep.results.filter((r) => r.id !== a.id && r.id !== b.id).every((r) => !('tier' in r)), 'a case with no tier gets none');
 });
+
+// Build replay (owner direction 2026-12-14): past issues run through Triage, Implement and Review, judged by the real fix's hidden tests.
+test('build replay: a set must say how to run named test files, give full commits, and name the real fix\'s tests', async () => {
+  const { validateBuildSet } = await import('../src/replay/build.ts');
+  const repo = { testFiles: { id: 'files', kind: 'test', command: 'node', args: ['--test', '{files}'] } };
+  const c = { id: 'i1', kind: 'build', issue: 1, title: 't', body: 'b', base: 'a'.repeat(40), fix: 'b'.repeat(40), hidden: ['test/x.test.js'] };
+  assert.equal(validateBuildSet({ name: 's', curatedBy: 'm', kind: 'build', repo, cases: [c] }), null);
+  assert.match(validateBuildSet({ name: 's', curatedBy: 'm', kind: 'build', repo: { testFiles: { ...repo.testFiles, args: ['--test'] } }, cases: [c] })!, /\{files\}/);
+  assert.match(validateBuildSet({ name: 's', curatedBy: 'm', kind: 'build', repo, cases: [{ ...c, hidden: [] }] })!, /no test file/);
+  assert.match(validateBuildSet({ name: 's', curatedBy: 'm', kind: 'build', repo, cases: [{ ...c, base: 'abc' }] })!, /full base and fix/);
+  assert.match(validateBuildSet({ name: 's', curatedBy: 'm', kind: 'build', repo, cases: [{ ...c, hidden: ['../x.test.js'] }] })!, /relative/);
+});
+
+test('build replay: Triage decides the branch: a likely bug is a fix, a feature or enhancement is a build, anything else stops at Triage', async () => {
+  const { workKindFromTriage } = await import('../src/replay/build.ts');
+  assert.equal(workKindFromTriage({ kind: 'bug', outcome: 'likely-bug' }), 'bug');
+  assert.equal(workKindFromTriage({ kind: 'feature', outcome: 'feature-proposal' }), 'feature');
+  assert.equal(workKindFromTriage({ kind: 'enhancement', outcome: 'feature-proposal' }), 'enhancement');
+  for (const t of [{ kind: 'bug', outcome: 'needs-info' }, { kind: 'question', outcome: 'not-actionable' }, { kind: 'other', outcome: 'escalate' }] as const) assert.equal(workKindFromTriage(t), null);
+});
+
+test('a check names the test files it runs with {files}: one argument per file, or joined inside a longer argument; a check without it is unchanged', async () => {
+  const { withFiles } = await import('../src/verify/executor.ts');
+  const [a, b, c] = withFiles([{ id: 'a', kind: 'test', command: 'node', args: ['--test', '{files}'] }, { id: 'b', kind: 'test', command: 'node', args: ['run.cjs', '--files={files}'] }, { id: 'c', kind: 'lint', command: 'eslint', args: ['.'] }], ['t/x.test.js', 't/y.test.js']);
+  assert.deepEqual(a.args, ['--test', 't/x.test.js', 't/y.test.js']); assert.deepEqual(b.args, ['run.cjs', '--files=t/x.test.js t/y.test.js']); assert.deepEqual(c.args, ['.']);
+});
+
+test('dependencies are installed once per lockfile from the base revision, outside the workspace, and linked into each checkout where git ignores the link', async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync, mkdirSync, lstatSync, readFileSync: rf } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const { git, cloneBase, changes } = await import('../src/git/workspace.ts'); const { prepareDeps, linkDeps } = await import('../src/verify/prepare.ts');
+  const root = mkdtempSync(join(tmpdir(), 'warden-deps-')); t.after(() => rmSync(root, { recursive: true, force: true }));
+  const src = join(root, 'src'); git(null, ['init', '-q', '-b', 'main', src]); writeFileSync(join(src, 'package.json'), '{"name":"x"}'); writeFileSync(join(src, '.gitignore'), '');
+  const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' };
+  git(src, ['add', '-A']); git(src, ['commit', '-q', '-m', 'no lock'], { env: id }); const noLock = git(src, ['rev-parse', 'HEAD']).trim();
+  writeFileSync(join(src, 'package-lock.json'), '{"lockfileVersion":3}'); git(src, ['add', '-A']); git(src, ['commit', '-q', '-m', 'lock'], { env: id }); const base = git(src, ['rev-parse', 'HEAD']).trim();
+  let installs = 0; const install = (d: string) => { installs++; mkdirSync(join(d, 'node_modules', 'dep'), { recursive: true }); writeFileSync(join(d, 'node_modules', 'dep', 'index.js'), 'module.exports = 1;'); };
+  const cache = { root: join(root, 'cache'), install };
+  assert.equal(prepareDeps(src, noLock, cache).prep, null, 'no recognised lockfile: nothing is installed, and it says so');
+  const a = prepareDeps(src, base, cache); const b = prepareDeps(src, base, cache); assert.ok(a.prep); assert.equal(installs, 1, 'one install per lockfile'); assert.match(b.note, /reused/);
+  const ws = join(root, 'ws'); cloneBase(src, ws, base); linkDeps(ws, a.prep!);
+  assert.ok(lstatSync(join(ws, 'node_modules')).isSymbolicLink()); assert.equal(rf(join(ws, 'node_modules', 'dep', 'index.js'), 'utf8'), 'module.exports = 1;');
+  assert.deepEqual(changes(ws, base), [], 'the link is never a change, a test or a patch');
+});

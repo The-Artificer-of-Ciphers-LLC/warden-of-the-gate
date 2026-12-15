@@ -697,3 +697,31 @@ test('a Rework session that hits a budget ends as timed-out or budget-exhausted:
     assert.equal(git(s.bare, ['rev-parse', `refs/heads/warden/bug-${s.n}`]).trim(), before);
   }
 });
+
+// Build replay (owner direction 2026-12-14): a past issue at the commit before its real fix goes through the LIVE Triage, Implement and Review, and is judged by the real
+// fix's own tests, held back from every session and run by the real executor on Warden's patch.
+test('build replay: triage branches to a fix, Implement builds it test-first, and the real fix\'s hidden tests decide pass or fail on Warden\'s patch', async (t) => {
+  const { runBuildReplay } = await import('../src/replay/build.ts'); const { wardenCfg } = await import('./helpers.ts');
+  const root = mkdtempSync(join(tmpdir(), 'warden-buildrp-')); t.after(() => rmSync(root, { recursive: true, force: true })); const repo = join(root, 'repo');
+  const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' };
+  git(null, ['init', '-q', '-b', 'main', repo]); writeFileSync(join(repo, 'sum.js'), BUGGY); git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'base'], { env: id }); const base = git(repo, ['rev-parse', 'HEAD']).trim();
+  const HIDDEN = "const { test } = require('node:test'); const assert = require('node:assert'); const { sumTo } = require('../sum.js'); test('sumTo(5) is 1+2+3+4', () => assert.strictEqual(sumTo(5), 10));\n";
+  mkdirSync(join(repo, 'test')); writeFileSync(join(repo, 'test/hidden.test.js'), HIDDEN); writeFileSync(join(repo, 'sum.js'), FIXED); git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'fix'], { env: id }); const fix = git(repo, ['rev-parse', 'HEAD']).trim();
+  const triage = { kind: 'bug', outcome: 'likely-bug', summary: 'sumTo includes n', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'sumTo(4) returns 10, not 6.' }] };
+  const runner = (fixed: string): AgentRunner => ({ name: 'fake', pinnedVersion: '0', preflight: async () => GOOD,
+    async run(req: SessionRequest) { if (req.task === 'triage') return done(triage); if (req.task === 'review') return done({ verdict: 'no findings', findings: [] });
+      const phase = phaseOf(req); const ws = req.workspace!.dir; if (phase === 'test') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), TEST); return done({ summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] }); }
+      writeFileSync(join(ws, 'sum.js'), fixed); return done(RESULT); } });
+  const set = { name: 'synthetic', curatedBy: 'test', kind: 'build' as const, repo: { testFiles: { id: 'files', kind: 'test' as const, command: process.execPath, args: ['--test', '{files}'], timeoutMs: 60_000 } },
+    cases: [{ id: 'c1', kind: 'build' as const, issue: 7, title: 'sumTo includes n', body: 'sumTo(4) should be 6 (1+2+3) but returns 10.', base, fix, hidden: ['test/hidden.test.js'] }] };
+  const opts = { lookupClone: repo, cfg: wardenCfg(), localModels: ['local-default'], budgets: { triage: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, implement: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, review: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 } }, depsCache: join(root, 'deps'), workRoot: root };
+  const good = await runBuildReplay(set, { ...opts, runner: runner(FIXED) }); const r = good.results[0];
+  assert.deepEqual(r.oracle, { base: 'fail', fix: 'pass', valid: true }, 'the real fix\'s test fails at the base and passes at the fix');
+  assert.equal(r.triage?.workKind, 'bug'); assert.equal(r.implement?.outcome, 'prepared', JSON.stringify(r.implement)); assert.ok(r.implement?.changed?.includes('sum.js'));
+  assert.equal(r.verdict, 'passed'); assert.equal(r.hidden?.pass, true); assert.equal(r.review?.outcome, 'accepted', JSON.stringify(r.review)); assert.equal(good.passed, 1);
+  assert.deepEqual(r.sessions.map((x) => x.task), ['triage', 'implement', 'implement', 'review'], 'every session is measured, none capped');
+  // A patch that makes Warden's own test pass but is still wrong for the case the real fix tested: the hidden test catches it.
+  const NARROW = 'exports.sumTo = (n) => (n === 4 ? 6 : n * (n + 1) / 2);\n';
+  const bad = await runBuildReplay(set, { ...opts, runner: runner(NARROW) });
+  assert.equal(bad.results[0].implement?.outcome, 'prepared'); assert.equal(bad.results[0].verdict, 'failed'); assert.equal(bad.passed, 0);
+});

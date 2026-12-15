@@ -36,6 +36,14 @@ export async function runChecks(o: ExecutorOpts): Promise<CheckResult[]> {
   return out;
 }
 
+/** A check may name the test files it runs with `{files}` (per repository, ADR 0005): an argument that is exactly `{files}` becomes one argument per file, and `{files}`
+ *  inside a longer argument becomes the files joined by spaces (a runner that takes them as one argument). Without the placeholder a check is unchanged.
+ *  This is how a repository whose whole suite is too long to run on every loop turn still has the executor run exactly the tests in question. */
+export const FILES_TOKEN = '{files}';
+export function withFiles(checks: readonly Check[], files: readonly string[]): Check[] {
+  return checks.map((c) => (c.args.some((a) => a.includes(FILES_TOKEN)) ? { ...c, args: c.args.flatMap((a) => (a === FILES_TOKEN ? [...files] : [a.split(FILES_TOKEN).join(files.join(' '))])) } : c));
+}
+
 export type Relation = 'passes-both' | 'fixed' | 'regression' | 'baseline-failure-persists' | 'baseline-missing';
 /** Baseline separation: what the candidate changed relative to the base, per check. A failure that also fails on the base is a baseline failure, never
  *  blamed on the candidate; `fixed` is the fail-before/pass-after evidence a bug fix needs. */
