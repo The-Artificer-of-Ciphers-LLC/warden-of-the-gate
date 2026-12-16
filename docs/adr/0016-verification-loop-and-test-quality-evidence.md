@@ -66,6 +66,17 @@ The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests di
 - New `.github/warden.yml` keys: `verification.testPaths`, `verification.loopTurns`, `verification.mutation` (tool and scope; on where a tool exists), `verification.holdouts` (pilot flag; contents stay in the operator store). Schemas and pinned defaults follow ADR 0005.
 - What remains for a human or AI reviewer: special-casing that defeats properties and mutants, spec misreadings the maintainer did not catch in the contract, and anything at a boundary (ADR 0015).
 
+## Candidate measurements (2026-12-16): stale proof and unsupported claims in the PR description
+
+Proposed, not applied. Source: [Chin and Chin, "Warning: This Pull Request Contains Graphic Content"](../research/TALK-CHIN-WARNING-THIS-PULL-REQUEST-CONTAINS-GRAPHIC-CONTENT.md), read from the video description and the authors' own pages; the transcript was not obtained. Their figures come from their own benchmark of 61 pull requests with no held-out set, written for paid frontier models, and are not a measurement of Warden.
+
+Two questions Warden could answer from its own records, neither a requirement:
+
+- **Stale proof.** How often does a factory PR description present a check as passing on a head that changed afterwards? The description shows proof from the executor record (PRD §5 Implement); it does not say whether that run covered the final edit. If the rate is not zero, the description would say "passed on an earlier head" and list edits no run saw.
+- **Unsupported sentences.** How many sentences in a factory PR body are contradicted by, or not established by, the recorded evidence? A deterministic check would count them before any rule is written.
+
+Both read existing factory PRs and replay records, need no model call, and add no cap, gate or limit.
+
 ## Related
 
 - [ADR 0006](0006-agentrunner-adapter-seam.md): the orchestrator, not the harness, owns completion
