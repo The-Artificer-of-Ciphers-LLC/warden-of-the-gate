@@ -21,6 +21,46 @@ test('scan hits become major findings with a path and a line; non-test and clean
 
 const GOOD: PreflightReport = { ok: true, resolvedModel: 'm', isolation: 'seatbelt', failures: [] };
 const done = (o: unknown): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 1, modelTurns: 1, wallMs: 5 } });
+test('a literal shared by code and test is advisory, while a reviewer finding still blocks', async (t) => {
+  const world = new FakeWorld(); const n = world.addIssue({ isPr: true, title: 'Exclude knowledge-base.md', author: 'outside' });
+  world.issues.get(n)!.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [
+    { path: 'src/a.js', status: 'modified', patch: patch("if (name === 'knowledge-base.md') return;") },
+    { path: 'test/a.test.js', status: 'modified', patch: patch("check('knowledge-base.md');") },
+  ] };
+  const dir = mkdtempSync(join(tmpdir(), 'warden-special-advice-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = async (finding: boolean) => {
+    let s: string | null = null; const kv: ReviewKV = { read: () => (s ? JSON.parse(s) as ReviewRecord : null), write: (_i, r) => { s = JSON.stringify(r); } };
+    const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async (req) => {
+      const prompt = require_('node:fs').readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8');
+      assert.match(prompt, /advisory/i); assert.match(prompt, /knowledge-base\.md/);
+      return done(finding ? { verdict: 'changes needed', findings: [{ id: 'real', severity: 'major', path: 'src/a.js', line: 1, rationale: 'A real defect', correction: 'Fix it' }] } : { verdict: 'no findings', findings: [] });
+    } };
+    return runReview({ store: world.view('operator'), item: n, runner, kv, cfg: { maxAttempts: 1, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir }, stopped: () => false });
+  };
+  const clean = await run(false);
+  assert.equal(clean.marker?.verdict, 'no findings');
+  assert.deepEqual(clean.marker?.findings, []);
+  const real = await run(true);
+  assert.equal(real.marker?.verdict, 'changes needed');
+  assert.deepEqual(real.marker?.findings.map((f) => f.id), ['real']);
+});
+
+test('a cached automatic special-case finding is re-reviewed under the advisory rule', async (t) => {
+  const world = new FakeWorld(); const n = world.addIssue({ isPr: true, title: 'Exclude knowledge-base.md', author: 'outside' });
+  world.issues.get(n)!.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [
+    { path: 'src/a.js', status: 'modified', patch: patch("if (name === 'knowledge-base.md') return;") },
+    { path: 'test/a.test.js', status: 'modified', patch: patch("check('knowledge-base.md');") },
+  ] };
+  const dir = mkdtempSync(join(tmpdir(), 'warden-special-stale-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let record: ReviewRecord = { v: 1, item: n, attempts: { used: 1 }, marker: { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', acceptedAt: '2026-01-01', verdict: 'changes needed', findings: [{ id: 'test-scan-special-case-1', severity: 'major', path: 'src/a.js', line: 1, rationale: 'old automatic match', correction: 'change code' }] }, card: null, log: [] };
+  const kv: ReviewKV = { read: () => structuredClone(record), write: (_i, r) => { record = structuredClone(r); } };
+  let calls = 0; const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async () => { calls++; return done({ verdict: 'no findings', findings: [] }); } };
+  const result = await runReview({ store: world.view('operator'), item: n, runner, kv, cfg: { maxAttempts: 3, budgets: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, localModels: ['m'], expectedModel: 'm', packetRoot: dir }, stopped: () => false });
+  assert.equal(result.kind, 'accepted');
+  assert.equal(result.marker?.verdict, 'no findings');
+  assert.equal(calls, 1);
+});
+
 test('a clean model verdict still becomes changes needed when the test diff has a hit; the next delta review does not ask the model about scan findings', async (t) => {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });
   const pr = world.issues.get(n)!; pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [{ path: 'test/a.test.js', status: 'modified', patch: patch("test.skip('x', () => {});") }, { path: 'src/a.js', status: 'modified', patch: patch('x') }] };
@@ -55,7 +95,7 @@ test('ADR 0016 on a contributor PR (opt-in): a surviving mutant is a major findi
 });
 const require_ = (m: string) => (process as unknown as { getBuiltinModule: (n: string) => typeof import('node:fs') }).getBuiltinModule(m);
 
-test('W-38: the review adds a special-casing finding for a branch on a test input and, for a factory PR, a planning-document finding unless the issue asked; both are scan findings recomputed from the diff', async (t) => {
+test('W-38: a literal match is advisory; a factory planning-document finding remains unless the issue asked', async (t) => {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'warden-factory' });
   const pr = world.issues.get(n)!; const hk = (...l: string[]) => `@@ -1,3 +1,${l.length} @@\n${l.join('\n')}`;
   pr.pull = { head: 'a1b2c3d4e5f6', base: 'base000000aa', ci: 'passing', files: [
@@ -68,9 +108,9 @@ test('W-38: the review adds a special-casing finding for a branch on a test inpu
     const runner: AgentRunner = { name: 'fake', pinnedVersion: '0', preflight: async () => GOOD, run: async () => done({ verdict: 'no findings', findings: [] }) };
     return runReview({ store: world.view('operator'), item: n, runner, kv, cfg, stopped: () => false }); };
   const ids = async (extra: Record<string, unknown>) => (await run(extra)).marker?.findings.map((f) => f.id);
-  assert.deepEqual(await ids({}), ['test-scan-special-case-1'], 'no factory identities configured: only the special-casing check');
-  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'] }), ['test-scan-special-case-1', 'test-scan-planning-doc-1']);
-  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'], planningDocsAsked: () => true }), ['test-scan-special-case-1']);
+  assert.deepEqual(await ids({}), [], 'a literal match is not itself a finding');
+  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'] }), ['test-scan-planning-doc-1']);
+  assert.deepEqual(await ids({ factoryLogins: ['warden-factory'], planningDocsAsked: () => true }), []);
 });
 test('ADR 0017 (W-35): a new test file for code that already has a test home is a scan finding on the accepted review; the same change with the case in the existing file is clean; an unknown home says nothing', async (t) => {
   const world = new FakeWorld(); world.clock = Date.parse('2026-11-18T12:00:00Z'); const n = world.addIssue({ isPr: true, title: 'p', author: 'outside' });

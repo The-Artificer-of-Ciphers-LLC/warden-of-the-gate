@@ -62,8 +62,14 @@ const ASSERT = /\b(assert(\.\w+)?|expect|should|t\.(is|equal|deepEqual|ok|truthy
 const firstNumber = (l: string): number | null => { const m = l.match(/(\d+(?:\.\d+)?(?:e-?\d+)?)/i); return m ? Number(m[1]) : null; };
 /** A changed line pair (removed, added) that mentions `word` and whose first number went UP. */
 const raised = (del: string[], add: string[], word: RegExp): string | null => { for (const a of add) { if (!word.test(a)) continue; const n = firstNumber(a.replace(/^\+/, '')); for (const d of del) { if (!word.test(d)) continue; const m = firstNumber(d.replace(/^-/, '')); if (n !== null && m !== null && n > m) return `${d.slice(1).trim()} -> ${a.slice(1).trim()}`; } } return null; };
+const namedTest = (line: string): string | undefined => line.match(/^[+-]\s*(?:test|it)\s*\(\s*(['"])((?:\\.|(?!\1)[^\\])*)\1\s*,/)?.[2];
 export function detectWeakening(files: PatchFile[], deleted: string[] = [], testGlobs: readonly string[] = DEFAULT_TEST_PATHS): Weakening[] {
   const out: Weakening[] = [];
+  const addedTests = new Map<string, number>();
+  for (const f of files.filter((x) => isTest(x.path))) for (const line of f.patch.split('\n')) {
+    if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    const name = namedTest(line); if (name !== undefined) addedTests.set(name, (addedTests.get(name) ?? 0) + 1);
+  }
   for (const p of deleted) if (isTestPath(p, testGlobs)) { const base = p.split('/').pop(); const moved = files.find((f) => f.path.split('/').pop() === base && !isTestPath(f.path, testGlobs)); if (moved) out.push({ path: p, kind: 'test-moved', detail: `a test file now lives outside the configured test paths: ${moved.path}` }); }
   for (const p of deleted) if (isTest(p)) out.push({ path: p, kind: 'test-removed', detail: 'a test file was deleted' });
   for (const f of files) {
@@ -72,6 +78,12 @@ export function detectWeakening(files: PatchFile[], deleted: string[] = [], test
       const skip = add.find((l) => /\b(it|test|describe)\.(skip|todo)\b|\bx(it|describe)\s*\(|\bskip\s*:\s*true/.test(l)); if (skip) out.push({ path: f.path, kind: 'skipped-test', detail: skip.slice(1).trim() });
       const removed = del.filter((l) => ASSERT.test(l)).length; const added = add.filter((l) => ASSERT.test(l)).length;
       if (removed > added) out.push({ path: f.path, kind: 'removed-assertions', detail: `${removed} assertion line(s) removed, ${added} added` });
+      for (const line of del) {
+        const name = namedTest(line); if (name === undefined) continue;
+        const remaining = addedTests.get(name) ?? 0;
+        if (remaining) addedTests.set(name, remaining - 1);
+        else out.push({ path: f.path, kind: 'test-removed', detail: `named test case removed: ${name}` });
+      }
       const only = add.find((l) => /\b(it|test|describe|context)\.only\b|\b(fit|fdescribe)\s*\(/.test(l)); if (only) out.push({ path: f.path, kind: 'focused-test', detail: only.slice(1).trim() });
       const tol = raised(del, add, /tolerance|delta|epsilon|closeTo|precision|approx/i); if (tol) out.push({ path: f.path, kind: 'tolerance-widened', detail: tol });
     }

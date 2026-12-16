@@ -46,9 +46,14 @@ For an npm repository, the base's lockfile is installed once into a cache with `
 
 ### Attempts
 
-Live Implement has no attempt cap. In replay a model that fails the same way would retry without end, so a case makes one Implement attempt unless `--implement-attempts N` asks for more. This is the size of the run being measured, not a limit on live work (ADR 0034).
+Like live Implement, replay has no attempt cap by default. An operator can explicitly set `--implement-attempts N` for a bounded experiment; that limit is part of the run being measured, not a limit on live work (ADR 0034).
 
 Inside an attempt, the verify loop takes `verification.loopTurns` from the repository's configuration, as live does. Unset, it has no turn limit, so a case runs until its checks pass or the run is stopped. Each finished session is printed as progress and recorded in the report with its turns, tool calls and wall time, so a limit can later be set from measurement.
+
+Replay records repeated failure states without stopping the attempt or changing
+the configured reasoning effort. This deliberately differs from live
+Implement's loop intervention, so the replay measures work without that
+intervention and reports the observed repeats.
 
 ## Not built yet
 

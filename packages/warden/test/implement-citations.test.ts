@@ -69,6 +69,17 @@ test('the Implement result schema accepts a well-formed citations field and reje
   }
 });
 
+test('fix responses require an approach and danger assessment unless they dispute a frozen test', () => {
+  assert.equal(validate(implFixSchema, BODY).ok, true);
+  assert.equal(validate(implFixSchema, { summary: 'disputed', testDispute: { path: 'test/a.test.js', reason: 'contradicts the issue' } }).ok, true);
+  for (const value of [
+    { summary: 'fixed' },
+    { summary: 'fixed', approach: 'changed the condition' },
+    { summary: 'fixed', danger: BODY.danger },
+    { summary: 'fixed', testDispute: { path: 'test/a.test.js' } },
+  ]) assert.equal(validate(implFixSchema, value).ok, false, JSON.stringify(value));
+});
+
 test('a pinned spec resolves only while it hashes to its digest; a missing, malformed or altered pin yields an unavailable reason, and every spec citation then fails with it', () => {
   const p = pinSpec('Import files', SPEC); assert.ok(p.sha256.length === 64);
   const ok = pinnedSpecSources(p); assert.ok('spec' in ok); assert.equal(resolveCitations([{ kind: 'spec', ref: 'Rows with a blank id are skipped, not failed.' }], { ...SOURCES, spec: ok.spec }).ok, true);

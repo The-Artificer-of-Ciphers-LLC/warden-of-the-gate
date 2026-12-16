@@ -229,6 +229,19 @@ test('resolve asks again while OpenCode is still loading, and refuses when it ne
   assert.equal(r3.ok, false); assert.equal(wrong.calls(), 1, 'a substitution fails on the first reading, without waiting');
 });
 
+test('default startup waits for a provider even after a minute', async (t) => {
+  let timeCalls = 0; t.mock.method(Date, 'now', () => timeCalls++ === 0 ? 0 : 61_000);
+  let calls = 0;
+  const server = { api: async (_method: string, p: string) => {
+    if (p === '/api/provider') return ++calls === 1 ? ok200([]) : ok200([provider()]);
+    return calls === 1 ? ok200(null) : ok200(model());
+  } };
+  const runner = new OpenCodeRunner({ modelId: MODEL });
+  const resolve = (runner as unknown as { resolve(s: unknown): Promise<{ ok: boolean }> }).resolve.bind(runner);
+  assert.equal((await resolve(server)).ok, true);
+  assert.equal(calls, 2);
+});
+
 test('the generated OpenCode config registers only Warden\'s mlx-serve provider and denies OpenCode\'s own Ollama provider', () => {
   const cfg = (new OpenCodeRunner({ modelId: MODEL, contextLimit: 1048576 }) as unknown as { config(): any }).config();
   assert.equal(LOCAL_PROVIDER_ID, 'mlx-serve'); assert.equal(cfg.model, `mlx-serve/${MODEL}`);

@@ -159,13 +159,16 @@ export interface RunResult {
 }
 
 /** Long-lived contained process (e.g. a harness server). Caller owns lifecycle; kill the process group. */
-export function spawnContained(spec: ContainmentSpec, cmd: string, args: string[], opts: { cwd?: string; backend?: Backend } = {}) {
+export function spawnContained(spec: ContainmentSpec, cmd: string, args: string[], opts: { cwd?: string; backend?: Backend; timeoutMs?: number } = {}) {
   const backend = opts.backend ?? defaultBackend();
   const profileDir = mkdtempSync(path.join(realpath(os.tmpdir()), 'warden-sb-'));
   const profilePath = path.join(profileDir, 'profile.sb');
   writeFileSync(profilePath, backend.profile(spec), { mode: 0o600 });
+  // When timeoutMs is 0 or very small, do not detach so the process stays foreground
+  // and is not subject to OpenCode's default 120s backgrounding.
+  const noDetach = !!opts.timeoutMs && opts.timeoutMs > 0 ? true : false;
   const child = spawn(backend.sandboxExec, ['-f', profilePath, cmd, ...args], {
-    cwd: opts.cwd ?? realpath(spec.workspace), env: { ...containedEnv(spec) }, stdio: ['ignore', 'pipe', 'pipe'], detached: true,
+    cwd: opts.cwd ?? realpath(spec.workspace), env: { ...containedEnv(spec) }, stdio: ['ignore', 'pipe', 'pipe'], detached: noDetach,
   });
   child.on('close', () => rmSync(profileDir, { recursive: true, force: true }));
   return child;
@@ -183,24 +186,26 @@ export function runContained(
   writeFileSync(profilePath, backend.profile(spec), { mode: 0o600 });
   const started = Date.now();
   const maxBytes = opts.maxBytes ?? Infinity;
+  // When timeoutMs is 0, do not set a timer and do not detach, so the process
+  // runs foreground and is not subject to OpenCode's default 120s backgrounding.
+  // When timeoutMs is set and > 0, detach so the process group can be killed on timeout.
+  const noDetach = opts.timeoutMs === 0 ? false : true;
+  const timer = opts.timeoutMs && opts.timeoutMs > 0
+    ? setTimeout(() => {
+        timedOut = true;
+        try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
+      }, opts.timeoutMs)
+    : undefined;
+  const child = spawn(backend.sandboxExec, ['-f', profilePath, cmd, ...args], {
+    cwd: opts.cwd ?? realpath(spec.workspace),
+    env: containedEnv(spec),
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: noDetach,
+  });
+  let stdout = '';
+  let stderr = '';
+  let timedOut = false;
   return new Promise((resolve) => {
-    const child = spawn(backend.sandboxExec, ['-f', profilePath, cmd, ...args], {
-      cwd: opts.cwd ?? realpath(spec.workspace),
-      env: containedEnv(spec),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true, // own process group so the whole tree can be killed on timeout
-    });
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-    child.stdout.on('data', (d) => { if (stdout.length < maxBytes) stdout += d; });
-    child.stderr.on('data', (d) => { if (stderr.length < maxBytes) stderr += d; });
-    const timer = opts.timeoutMs
-      ? setTimeout(() => {
-          timedOut = true;
-          try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* already gone */ }
-        }, opts.timeoutMs)
-      : undefined;
     child.on('close', (code, signal) => {
       if (timer) clearTimeout(timer);
       try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* group already gone */ }

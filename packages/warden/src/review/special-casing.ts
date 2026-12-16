@@ -1,11 +1,9 @@
 import type { PullFile } from '../github/store.ts';
-import type { Finding } from './schema.ts';
 import { DEFAULT_TEST_PATHS, isTestPath } from '../verify/frozen.ts';
-import { SCAN_PREFIX } from './test-scan.ts';
 
 /** PRD section 5 Review [S] (decided 2026-11-26): Review checks the implementation, not only its tests, for special-casing: code that branches on a literal identifier, property name, file name or test input so a check passes
  *  (Sumner's example: any object reading a property named `archive` treated as using one API). This is the deterministic part: an ADDED branch on a literal that is also an input of a test the same change adds, where the
- *  literal is not already part of the code's own vocabulary in that hunk. The model is asked about the same thing (`special-casing` in the rule table, judgment); this finding does not depend on it. */
+ *  literal is not already part of the code's own vocabulary in that hunk. A match is advisory: a legitimate requirement can name the same literal. */
 const STR = `'((?:\\\\.|[^'\\\\])*)'|"((?:\\\\.|[^"\\\\])*)"|\`([^\`$]*)\``;
 const LIT = `(?:${STR}|(-?\\d+(?:\\.\\d+)?))`;
 const COMPARES = [new RegExp(`[!=]==?\\s*${LIT}`, 'g'), new RegExp(`${LIT}\\s*[!=]==?`, 'g'), new RegExp(`\\bcase\\s+${LIT}\\s*:`, 'g'), new RegExp(`\\.(?:includes|startsWith|endsWith|has|equals)\\(\\s*${LIT}`, 'g')];
@@ -34,11 +32,12 @@ function branchLiterals(line: string): string[] {
   return out.filter(usable);
 }
 
-export function specialCaseFindings(files: readonly PullFile[], testGlobs: readonly string[] = DEFAULT_TEST_PATHS): Finding[] {
+export interface SpecialCaseSignal { path: string; line: number; literal: string }
+export function specialCaseSignals(files: readonly PullFile[], testGlobs: readonly string[] = DEFAULT_TEST_PATHS): SpecialCaseSignal[] {
   const inputs = new Set<string>();
   for (const f of files) if (isTestPath(f.path, testGlobs)) for (const l of (f.patch ?? '').split('\n')) if (l.startsWith('+') && !l.startsWith('+++')) for (const v of literals(l.slice(1))) if (usable(v)) inputs.add(v);
   if (!inputs.size) return [];
-  const out: Finding[] = [];
+  const out: SpecialCaseSignal[] = [];
   for (const f of files) {
     if (!CODE.test(f.path) || isTestPath(f.path, testGlobs) || !f.patch) continue;
     const rows: Array<{ k: '+' | '-' | ' '; t: string; n: number }> = []; let n = 0;
@@ -54,9 +53,7 @@ export function specialCaseFindings(files: readonly PullFile[], testGlobs: reado
       if (r.k !== '+') continue;
       const hit = branchLiterals(r.t).find((v) => inputs.has(v) && !vocab.has(v) && !seen.has(v)); if (hit === undefined) continue;
       seen.add(hit);
-      out.push({ id: `${SCAN_PREFIX}special-case-${out.length + 1}`, severity: 'major', path: f.path, line: r.n,
-        rationale: `Special-casing (PRD section 5 Review): this added branch compares against the literal "${hit}", which is also an input of a test this change adds. Code that branches on a test input so a check passes is a finding even when every test passes.`,
-        correction: 'Replace the branch with the general rule the issue states, or have the issue name this value as a requirement.' });
+      out.push({ path: f.path, line: r.n, literal: hit });
     }
   }
   return out;

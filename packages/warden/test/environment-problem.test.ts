@@ -22,7 +22,7 @@ import { investigationSchema } from '../src/replay/investigation.ts';
 const MINIMAL: Array<[string, object, unknown]> = [
   ['triage', triageResultSchema, { kind: 'question', outcome: 'needs-info', summary: 's' }], ['review', reviewResultSchema, { verdict: 'no findings', findings: [] }], ['retro', retroResultSchema, { proposals: [] }],
   ['rework', reworkResultSchema, { summary: 's', addressed: [] }], ['implement', implResultSchema, { summary: 's', approach: 'a', danger: { door: 'two-way', blastRadius: 'b', why: 'w' } }],
-  ['implement test session', implTestSchema, { summary: 's' }], ['implement fix session', implFixSchema, { summary: 's' }], ['investigation', investigationSchema, { summary: 's', hypotheses: [], probes: [] }],
+  ['implement test session', implTestSchema, { summary: 's' }], ['implement fix session', implFixSchema, { summary: 's', approach: 'a', danger: { door: 'two-way', blastRadius: 'b', why: 'w' } }], ['investigation', investigationSchema, { summary: 's', hypotheses: [], probes: [] }],
 ];
 
 test('every task result schema accepts one optional environmentProblem of a closed kind and a non-empty detail, and nothing else in it', () => {

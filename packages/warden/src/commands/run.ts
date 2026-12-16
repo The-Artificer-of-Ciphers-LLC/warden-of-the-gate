@@ -197,7 +197,7 @@ async function runCommand(c: Ctx, seen: StoredProblem[], forwarders: Forwarder[]
       return { code: r.kind === 'proposed' || r.kind === 'no-change' || r.kind === 'no-data' ? 0 : r.kind === 'rejected' ? 1 : 4, data: { task, outcome: r.kind, ...r, branch, digest, runner: runner.name, ...harnessOf(runner), ...conf }, text: `task retro: ${r.kind.toUpperCase()}: ${r.notice}${dg.entries ? ` Digest: ${dg.entries} read-after change(s) listed${dg.file ? ` in ${dg.file}` : ''}.` : ''}` };
     }
     if (task === 'implement') {
-      // P4 Implement (factory): ONE issue, a trusted checkout of the default-branch tip, a writable-only-there session with no shell, trusted-executor evidence.
+      // P4 Implement (factory): ONE issue, a trusted checkout of the default-branch tip, a contained writable workspace, trusted-executor evidence.
       // The result is published to a LOCAL outbox unless a GitHub publisher is explicitly configured; this release never pushes or opens a PR by itself.
       const item = Number(str(c.flags, 'item')); if (!Number.isInteger(item) || item < 1) return { code: 2, data: { task, outcome: 'refused' }, text: 'run --task implement requires --item N (one issue per invocation)' };
       if (!cfg.merge.factoryLogins.length) return { code: 4, data: { task, outcome: 'blocked', reason: 'no-factory-identity' }, text: 'run --task implement is blocked: set merge.factoryLogins in warden.yml (the identity that owns factory work)' };

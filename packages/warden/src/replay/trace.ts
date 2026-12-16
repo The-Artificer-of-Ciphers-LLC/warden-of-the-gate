@@ -11,7 +11,7 @@ export type RejectionReason = 'unparseable' | 'schema' | 'empty' | 'other';
 export interface ReplyTrace { round: number; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number }; rejected?: { reason: Exclude<RejectionReason, 'other'>; error: string } }
 export interface RejectedReply { round: number; reason: Exclude<RejectionReason, 'other'>; error: string; chars: number; text: string; finishReason?: string; tokens?: { input: number; output: number; reasoning: number } }
 /** `reason` and `error` are set for a rejected attempt: `schema` carries the validator's error, `unparseable` the parser's, `other` the pipeline's own reason (session failure, budget, context, a check after the schema). */
-export interface AttemptTrace { attempt: number; outcome: string; reason?: RejectionReason; error?: string; prompts: string[]; messages?: unknown[]; replies: ReplyTrace[]; rejectedReplies: RejectedReply[]; pipelineReason?: string }
+export interface AttemptTrace { attempt: number; outcome: string; task?: string; reason?: RejectionReason; error?: string; prompts: string[]; messages?: unknown[]; replies: ReplyTrace[]; rejectedReplies: RejectedReply[]; pipelineReason?: string }
 export interface CaseTraceFile { v: 1; caseId: string; kind: string; attempts: AttemptTrace[]; finalReply?: string }
 /** What the report keeps per case: where the file is (relative to the trace directory) and a small per-attempt summary. No reply text. */
 export interface AttemptSummary { attempt: number; outcome: string; reason?: RejectionReason; error?: string; finishReasons: string[]; rejectedReplies: number }
@@ -20,7 +20,7 @@ export interface TraceLink { file: string; attempts: AttemptSummary[]; fileError
 export interface ReplayRecorder {
   beginCase(id: string, kind: string): void;
   /** Called after each attempt (one pass of the case's review or triage run) with its outcome and the pipeline's reason. */
-  attemptEnd(r: { kind: string; reason?: string }): void;
+  attemptEnd(r: { kind: string; reason?: string; task?: string }): void;
   endCase(): TraceLink | undefined;
 }
 
@@ -53,10 +53,10 @@ export class ReplayTraceRecorder implements ReplayRecorder {
     }
   };
   beginCase(id: string, kind: string): void { this.caseId = id; this.kind = kind; this.attempts = []; this.buf = ReplayTraceRecorder.fresh(); }
-  attemptEnd(r: { kind: string; reason?: string }): void {
+  attemptEnd(r: { kind: string; reason?: string; task?: string }): void {
     if (this.caseId === null) return;
     const b = this.buf; this.buf = ReplayTraceRecorder.fresh();
-    const a: AttemptTrace = { attempt: this.attempts.length + 1, outcome: r.kind, prompts: b.prompts, ...(b.messages ? { messages: b.messages } : {}), replies: b.replies, rejectedReplies: b.rejected, ...(r.reason ? { pipelineReason: r.reason } : {}) };
+    const a: AttemptTrace = { attempt: this.attempts.length + 1, outcome: r.kind, ...(r.task ? { task: r.task } : {}), prompts: b.prompts, ...(b.messages ? { messages: b.messages } : {}), replies: b.replies, rejectedReplies: b.rejected, ...(r.reason ? { pipelineReason: r.reason } : {}) };
     if (r.kind === 'rejected') Object.assign(a, classifyAttempt(b.replies, r.reason));
     this.attempts.push(a);
   }

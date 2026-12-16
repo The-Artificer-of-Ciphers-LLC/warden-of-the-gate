@@ -6,6 +6,29 @@ import { replay } from '../src/commands/replay.ts';
 import type { ReplaySet } from '../src/replay/replay.ts';
 import type { AgentRunner, PreflightReport, SessionResult, SessionRequest } from '../src/runner/agent-runner.ts';
 
+test('build-set generation scopes issue 4869 to its own hidden test file', async (t) => {
+  const { chmodSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { execFileSync } = await import('node:child_process'); const { fileURLToPath } = await import('node:url');
+  const dir = mkdtempSync(join(tmpdir(), 'warden-build-set-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = join(dir, 'git'); const gh = join(dir, 'gh'); const out = join(dir, 'set.json');
+  writeFileSync(git, `#!/bin/sh
+case "$*" in
+  *rev-list*) printf '%040d %040d\\n' 1 2 ;;
+  *diff*) printf 'M\\ttests/audit-command-cutover.test.cjs\\nM\\ttests/debug-session-management.test.cjs\\n' ;;
+  *rev-parse*) printf '%040d\\n' 1 ;;
+  *) exit 1 ;;
+esac
+`);
+  writeFileSync(gh, '#!/bin/sh\nprintf \'{"title":"audit issue","body":"description"}\\n\'\n');
+  chmodSync(git, 0o755); chmodSync(gh, 0o755);
+  const script = fileURLToPath(new URL('../../../proof/p7/build-issue-set.ts', import.meta.url));
+  execFileSync(process.execPath, [script, '--lookup-clone', dir, '--out', out, '--only', '4869'], { env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` } });
+  const c = JSON.parse(readFileSync(out, 'utf8')).cases[0];
+  assert.deepEqual(c.hidden, ['tests/audit-command-cutover.test.cjs', 'tests/debug-session-management.test.cjs']);
+  assert.deepEqual(c.run, ['tests/audit-command-cutover.test.cjs']);
+  assert.match(c.runReason, /5011/);
+});
+
 const GOOD: PreflightReport = { ok: true, resolvedModel: 'local-default', isolation: 'seatbelt', failures: [] };
 const done = (o: unknown): SessionResult => ({ outcome: 'completed', structuredOutput: o, usage: { toolCalls: 0, modelTurns: 1, wallMs: 1 } });
 class Model implements AgentRunner {
@@ -396,7 +419,7 @@ test('replay sessions have the repository tools by default; patch-only is the ex
   const spy = new Model((r) => { seen.push({ task: r.task, allow: [...r.tools.allow] }); return smart(r); });
   await runReplay(set(), o(spy));
   assert.ok(seen.length > 0);
-  assert.ok(seen.every((x) => x.allow.join() === 'read,glob,grep'), `default: every triage and review session has read, glob and grep, got ${JSON.stringify(seen.map((x) => x.allow))}`);
+  assert.ok(seen.every((x) => x.allow.join() === 'read,glob,grep,shell,subagent'), `default: every triage and review session has repository, shell and subagent tools, got ${JSON.stringify(seen.map((x) => x.allow))}`);
   seen.length = 0;
   await runReplay(set(), { ...o(spy), patchOnly: true });
   assert.deepEqual([...new Set(seen.filter((x) => x.task === 'review').map((x) => x.allow.join()))], ['read'], 'patch-only review: read on the packet');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rig, REPO, WRITER, OPERATOR } from './helpers.ts';
@@ -46,7 +46,7 @@ class Model implements AgentRunner {
   constructor(edit: (ws: string, phase: Phase) => void | Promise<void>, pf: PreflightReport = GOOD, result: unknown = RESULT) { this.edit = edit; this.pf = pf; this.result = result; }
   async preflight() { return this.pf; }
   async run(req: SessionRequest, signal: AbortSignal): Promise<SessionResult> {
-    this.calls++; this.efforts.push(req.effort); assert.equal(req.workspace?.writable, true); assert.ok(req.tools.allow.includes('edit') && !req.tools.allow.includes('shell'), 'no shell for the model'); assert.ok(!signal.aborted || true);
+    this.calls++; this.efforts.push(req.effort); assert.equal(req.workspace?.writable, true); assert.ok(req.tools.allow.includes('edit') && req.tools.allow.includes('shell'), 'contained editing and command execution are available'); assert.ok(!signal.aborted || true);
     const phase = phaseOf(req); this.sessions.push({ phase, deny: req.workspace?.denyWrite, prompt: readFileSync(join(req.packetDir, 'prompt.txt'), 'utf8') });
     this.skillsSeen.push(req.skills?.map((k) => k.id));
     await this.edit(req.workspace!.dir, phase); const r = done(phase === 'test' || phase === 'holdout' ? { summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] } : phase === 'fix' && this.fixQueue.length ? this.fixQueue.shift() : this.result);
@@ -190,6 +190,34 @@ test('ADR 0014: tests the fix session adds are listed as unreviewed and never re
   const o = await s.run(new Model((ws, ph) => { goodEdit(ws, ph); if (ph === 'fix') writeFileSync(join(ws, 'test/extra.test.js'), "const { test } = require('node:test'); test('extra', () => {});\n"); }));
   assert.equal(o.kind, 'opened', JSON.stringify(o)); const body = s.published[0].body; assert.match(body, /Tests added by the fix session\*\* \(unreviewed[^\n]*\n- test\/extra\.test\.js/); assert.doesNotMatch(body.split('Tests added by the fix session')[0], /extra\.test\.js/, 'the frozen list does not include it');
   const n = await setup(); t.after(n.cleanup); const o2 = await n.run(new Model((ws, ph) => { if (ph === 'test') goodEdit(ws, ph); })); assert.equal(o2.reason, 'no-change'); assert.equal(n.published.length, 0);
+});
+
+test('an ignored generated-file edit is reported back so the next fix session can change tracked source', async (t) => {
+  const s = await setup(); t.after(s.cleanup);
+  s.cfg.prepare = (ws) => { appendFileSync(join(ws, '.git/info/exclude'), '\ngenerated.js\n'); writeFileSync(join(ws, 'generated.js'), BUGGY); };
+  let fixes = 0;
+  const model = new Model((ws, phase) => {
+    if (phase === 'test') goodEdit(ws, phase);
+    if (phase === 'fix' && ++fixes === 1) writeFileSync(join(ws, 'generated.js'), FIXED);
+    else if (phase === 'fix') writeFileSync(join(ws, 'sum.js'), FIXED);
+  });
+  const out = await s.run(model);
+  assert.equal(out.kind, 'opened', JSON.stringify(out));
+  assert.equal(fixes, 2);
+  assert.match(model.sessions[2].prompt, /no tracked.*(?:code|implementation).*changes/i);
+  assert.match(model.sessions[2].prompt, /ignored|generated/i);
+  assert.match(s.published[0].body, /unit: base fail, candidate pass/);
+});
+
+test('no-code recovery stops on a repeated tree and honors the configured turn limit', async (t) => {
+  for (const limit of [1, 3]) {
+    const s = await setup(); t.after(s.cleanup); s.cfg.loopTurns = limit;
+    const model = new Model((ws, phase) => { if (phase === 'test') goodEdit(ws, phase); });
+    const out = await s.run(model);
+    assert.equal(out.reason, 'no-change');
+    assert.equal(model.sessions.filter((session) => session.phase === 'fix').length, limit === 1 ? 1 : 2);
+    assert.equal(s.published.length, 0);
+  }
 });
 
 test('ADR 0014 test-dispute: a frozen test the fix session judges wrong is reported, the tests get exactly one more round, and a second dispute goes to a maintainer', async (t) => {
@@ -612,7 +640,7 @@ test('ADR 0035: every Implement session (test, fix, and the loop\'s later fix tu
   for (const x of rec.sessions!) {
     assert.deepEqual(x.provenance.skills, [{ id: 'impl-guide', digest: a.digest }]); assert.deepEqual(x.provenance.skillsLoaded, ['impl-guide']);
     assert.equal(x.provenance.model, 'local-default'); assert.equal(x.provenance.tier, 'local-unverified'); assert.equal(x.provenance.endpoint, '127.0.0.1:11234'); assert.equal(x.provenance.harness, 'opencode 2.4.1');
-    assert.deepEqual(x.provenance.surface!.tools, ['apply_patch', 'edit', 'glob', 'grep', 'read', 'write']); assert.equal(JSON.stringify(x).includes('Guidance for'), false, 'ids and digests only, never skill text');
+    assert.deepEqual(x.provenance.surface!.tools, ['apply_patch', 'edit', 'glob', 'grep', 'read', 'shell', 'subagent', 'write']); assert.equal(JSON.stringify(x).includes('Guidance for'), false, 'ids and digests only, never skill text');
   }
 });
 
@@ -702,6 +730,7 @@ test('a Rework session that hits a budget ends as timed-out or budget-exhausted:
 // fix's own tests, held back from every session and run by the real executor on Warden's patch.
 test('build replay: triage branches to a fix, Implement builds it test-first, and the real fix\'s hidden tests decide pass or fail on Warden\'s patch', async (t) => {
   const { runBuildReplay } = await import('../src/replay/build.ts'); const { wardenCfg } = await import('./helpers.ts');
+  const { ReplayTraceRecorder } = await import('../src/replay/trace.ts');
   const root = mkdtempSync(join(tmpdir(), 'warden-buildrp-')); t.after(() => rmSync(root, { recursive: true, force: true })); const repo = join(root, 'repo');
   const id = { GIT_AUTHOR_NAME: 's', GIT_AUTHOR_EMAIL: 's@x.io', GIT_COMMITTER_NAME: 's', GIT_COMMITTER_EMAIL: 's@x.io' };
   git(null, ['init', '-q', '-b', 'main', repo]); writeFileSync(join(repo, 'sum.js'), BUGGY); git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'base'], { env: id }); const base = git(repo, ['rev-parse', 'HEAD']).trim();
@@ -709,20 +738,56 @@ test('build replay: triage branches to a fix, Implement builds it test-first, an
   mkdirSync(join(repo, 'test')); writeFileSync(join(repo, 'test/hidden.test.js'), HIDDEN); writeFileSync(join(repo, 'sum.js'), FIXED); git(repo, ['add', '-A']); git(repo, ['commit', '-q', '-m', 'fix'], { env: id }); const fix = git(repo, ['rev-parse', 'HEAD']).trim();
   const triage = { kind: 'bug', outcome: 'likely-bug', summary: 'sumTo includes n', severity: 'major', risk: 'low', quickWin: true, evidence: [{ kind: 'reporter-claim', detail: 'sumTo(4) returns 10, not 6.' }] };
   const runner = (fixed: string): AgentRunner => ({ name: 'fake', pinnedVersion: '0', preflight: async () => GOOD,
-    async run(req: SessionRequest) { if (req.task === 'triage') return done(triage); if (req.task === 'review') return done({ verdict: 'no findings', findings: [] });
-      const phase = phaseOf(req); const ws = req.workspace!.dir; if (phase === 'test') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), TEST); return done({ summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] }); }
+    async run(req: SessionRequest) {
+      if (req.task === 'triage' || req.task === 'review') {
+        assert.deepEqual(req.workspace?.readonlyPaths, [opts.depsCache], `${req.task} must be able to read prepared dependencies`);
+        return done(req.task === 'triage' ? triage : { verdict: 'no findings', findings: [] });
+      }
+      const phase = phaseOf(req); const ws = req.workspace!.dir;
+      assert.equal(git(ws, ['cat-file', '-t', fix], { allowFail: true }), '', 'the future historical fix must not be readable from the implementation checkout');
+      if (phase === 'test') { mkdirSync(join(ws, 'test'), { recursive: true }); writeFileSync(join(ws, 'test/sum.test.js'), TEST); return done({ summary: 'acceptance tests', testsAdded: ['test/sum.test.js'] }); }
       writeFileSync(join(ws, 'sum.js'), fixed); return done(RESULT); } });
   const set = { name: 'synthetic', curatedBy: 'test', kind: 'build' as const, repo: { testFiles: { id: 'files', kind: 'test' as const, command: process.execPath, args: ['--test', '{files}'], timeoutMs: 60_000 } },
-    cases: [{ id: 'c1', kind: 'build' as const, issue: 7, title: 'sumTo includes n', body: 'sumTo(4) should be 6 (1+2+3) but returns 10.', base, fix, hidden: ['test/hidden.test.js'] }] };
+    cases: [{ id: 'c1', kind: 'build' as const, issue: 7, title: 'sumTo includes n', body: 'sumTo(4) should be 6 (1+2+3) but returns 10.', base, fix, hidden: ['test/hidden.test.js'], run: ['test/hidden.test.js'], runReason: 'This file tests the issue.' }] };
   const opts = { lookupClone: repo, cfg: wardenCfg(), localModels: ['local-default'], budgets: { triage: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, implement: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 }, review: { maxToolCalls: 20, maxModelTurns: 10, wallTimeMs: 60_000 } }, depsCache: join(root, 'deps'), workRoot: join(root, 'state', 'replay', 'work') };
-  const good = await runBuildReplay(set, { ...opts, runner: runner(FIXED) }); const r = good.results[0];
+  const recorder = new ReplayTraceRecorder(join(root, 'traces')); const model = runner(FIXED); const offered = skill('impl-guide');
+  const tracingRunner: AgentRunner = { ...model, async run(req, signal, monitor) {
+    const result = await model.run(req, signal, monitor); const text = JSON.stringify(result.structuredOutput);
+    recorder.sink({ kind: 'reply', round: 0, chars: text.length, text }); return req.skills?.length ? { ...result, skillsLoaded: ['impl-guide'] } : result;
+  } };
+  const good = await runBuildReplay(set, { ...opts, runner: tracingRunner, record: recorder, skills: { implement: [offered] } }); const r = good.results[0];
   assert.deepEqual({ base: r.oracle.base, fix: r.oracle.fix, valid: r.oracle.valid }, { base: 'fail', fix: 'pass', valid: true }, 'the real fix\'s test fails at the base and passes at the fix');
+  assert.deepEqual(r.oracle.run, ['test/hidden.test.js']); assert.equal(r.oracle.runReason, 'This file tests the issue.');
   assert.ok(r.oracle.checks?.base[0].exit !== 0 && r.oracle.checks?.fix[0].exit === 0 && r.oracle.checks.base[0].outputTail.length > 0, 'each side keeps what its check printed');
   assert.equal(r.triage?.workKind, 'bug'); assert.equal(r.implement?.outcome, 'prepared', JSON.stringify(r.implement)); assert.ok(r.implement?.changed?.includes('sum.js'));
   assert.equal(r.verdict, 'passed'); assert.equal(r.hidden?.pass, true); assert.equal(r.review?.outcome, 'accepted', JSON.stringify(r.review)); assert.equal(good.passed, 1);
   assert.deepEqual(r.sessions.map((x) => x.task), ['triage', 'implement', 'implement', 'review'], 'every session is measured, none capped');
+  assert.deepEqual(r.sessions[1].skillsOffered, [{ id: offered.id, digest: offered.digest }]);
+  assert.deepEqual(r.sessions[1].skillsLoaded, ['impl-guide']);
+  assert.ok(r.trace, 'build replay links the recorded sessions');
+  const trace = JSON.parse(readFileSync(join(root, 'traces', r.trace.file), 'utf8'));
+  assert.deepEqual(trace.attempts.map((a: { task: string }) => a.task), ['triage', 'implement', 'implement', 'review']);
+  assert.equal(trace.attempts[2].replies[0].text, JSON.stringify(RESULT));
   // A patch that makes Warden's own test pass but is still wrong for the case the real fix tested: the hidden test catches it.
   const NARROW = 'exports.sumTo = (n) => (n === 4 ? 6 : n * (n + 1) / 2);\n';
   const bad = await runBuildReplay(set, { ...opts, runner: runner(NARROW) });
   assert.equal(bad.results[0].implement?.outcome, 'prepared'); assert.equal(bad.results[0].verdict, 'failed'); assert.equal(bad.passed, 0);
+
+  const recovering = runner(FIXED); let rejected = false;
+  const recoveringRunner: AgentRunner = { ...recovering, async run(req, signal, monitor) {
+    if (req.task === 'implement' && !rejected) { rejected = true; return done({}); }
+    return recovering.run(req, signal, monitor);
+  } };
+  const retried = await runBuildReplay(set, { ...opts, runner: recoveringRunner });
+  assert.equal(retried.results[0].implement?.attempts, 2, 'a rejected implementation does not end replay by default');
+  assert.equal(retried.results[0].verdict, 'passed');
+
+  let fixes = 0; const converging: AgentRunner = { ...recovering, async run(req, signal, monitor) {
+    if (req.task === 'implement' && phaseOf(req) === 'fix') return runner(++fixes < 3 ? WRONGN(1) : FIXED).run(req, signal, monitor);
+    return recovering.run(req, signal, monitor);
+  } };
+  const repeated = await runBuildReplay(set, { ...opts, runner: converging });
+  assert.equal(repeated.results[0].verdict, 'passed', 'a repeated failure is recorded, not an implicit replay stop');
+  assert.equal(fixes, 3);
+  assert.equal(repeated.results[0].implement?.loops?.[0].action, 'observed');
 });

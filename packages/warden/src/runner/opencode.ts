@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { containmentSelfTest, spawnContained } from './seatbelt.ts';
+import { containmentSelfTest, developerBin, spawnContained } from './seatbelt.ts';
 import type { ContainmentSpec } from './seatbelt.ts';
 import { outputContract, repairPrompt } from './agent-runner.ts';
 import type { ProblemReport } from './environment-problem.ts';
@@ -133,7 +133,7 @@ export function extractJson(text: string): { value?: unknown; error?: string; fa
     if (stripped.indexOf('{') < 0) return { error: `the reply is tool-call markup, not a JSON object (${t.length} chars)`, fault: 'markup' };
     t = stripped;
   }
-  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const fence = t.match(/```(?:json)?[ \t]*\r?\n([\s\S]*?)```/);
   if (!fence && t.indexOf('{') < 0) return { error: `no JSON object in the reply (${t.length} chars)`, fault: 'prose' };
   const candidate = fence ? fence[1] : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
   // Diagnose the whole tail from the first '{', not the slice to the last '}': that slice would hide a missing outer closer behind an inner one.
@@ -214,7 +214,7 @@ export class OpenCodeRunner implements AgentRunner {
     const o: OpenCodeOptions = { ...opts, contextLimit: opts.contextLimit ?? prof?.window?.context, outputLimit: opts.outputLimit ?? prof?.window?.output, sampling: opts.sampling ?? prof?.sampling, structuredOutput: opts.structuredOutput ?? so?.mode };
     this.o = { ...(prof ? { profile: structuredClone(prof) } : {}), ...(prof?.reasoning ? { reasoning: { ...prof.reasoning } } : {}), ...(so?.tasks ? { structuredTasks: [...so.tasks] } : {}), ...(so?.withTools === 'json-schema' ? { structuredWithTools: so.withTools } : {}),
       apiStyle: o.apiStyle ?? 'openai-chat-completions', ...(o.endpoint ? { endpoint: { ...o.endpoint } } : {}), bin: o.bin ?? DEFAULT_OPENCODE_BIN, minVersion: o.minVersion ?? OPENCODE_FLOOR, baseURL: o.baseURL ?? 'http://127.0.0.1:11234/v1', modelId: o.modelId, contextLimit: o.contextLimit ?? 0, /* no default: the window must be configured (--context-limit), and the run refuses without it (see windowProblem) */
-      ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? 60_000, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}), ...(o.structuredOutput === 'json-schema' ? { structuredOutput: o.structuredOutput } : {}) };
+      ...(o.outputLimit !== undefined ? { outputLimit: o.outputLimit } : {}), windowGuard: o.windowGuard ?? 0, ...(o.maxPromptChars !== undefined ? { maxPromptChars: o.maxPromptChars } : {}), startupMs: o.startupMs ?? Infinity, ...(o.autoCompact === false ? { autoCompact: false } : {}), ...(o.sampling ? { sampling: o.sampling } : {}), ...(o.replayBroker ? { replayBroker: o.replayBroker } : {}), ...(o.structuredOutput === 'json-schema' ? { structuredOutput: o.structuredOutput } : {}) };
     this.pinnedVersion = `>=${this.o.minVersion} <${OPENCODE_MAJOR + 1}.0.0`;   // a range now, not one exact version (ADR 0004)
   }
   /** The context window is never guessed and never read from server-specific fields: the OpenAI spec's `/v1/models` carries no window, so it is a required,
@@ -242,16 +242,16 @@ export class OpenCodeRunner implements AgentRunner {
       update: 'disable', share: 'disabled', policies: ['opencode', ...BUILTIN_LOCAL_PROVIDERS].map((resource) => ({ action: 'provider.use', resource, effect: 'deny' as const })) };
   }
 
-  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort' | 'skills'>): Promise<Server> {
+  private async start(workspace: string, signal?: AbortSignal, writable = false, denyWrite: string[] = [], req?: Pick<SessionRequest, 'task' | 'tools' | 'resultSchema' | 'effort' | 'skills'>, readonlyPaths: string[] = []): Promise<Server> {
     const net0 = classifyBaseURL(this.o.baseURL); if (!net0.local || !net0.port) throw new Error(`provider endpoint is not loopback: ${net0.reason}`);
     const stateDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'warden-oc-')));
     for (const d of ['home', 'config/opencode', 'data', 'state', 'cache', 'tmp']) mkdirSync(path.join(stateDir, d), { recursive: true });
     writeFileSync(path.join(stateDir, 'config/opencode/opencode.json'), JSON.stringify(this.config(req), null, 2));
     materializeSkills(path.join(stateDir, 'config'), req?.skills);   // ADR 0035 d4: this session's own copy of its assigned skills; nothing is read from the workspace
     const port = await freePort();
-    const env = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin', HOME: path.join(stateDir, 'home'), XDG_CONFIG_HOME: path.join(stateDir, 'config'), XDG_DATA_HOME: path.join(stateDir, 'data'),
+    const env = { PATH: [path.dirname(realpathSync(process.execPath)), ...(developerBin() ? [developerBin()!] : []), '/usr/bin', '/bin', '/usr/sbin', '/sbin', '/opt/homebrew/bin'].join(':'), HOME: path.join(stateDir, 'home'), XDG_CONFIG_HOME: path.join(stateDir, 'config'), XDG_DATA_HOME: path.join(stateDir, 'data'),
       XDG_STATE_HOME: path.join(stateDir, 'state'), XDG_CACHE_HOME: path.join(stateDir, 'cache'), TMPDIR: path.join(stateDir, 'tmp'), ...HARDEN_ENV };
-    const spec: ContainmentSpec = { workspace, workspaceWritable: writable, denyWrite, scratch: stateDir, allowTcp: [{ port: net0.port }], listenPorts: [port], readonlyPaths: ['/opt/homebrew/bin', '/opt/homebrew/Cellar/opencode'], env };
+    const spec: ContainmentSpec = { workspace, workspaceWritable: writable, denyWrite, scratch: stateDir, allowTcp: [{ port: net0.port }], listenPorts: [port], readonlyPaths: ['/opt/homebrew/bin', '/opt/homebrew/Cellar/opencode', ...readonlyPaths], env };
     const child = spawnContained(spec, this.o.bin, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: workspace });
     let log = ''; child.stdout!.on('data', (d) => { log += d; }); child.stderr!.on('data', (d) => { log += d; });
     const base = `http://127.0.0.1:${port}`; let password = ''; const t0 = Date.now();
@@ -338,7 +338,7 @@ export class OpenCodeRunner implements AgentRunner {
       const wsDir = realpathSync(req.workspace?.dir ?? req.packetDir); const writable = !!req.workspace?.writable;
       const w = this.windowProblem(); if (w) return { outcome: 'failed', reason: w, usage: usage() };
       if (process.env.WARDEN_RUNNER_DEBUG) process.stderr.write(`runner-debug-ctx ${JSON.stringify({ contextLimit: this.o.contextLimit, outputLimit: this.o.outputLimit, windowGuard: this.o.windowGuard })}\n`);
-      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || this.o.reasoning?.perTask?.[req.task] !== undefined || req.skills?.length ? req : undefined);
+      s = await this.start(wsDir, signal, writable, req.workspace?.denyWrite ?? [], this.responseFormat(req) || req.effort !== undefined || this.o.reasoning?.perTask?.[req.task] !== undefined || req.skills?.length ? req : undefined, req.workspace?.readonlyPaths);
       const re = await this.resolve(s, signal); if (!re.ok) return { outcome: 'failed', reason: `routing re-check failed at execution time: ${re.reasons.join('; ')}`, usage: usage() };
       const ses = await s.api('POST', '/api/session', { title: `warden-${req.task}`, model: { id: this.o.modelId, providerID: this.o.replayBroker ? 'replay-broker' : LOCAL_PROVIDER_ID }, location: { directory: wsDir }, permissions: sessionPermissions(req) });
       if (ses.status !== 200) return { outcome: 'failed', reason: `create session ${ses.status}`, usage: usage() };

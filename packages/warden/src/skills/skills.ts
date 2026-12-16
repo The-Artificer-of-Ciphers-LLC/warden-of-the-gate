@@ -73,11 +73,54 @@ export function resolveAssignments(assign: Record<string, string[]>, src: Config
 /** Delivery shape: where a session's copy lives under the per-run XDG_CONFIG_HOME, and the permission that allows exactly it (OpenCode 2.4.1 spike: `skill@<id>`, which the session API takes as action `skill`, resource `<id>`). */
 export const skillFile = (configHome: string, id: string): string => `${configHome}/opencode/skills/${id}/SKILL.md`;
 export const skillPermissions = (skills: readonly Pick<SkillOffer, 'id'>[] | undefined) => (skills ?? []).map((s) => ({ action: 'skill', resource: s.id, effect: 'allow' as const }));
-/** Writes the assigned skills, and only those, into the session's own per-run config directory (`<configHome>/opencode/skills/<id>/SKILL.md`). The text written is the text the digest covers. */
+/** Writes the assigned skills and their companion files into the session's own per-run config directory.
+ *  The text written is the text the digest covers.
+ *  Companion files are referenced by `[[COMPANION:relative/path]]` markers in the skill body,
+ *  and are written relative to the same `<id>/` subdirectory as the SKILL.md.
+ *  Only markers that reference existing files under the skill's source directory are delivered.
+ */
 export function materializeSkills(configHome: string, skills: readonly SkillOffer[] | undefined): string[] {
   const written: string[] = [];
-  for (const s of skills ?? []) { const f = skillFile(configHome, s.id); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, s.text); written.push(f); }
+  const companionMap: Record<string, string[]> = {}; // id -> list of companion paths
+  for (const s of skills ?? []) {
+    const f = skillFile(configHome, s.id);
+    mkdirSync(path.dirname(f), { recursive: true });
+    writeFileSync(f, s.text);
+    written.push(f);
+    // Scan the skill body for [[COMPANION:relative/path]] markers
+    const companionPaths = extractCompanionPaths(s.text, s.id);
+    if (companionPaths.length > 0) {
+      companionMap[s.id] = companionPaths;
+    }
+  }
+  // Write companion files from the built-in skills source directory
+  for (const [id, paths] of Object.entries(companionMap)) {
+    const idDir = path.dirname(skillFile(configHome, id));
+    for (const relPath of paths) {
+      const companionFile = path.join(idDir, relPath);
+      mkdirSync(path.dirname(companionFile), { recursive: true });
+      // Read the actual content from the skill's source directory
+      const srcPath = path.join(BUILTIN_SKILLS_DIR.replace(/\\\/$/, ''), id, relPath);
+      if (existsSync(srcPath)) {
+        const srcContent = readFileSync(srcPath, 'utf8');
+        writeFileSync(companionFile, srcContent);
+        written.push(companionFile);
+      }
+    }
+  }
   return written;
+}
+
+/** Extract [[COMPANION:relative/path]] markers from skill text. */
+function extractCompanionPaths(skillText: string, skillId: string): string[] {
+  // Find all [[COMPANION:path]] markers
+  const matches = skillText.match(/\[\[COMPANION:([^\]]+)\]\]/g) || [];
+  const paths: string[] = [];
+  for (const m of matches) {
+    const inner = m.slice(2, -2).trim(); // strip [[ and ]]
+    paths.push(inner);
+  }
+  return paths;
 }
 
 /** Which offered skills a session actually loaded, read from OpenCode's own recorded messages. Measured shape (OpenCode 2.4.1, live, Qwen4): an assistant message holds a content part

@@ -4,6 +4,7 @@ import { OpenCodeRunner, extractJson } from '../src/runner/opencode.ts';
 import type { OpenCodeTrace } from '../src/runner/opencode.ts';
 import { NO_BUDGETS, repairPrompt, runValidated } from '../src/runner/agent-runner.ts';
 import type { SessionRequest } from '../src/runner/agent-runner.ts';
+import { implFixSchema } from '../src/implement/slice.ts';
 
 // ADR 0033 d4 / Qwen4 note "Why the closing brace goes missing": the diagnostics must tell hypotheses apart, and the strict Ajv gate must stay in place.
 const schema = { type: 'object', additionalProperties: false, required: ['a'], properties: { a: { type: 'array', items: { type: 'object', required: ['b'], properties: { b: { type: 'number' } } } } } };
@@ -28,6 +29,12 @@ test('valid replies still parse: fenced, bare, with prose around, and a reply wi
   assert.deepEqual(extractJson('```json\n{"a":[]}\n```').value, { a: [] });
   assert.deepEqual(extractJson('ok {"a":[{"b":1}]} done').value, { a: [{ b: 1 }] });
   assert.match(extractJson('no json here').error ?? '', /no JSON object/);
+});
+
+test('a JavaScript fence without an object is diagnosed as prose, not malformed JSON', () => {
+  const result = extractJson('Use this change:\n```javascript\nconst fixed = true;\n```');
+  assert.equal(result.fault, 'prose');
+  assert.match(result.error ?? '', /no JSON object/);
 });
 
 test('the repair prompt carries the parse error with its position, whole, and keeps the generic opening', () => {
@@ -80,6 +87,34 @@ test('the repair round receives the actual parse error, the failing reply is kep
   assert.equal(r.round, 0); assert.equal(r.text, bad); assert.match(r.error, /unclosed 1/); assert.equal(r.finishReason, 'stop'); assert.deepEqual(r.tokens, tokens);
   const u = (out as { result: { usage: { finishReason?: string; tokens?: unknown } } }).result.usage;
   assert.equal(u.finishReason, 'stop'); assert.deepEqual(u.tokens, tokens);
+});
+
+test('an incomplete fix response is repaired before the implementation pipeline receives it', async (t) => {
+  const good = { summary: 'fixed', approach: 'correct the condition', danger: { door: 'two-way', blastRadius: 'the condition', why: 'reversible' } };
+  const { runner, req, sent, trace } = await scripted(t, [{ text: '{"summary":"fixed"}' }, { text: JSON.stringify(good) }]);
+  const out = await runValidated(runner, { ...req, task: 'implement', resultSchema: implFixSchema }, { stopped: () => false });
+  assert.equal(out.accepted, true);
+  assert.equal(sent.length, 2, 'missing fix details trigger a repair');
+  assert.doesNotMatch(sent[1], /required property 'testDispute'/, 'a normal fix does not require the alternative dispute');
+  assert.ok(trace.some((event) => event.kind === 'reply-rejected' && event.reason === 'schema'));
+  if (out.accepted) assert.deepEqual(out.output, good);
+});
+
+test('implementation sessions pass trusted dependency roots to the contained runner', async (t) => {
+  const { runner, req, startArgs } = await scripted(t, [{ text: '{"a":[]}' }], ['shell']);
+  req.workspace = { dir: req.packetDir, writable: true, readonlyPaths: [req.packetDir] };
+  await runValidated(runner, req, { stopped: () => false });
+  assert.deepEqual(startArgs[0][5], [req.packetDir]);
+});
+
+test('a fix with an invalid danger door receives the permitted values in its repair', async (t) => {
+  const fix = { summary: 'fixed', approach: 'correct the condition', danger: { door: 'none', blastRadius: 'the condition', why: 'reversible' } };
+  const good = { ...fix, danger: { ...fix.danger, door: 'two-way' } };
+  const { runner, req, sent } = await scripted(t, [{ text: JSON.stringify(fix) }, { text: JSON.stringify(good) }]);
+  const out = await runValidated(runner, { ...req, task: 'implement', resultSchema: implFixSchema }, { stopped: () => false });
+  assert.equal(out.accepted, true);
+  assert.match(sent[1], /two-way/);
+  assert.match(sent[1], /one-way/);
 });
 
 test('without a trace sink nothing about the failing reply is recorded or reported beyond the error and char count', async (t) => {

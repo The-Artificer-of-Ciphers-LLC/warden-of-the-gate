@@ -12,5 +12,5 @@ export const validateWardenSchema: ValidateFunction = ajv.compile(wardenSchema);
 export const validateOrdersSchema: ValidateFunction = ajv.compile(ordersSchema);
 
 export function ajvMessages(v: ValidateFunction): string[] {
-  return (v.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.message}${e.params && 'additionalProperty' in e.params ? ` (${String(e.params.additionalProperty)})` : ''}`);
+  return (v.errors ?? []).map((e) => `${e.instancePath || '/'} ${e.message}${e.params && 'additionalProperty' in e.params ? ` (${String(e.params.additionalProperty)})` : ''}${e.keyword === 'enum' ? ` (${JSON.stringify(e.params.allowedValues)})` : ''}`);
 }

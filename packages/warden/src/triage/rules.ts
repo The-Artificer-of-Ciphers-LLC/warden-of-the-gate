@@ -35,7 +35,7 @@ export const TRIAGE_RULES: T[] = [
       return null;
     }) },
   { id: 'outcome-escalate', text: '5. "escalate": only when it needs a maintainer decision you cannot make (give the reason). Do not use it to avoid choosing.', check: when('escalate', (o) => (o.escalation ? null : 'escalate requires a reason')) },
-  { id: 'no-default-outcome', text: 'Do not default to likely-bug or feature-proposal: if the report fails the test for that outcome, pick a lower number above. kind, severity, risk and quickWin are independent: do not infer one from another. Do not claim you reproduced anything: you cannot run code.', check: 'judgment' },
+  { id: 'no-default-outcome', text: 'Do not default to likely-bug or feature-proposal: if the report fails the test for that outcome, pick a lower number above. kind, severity, risk and quickWin are independent: do not infer one from another. Claim reproduction only when you actually ran it, and distinguish command output from reporter claims.', check: 'judgment' },
   { id: 'citation-in-snapshot', text: null,   // stated by the snapshot paragraph of the prompt (CITATION_RULE_TEXT), which exists only when a snapshot does
     check: (o, ctx) => { if (!ctx?.snapshot) return null; for (const e of o.evidence ?? []) { if (e.kind !== 'citation') continue; const why = citationProblem(e.detail, ctx.snapshot); if (why) return why; } return null; } },
   // W-48: stated by the prior-decisions paragraph of the prompt (priorPrompt), which exists only when the item has recorded decisions. The detail of a "prior-decision" item starts with the decision id.

@@ -69,6 +69,24 @@ test('gate-weakening detection flags skipped tests, removed assertions, suppress
   assert.deepEqual(detectWeakening([f('src/feature.ts', '+export const a = 1;\n-export const a = 0;'), f('test/feature.test.js', "+  assert.strictEqual(a, 1);\n+  assert.strictEqual(b, 2);")]), []);
 });
 
+test('a removed named test is not hidden by adding unrelated assertions', () => {
+  const patch = [
+    "-  test('original behavior', () => {",
+    '-    assert.ok(original);',
+    '-  });',
+    "+  test('different behavior', () => {",
+    '+    assert.ok(other);',
+    '+    assert.ok(extra);',
+    '+  });',
+  ].join('\n');
+  assert.ok(detectWeakening([{ path: 'tests/example.test.cjs', patch }]).some((w) => w.kind === 'test-removed'));
+  const moved = [
+    { path: 'tests/old.test.cjs', patch: "-  test('original behavior', () => {" },
+    { path: 'tests/new.test.cjs', patch: "+  it('original behavior', () => {" },
+  ];
+  assert.ok(!detectWeakening(moved).some((w) => w.kind === 'test-removed'));
+});
+
 const PASSING_TEST = "const { test } = require('node:test'); test('always passes', () => {});\n";
 test('ADR 0014 layer 2: the executor runs its own frozen copy, so its result does not change if the workspace copy of the frozen test is altered, deleted or turned into a symlink', async (t) => {
   const d = proj(BUG_TEST); t.after(() => rmSync(d, { recursive: true, force: true })); const other = mkdtempSync(join(tmpdir(), 'warden-ex-other-')); t.after(() => rmSync(other, { recursive: true, force: true }));

@@ -9,7 +9,7 @@ authorize live operation or describe the full planned evaluation system.
 |---|---|
 | `--set FILE` | Required JSON replay set. `--validate-only` checks structural rules and per-case scorer canaries without running a model. Supply `--lookup-clone` to verify named commits. It does not establish that labels or historical inputs are correct. |
 | `--runner opencode` | Runs model-backed cases with OpenCode. `--context-limit` must match the operator-confirmed model context window. |
-| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot, and Triage gets a read-only snapshot at the issue base. Sessions have the `read`, `glob` and `grep` tools by default, as live runs do. |
+| `--lookup-clone DIR` | Reads the operator-supplied local clone. With it, Review defaults to whole-file inline input and a read-only head snapshot, and Triage gets a read-only snapshot at the issue base. Sessions have `read`, `glob`, `grep`, `shell` and `subagent` tools, as live runs do. |
 | `--require-repo-context` | Implied whenever `--lookup-clone` is given (and not `--patch-only`), so it is no longer needed: the necessary review head or issue base revisions must exist; missing revisions or snapshot preparation failures do not silently become patch-only runs. |
 | `--patch-only` | Explicit opt-out, for comparison with the old mode only: no checkout, Review has `read` on its packet and Triage has no tools. Contradicts `--require-repo-context`, `--orientation` and `--file-input reference`. Recorded in the report's `execution.patchOnly`. |
 | `--file-input inline\|reference` | Defaults to `inline`. `reference` supplies patches and whole-file paths rather than inlining whole changed files. It requires `--lookup-clone` and cannot be combined with `--patch-only`. |
@@ -40,7 +40,8 @@ scan findings are never counted as model findings, the result is reported per ca
 qualification reason because it means the scan regressed. `fixtures/replay/test-weakening.json`
 holds the synthetic cases (a weakened test, a weakened harness and an intact change).
 
-Review and repository-enabled Triage use `read`, `glob` and `grep` with a
+Review and repository-enabled Triage use `read`, `glob`, `grep`, `shell` and
+`subagent` with a
 read-only snapshot under `./repo`. The verified OpenCode 2.4.3 catalog has no
 `list` tool: `read` lists directories. For search, set `path` to `./repo` and use
 a pattern relative to that root, without a leading `./`.
@@ -58,6 +59,8 @@ scoring review comments against curated lines. It needs `--lookup-clone`, and th
 clone must hold every base and fix commit. Each case is an issue as filed (title
 and body), its `base` (the fix's single parent), its `fix`, `hidden` (the test files
 the fix added or changed) and optionally `run` (which of those files to execute).
+The implementation checkout is cloned from a case-specific repository containing
+only the base and its ancestors, not the lookup clone that also holds the later fix.
 
 The set's `repo` block is configuration for the repository: `testFiles`, a check
 whose arguments contain `{files}` (an argument that is exactly `{files}` becomes one
@@ -71,13 +74,37 @@ sandbox. Review runs on the candidate. The case passes when the hidden tests pas
 Warden's candidate; review's verdict is reported beside the score. Stand-ins for a
 live owner's answers are marked `replay-historical` in the ledger. An npm base's
 lockfile is installed once into the state directory's `replay/deps` cache with
-`npm ci --ignore-scripts`. `--implement-attempts N` (default 1) sets how many
-Implement attempts a case gets. The report is written to
+`npm ci --ignore-scripts`. Implement attempts are unlimited by default;
+`--implement-attempts N` sets an explicit limit. Replay records repeated
+failure states without stopping or changing the configured effort; live
+Implement's loop intervention is not used in this measurement. The report is written to
 `replay/build-report-<stamp>.json`.
+
+Triage, Implement and Review can run commands and delegate through OpenCode's
+`shell` and `subagent` tools inside Seatbelt. Triage and Review receive read-only repository snapshots; their
+scratch directory is writable. Prepared dependency caches are linked into each
+snapshot and available read-only to all three stages. Implement's
+its frozen tests remain protected. These tools do not add the original
+workflows' specialist agent definitions, skills or MCP services.
+
+OpenCode 2.4.3 moves a foreground shell command to the background after its
+default 120 seconds; `timeout: 0` does not disable that default. Warden ends
+the contained server when the session finishes, so completion of background
+commands is not guaranteed. The current skill delivery includes `SKILL.md`
+only, not companion files. These differences prevent claiming parity with
+workflows that depend on long-running commands or companion files.
 
 `proof/p7/build-issue-set.ts` builds a local set from
 `proof/p7/candidates/build-issues.json`. It writes the set outside this repository,
-since it holds third-party issue text.
+since it holds third-party issue text. A reference can select `run` files when a
+fix covers multiple issues and record why in `runReason`; all changed test files
+remain in `hidden`. The report records both the files run and the reason. A
+passing oracle does not by itself establish that the selected tests match the issue.
+
+With OpenCode, each build case links a trace file beside its report. Its entries
+are individual Triage, Implement and Review sessions, identified by task; their
+outcomes describe the harness session, while the case's pipeline outcome is in
+the report. Prompts and replies remain outside the repository.
 
 ## Reports and scoring
 

@@ -6,7 +6,7 @@
     "testPaths": ["tests/", "*.test.*", "*.spec.*"]
   },
   "cases": [
-    { "issue": 4869, "fix": "62549bf24110ea5981d76d00e2c1f0c7003a27b6" },
+    { "issue": 4869, "fix": "62549bf24110ea5981d76d00e2c1f0c7003a27b6", "run": ["tests/audit-command-cutover.test.cjs"], "runReason": "The same fix also resolves issue #5011; debug-session-management.test.cjs tests that separate issue." },
     { "issue": 5004, "fix": "651a960f09bd99cf82d5993ed63b1286a8743f78" },
     { "issue": 5061, "fix": "6fe6789007ddf479db56560e89468b8dd19ab640" },
     { "issue": 5189, "fix": "f0f0387ee561fed7516a08986a5a80bb3b760d08" },

@@ -29,9 +29,9 @@ test('the surface descriptor is canonical: order and duplicates do not matter, a
   assert.notEqual(recordSurface(['read', 'glob', 'grep'], [{ ...SRV, toolsDigest: 'b'.repeat(64) }]).digest, recordSurface(['read', 'glob', 'grep'], [SRV]).digest);
 });
 
-test('the existing surfaces are what the slices send: review/triage read-only, implement with contained writes', () => {
-  assert.deepEqual(recordSurface(REVIEW_REPO_TOOLS).tools, ['glob', 'grep', 'read']);
-  assert.deepEqual(recordSurface(IMPL_TOOLS).tools, ['apply_patch', 'edit', 'glob', 'grep', 'read', 'write']);
+test('review, triage, and implement have contained command and subagent tools', () => {
+  assert.deepEqual(recordSurface(REVIEW_REPO_TOOLS).tools, ['glob', 'grep', 'read', 'shell', 'subagent']);
+  assert.deepEqual(recordSurface(IMPL_TOOLS).tools, ['apply_patch', 'edit', 'glob', 'grep', 'read', 'shell', 'subagent', 'write']);
 });
 
 test('surfaceProblems fails closed on a live tool or server that is not recorded, or a server whose tool list changed; an unreported live surface is not a problem (unknown, not guessed)', () => {
@@ -113,7 +113,7 @@ test('tools are on by default for triage and review sessions, patch-only is the 
     const kv: TriageKV = { read: () => (rec ? JSON.parse(JSON.stringify(rec)) : null), write: (_i, r) => { rec = JSON.parse(JSON.stringify(r)); } };
     const to = await runTriage({ store: w.view('operator'), item: m, runner: mk(BUG), kv, cfg: { ...base, packetRoot: join(dir, `t${patchOnly}`), patchOnly }, stopped: () => false });
     assert.equal(to.kind, 'accepted');
-    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? [] : ['read', 'glob', 'grep'], `triage tools, patchOnly=${patchOnly}`);
+    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? [] : ['read', 'glob', 'grep', 'shell', 'subagent'], `triage tools, patchOnly=${patchOnly}`);
     const contract = outputContract({ repoContext: false, tools: { allow: seen.at(-1)!.allow }, resultSchema: {} });
     assert.equal(/No tools are available/.test(contract), patchOnly, 'the contract says no tools only when none are granted');
     const w2 = new FakeWorld(); w2.clock = Date.parse('2026-11-18T12:00:00Z'); const n = w2.addIssue({ isPr: true, title: 'p', author: 'outside' });
@@ -121,7 +121,7 @@ test('tools are on by default for triage and review sessions, patch-only is the 
     let s: string | null = null; const rkv: ReviewKV = { read: () => (s ? (JSON.parse(s) as ReviewRecord) : null), write: (_i, r) => { s = JSON.stringify(r); } };
     const ro = await runReview({ store: w2.view('operator'), item: n, runner: mk({ verdict: 'no findings', findings: [] }), kv: rkv, cfg: { ...base, packetRoot: join(dir, `r${patchOnly}`), patchOnly }, stopped: () => false });
     assert.equal(ro.kind, 'accepted');
-    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? ['read'] : ['read', 'glob', 'grep'], `review tools, patchOnly=${patchOnly}`);
+    assert.deepEqual(seen.at(-1)!.allow, patchOnly ? ['read'] : ['read', 'glob', 'grep', 'shell', 'subagent'], `review tools, patchOnly=${patchOnly}`);
     assert.deepEqual(ro.marker?.provenance?.surface, recordSurface(patchOnly ? ['read'] : REVIEW_REPO_TOOLS));
   }
 });
