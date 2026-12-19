@@ -59,6 +59,10 @@ All PRDs and ADRs below are **editable working drafts**. Historical research is 
 | [ADR 0035](docs/adr/0035-skills-are-trusted-base-guidance-loaded-by-task.md) | Skills are guidance read from the trusted base, assigned to a task by name, and judged by replay | Open |
 | [ADR 0036](docs/adr/0036-sessions-see-their-limits-and-can-report-a-broken-environment.md) | A session is told the limits that apply to it and can report a broken environment; adds no limit | Proposed |
 | [ADR 0037](docs/adr/0037-replay-builds-past-issues-through-the-real-pipeline.md) | Replay builds past issues through triage, Implement and review, scored by the real fix's own tests as hidden checks | Proposed |
+| [ADR 0038](docs/adr/0038-warden-is-the-maintainer-in-a-three-role-factory.md) | Warden is the maintainer in a three-role factory with Atlas as guide and a builder; tandem, never pinned; OKF as the shared knowledge layer | Proposed |
+| [ADR 0039](docs/adr/0039-dreaming-an-optional-self-improvement-loop.md) | Dreaming: an optional loop that replays past runs, files improvement issues and fixes them through review | Proposed |
+| [ADR 0040](docs/adr/0040-solo-on-local-hardware-and-enterprise-on-azure.md) | Every feature runs solo on one machine and enterprise on Azure; Switchyard built into Warden | Proposed |
+| [ADR 0041](docs/adr/0041-the-judge-takes-delegated-decisions.md) | The judge takes decisions a person delegates, learned from their past answers; some steps stay person-only | Proposed |
 
 There is no ADR 0031: the number is unused (a gap between 0030 and 0032), whether it was reserved for something is unknown. Statuses are those in each ADR's status line. Under the alpha rule (owner, 2026-12-05) "Proposed" means a working draft that is implemented and under test where built; no ADR waits for a formal accept, and the ADRs marked Accepted are unchanged.
 

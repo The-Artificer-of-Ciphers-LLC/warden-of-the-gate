@@ -7,8 +7,17 @@ An AI software factory that keeps a GitHub repo moving. One instance per repo, c
 ### Identity
 
 **Software factory**:
-Warden itself: a self-maintaining AI system that keeps a GitHub repo moving — triage, review, implement, rework, sweep, retro — with human oversight.
+The whole three-role system (working name; the owner hasn't chosen a name yet): a builder, a guide (gsd-atlas) and a maintainer (Warden), developed in parallel and never pinned to each other ([ADR 0038](docs/adr/0038-warden-is-the-maintainer-in-a-three-role-factory.md)). Before 2026-12-19 this term meant Warden itself.
 _Avoid_: "Claude Code plugin", "AI reviewer", "bot"
+
+**Warden**:
+The maintainer role in the software factory: triage, review, stale clocks, rework, merge within its gates, sweep and retro, running the builder and consulting Atlas.
+
+**Dream run**:
+An optional scheduled, read-only replay of Warden's past runs that finds where it could improve and files issues ([ADR 0039](docs/adr/0039-dreaming-an-optional-self-improvement-loop.md)).
+
+**Judge**:
+A separate identity that takes decisions a person has delegated, inside that person's role and pattern ([ADR 0041](docs/adr/0041-the-judge-takes-delegated-decisions.md)).
 
 **Pilot repo**:
 The first repo a factory instance is deployed to and validated on — GSD Core for Warden. Other repos join via config.
