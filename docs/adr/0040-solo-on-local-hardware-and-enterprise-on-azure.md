@@ -13,6 +13,7 @@
 4. **Switchyard is built into Warden** (NVIDIA NeMo Switchyard, Apache-2.0, embedded as a library; its standalone server is demo-only) and routes within the approved pool in both targets. It routes work and never authorizes it (ADR 0019). A new model still starts paused (ADR 0022).
 5. **Learning which model is enough** runs in both targets as replays against the installed models, proposing pool changes that a person approves. Fine-tuning: small models with LoRA on one machine (MLX LM, PEFT with TRL or Unsloth); large models only on a cluster.
 6. **Builds run one throwaway container per run** in both targets, on Docker Hardened Images (Debian, amd64 and arm64).
+7. **Apple projects build on a Mac runner** (added 2026-12-21, from Apple's *Agentic coding practice* Episode 5): Xcode's MCP server in its background mode on a Mac, the person's own Mac in solo setups or a pool of Macs for teams, giving the builder live diagnostics, previews, snippets and build caching. Any automatic approval on that runner stays inside the factory's roles.
 
 ## What can't fully run on one machine
 
