@@ -42,6 +42,10 @@ The owner answered "Yes, open the PR" to this proposal:
 
 On the related question of the default reviewer, the owner decided the same day: "new context makes same model a new reviewer". A preregistered replay of 183 reviews found a fresh session of the same model caught as many escaped bugs as a reviewer from another family, or more ([Stephens, 2026](https://stephens.page/blog/fresh-eyes-beat-a-second-family/paper/)), so the replay comparison for a panel should include a fresh same-model session as its control.
 
+## Amendment (2026-12-27, proposed): what the panel is compared with
+
+A panel of N reviewers is compared with N fresh reviews by the same model, not with one. In a study of 900 review sessions, one review by the same model and one by another found 56.7% of planted errors against 42.7% for two by the same model, but not significantly more than two by the stronger outside model ([research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md), point 3; a preprint, on other models). So replay has to separate three things: a second look, a different family, and a stronger reviewer. The verdict already records each reviewer's model and family.
+
 ## Related
 
 - ADR 0015: reviewer independence, model families on verdicts

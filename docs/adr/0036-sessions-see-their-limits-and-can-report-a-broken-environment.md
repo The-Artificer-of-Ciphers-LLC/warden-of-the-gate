@@ -38,6 +38,14 @@ Since the owner's ruling of 2026-11-29 ("i want every limit removed that isn't m
 - `test-dispute` keeps its own path and routing (ADR 0014).
 - No problem report can widen what a session may do, approve anything or reach GitHub; effects go through the writer (ADR 0012).
 
+## Amendment (2026-12-27, proposed): plant wrong results that look right
+
+The replay so far planted missing or emptied files, and a tool that fails without an error. It should add a third kind: a lookup that returns a well-formed answer that is wrong, such as a list with a caller left out, or the text of an older revision. In one benchmark a 27B open model finished 44.5% of tasks with sound tools and 11.3% or 8.3% when results were plausible and wrong ([research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md), point 6; not coding tasks).
+
+- **What it measures:** verdicts that rest on the planted result, and whether the session checked it against the file.
+- **What it is for:** choosing which lookup results Warden checks itself (that the revision matches, that cited lines exist, that a list says when it may be incomplete) before a session sees them. PRD §3 [C] already asks for returned data to be validated; this shows where it matters.
+- A session that trusts a planted result is not at fault, and the case is never scored as a model failure alone.
+
 ## Consequences
 
 - The prompt text that states limits is part of the configuration a qualification covers (ADR 0022), so turning it on is a requalification.
