@@ -12,6 +12,10 @@
 2. **Cases grow from real failures.** A new case starts from one real failure; old cases keep running, so a change that fixes one case and breaks another is seen.
 3. **Skills carry process, not documentation.** A skill holds the phases of a job and why they are there. Knowledge belongs in OKF concepts, types and API docs.
 
+## Amendment (2026-12-27, proposed): the same budget on both sides
+
+Where item 1 tests an added agent, role or pass, the run without it may use as many tokens as the run with it. Otherwise the comparison shows what more tokens buy, not what the part buys. The rule and its measures are in [ADR 0048](0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md); the evidence is in the [research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md).
+
 ## Consequences
 
 The cross-family review panel (ADR 0021) and every skill already in use are held to item 1.

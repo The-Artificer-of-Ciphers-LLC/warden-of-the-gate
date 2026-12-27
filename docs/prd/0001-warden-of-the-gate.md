@@ -24,6 +24,7 @@
 - **Earned-autonomy talk (2026-12-12):** [Alvoeiro, "Earning Autonomy: From Missions to Workstreams"](../research/TALK-ALVOEIRO-EARNING-AUTONOMY-MISSIONS-TO-WORKSTREAMS.md) (Factory, a vendor talk; transcript not obtained, so only its description and Factory's own documentation were read). Evidence only: Factory's documented mechanism is a ceiling set by people, as in §3, and its documentation gives no rule that relaxes a checkpoint by track record. It changes no requirement and adds two candidate measurements to §11 ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md), [ADR 0018](../adr/0018-measured-not-estimated.md)).
 - **Operator-attention talk (2026-12-12):** [Meijer, "Forget AGI. You're Surrounded by Low-Hanging Fruit"](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md) (transcript not obtained; only the description and chapter titles were read, and the speaker gives no measurement). Evidence only: it changes no requirement and adds three candidate measurements to §11 ([ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md), [ADR 0020](../adr/0020-review-attention-and-maintainer-understanding.md), [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md)).
 - **Research audit (2026-12-12):** every note under `docs/research/` was read against this PRD and the ADRs. Evidence only, with three kinds of change: text that a later measurement had made stale is corrected (§5 Triage, §9, §11 item 19); two 2026-11-29 rulings that no section stated are stated in §2; and ideas the notes hold that no requirement takes are listed in §12 with where each stands. No gate, limit or default changes. Measured results and candidate measurements went to ADRs 0007, 0013, 0018, 0026, 0027, 0028, 0030, 0032, 0033, 0034, 0035 and 0036.
+- **Agent design patterns (2026-12-27):** text marked **[A]** comes from [Google's guide to agent design patterns, set against Warden](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md), with the measured evidence behind each pattern. It is a **proposed working draft**; see proposed [ADR 0048](../adr/0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md) and the amendments of the same date to ADRs 0016, 0021, 0036, 0041 and 0044. It confirms the pipeline's shape. No gate, cap or limit is added.
 - **Harness and debugging reconciliation:** [research and trace findings](../research/AGENT-HARNESS-EVALUATION.md) distinguish implemented input/feedback changes from proposed executor-grounded handoffs and dependency-aware agent decomposition. They do not establish blind recall improvement or model qualification.
 
 ## TL;DR
@@ -185,6 +186,8 @@ The concrete durable inbox and recovery protocol must pass a capability proof be
 ## 5. The eight task contracts
 
 Each task has bounded inputs, an explicit result, evidence, proposed effects and a next state. No model session is kept open to babysit another system.
+
+**[A] Proposed.** Code decides the order of the tasks, starts each session and acts on its result; no model does. One session at a time writes to a workspace, and other sessions may read, plan or review. Splitting a task between agents, or adding one, needs a replay in which the group does better than one session given the same tokens. Every loop has a named end and a named next step, listed in [ADR 0048](../adr/0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md).
 
 ### Intake - deterministic Actions
 
@@ -419,6 +422,8 @@ Compare proposals with applicable prior denials. A denial is effective even with
 
 Historical agreement may improve recommendations and identify classes suitable for standing pre-approval. Only an approved standing-order change authorizes new scope; do not silently transfer authority between maintainers or repositories.
 
+**[A] Proposed.** A long run of approvals is not enough by itself to suggest that a class of decision be handed over. The suggestion also shows how those decisions turned out: reverted, reopened, overridden, or not known yet ([ADR 0041](../adr/0041-the-judge-takes-delegated-decisions.md)).
+
 ### Decision cards and channels
 
 **Tools ([ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md)).** Any AI step that drafts a decision or design card has the tools, MCP servers and skills it needs, on the same terms as every AI-facing function.
@@ -604,6 +609,13 @@ Track state counts and age; assignment-to-ready, active execution, review wait, 
 **[R]** Also track maintainer decisions per completed item, reverted factory PRs, escaped defects found after merge, timeout and abstention rates, time to first response for contributors, and distinct returning contributors. Track defect origin, the bad-fix rate and structural erosion of factory-merged code over time. **[Y]** Outcomes that arrive after merge (reverts, escaped defects, late overrides) are attributed to the PR's merge cohort, and the newest cohort is shown as still maturing against the delay measured from earlier ones; no verdict or pause rests on a maturing cohort alone ([ADR 0018](../adr/0018-measured-not-estimated.md)). Lines of code, cost per defect and the auto-merge rate are not targets; the auto-merge rate is still tracked (decided 2026-11-27 by @trek-e, [Maddalone note](../research/TALK-MADDALONE-SOFTWARE-FACTORIES.md), proposal 3). **[T]** Also track mutation score and survivors on changed code, frozen-test violations and `test-dispute` outcomes, verify-and-continue turns per attempt, holdout results by outcome (confirmed catch, wrong check, pass), boundary-change escalations, and how often review ran on the same model family as the writer. **Owner rulings 2026-11-25:** the pilot and replay also test the bug-reproducer ruling (reproducers later found wrong or too weak, and the defects they let through), and build per-model review statistics (findings confirmed, dismissed or missed, by reviewer model and family) toward choosing reviewer models.
 
 **[U] Proposed.** The metrics report also counts `environmentProblem` reports per kind and per configuration, with how many the maintainer judged real, and reports each trimmed-prompt or effort arm on agreement together with turns, tool calls and tokens on the cases both arms passed. Done in #309: the count per kind in `warden status` and the replay report; in `warden metrics`, the count per kind and per configuration with the maintainer's judgment of each report (`warden problems judge`), for reports from live runs. A replay's reports stay in its own report, which names one configuration.
+
+**[A] Proposed.** Four more measurements, none of them a gate or a limit:
+
+- Sessions that repeat a tool call with the same arguments and get the same result, by task and model, and how they end. Nothing records this today ([ADR 0048](../adr/0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md)).
+- Tokens on both sides of any comparison that adds an agent, a role or a pass ([ADR 0044](../adr/0044-every-part-must-beat-its-absence-on-replay.md)).
+- What gets a repeating fix loop moving again: more effort, a fresh session, or both ([ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md)).
+- Replay verdicts that rest on a planted lookup result that is well formed and wrong ([ADR 0036](../adr/0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)).
 
 **Candidate measurements (2026-12-12). Proposed, not applied; none is a gate, a target or a limit.** Each comes from a talk whose transcript was not obtained, so each is a question for Warden's own data and no outside number is a baseline.
 
@@ -797,7 +809,7 @@ From the [safe-software-factory talk](../research/TALK-FINCH-SAFE-SOFTWARE-FACTO
 | **[V]** Should Retro propose issues that shrink a ratchet baseline, a few paths per rule, since no task owns that work today (§7 [R])? | Open | Not applied; ADR 0032 |
 | **[V]** For a repository with no dependency or secret check of its own, read GitHub's dependency review API for the reviewed head as evidence? | Open; it matters only for repositories other than the pilot, whose CI already runs a secret scan, an npm integrity gate and an advisory diff. App token access to that API is untested | Not applied |
 
-The [O] proposal is a proposed working draft, implemented and under test (ADR 0028). The [C], [M], [F], [J], [D], [U] and [V] proposals above stay proposed working drafts; none waits for a formal owner accept (alpha rule, owner 2026-12-05), and each is amended or dropped by the measurement that tests it. The earlier recorded owner rulings are unchanged.
+The [O] proposal is a proposed working draft, implemented and under test (ADR 0028). The [A], [C], [M], [F], [J], [D], [U] and [V] proposals above stay proposed working drafts; none waits for a formal owner accept (alpha rule, owner 2026-12-05), and each is amended or dropped by the measurement that tests it. The earlier recorded owner rulings are unchanged.
 
 Decided by @trek-e on 2026-12-09, from section 6 of the [MVP plan](../backlog/MVP-PLAN-2026-12-09.md) (PR 315). The five decisions were put to him with a recommended option for each; his answer was "Approve the five rulings with recommended and go".
 
