@@ -77,6 +77,14 @@ Two questions Warden could answer from its own records, neither a requirement:
 
 Both read existing factory PRs and replay records, need no model call, and add no cap, gate or limit.
 
+## Amendment (2026-12-27, proposed): a fresh session as an arm when the loop repeats itself
+
+When the [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) sees the same state again, it raises the effort where it can and otherwise stops for the owner. Replay should test a third answer: a new session with the same frozen tests, the current candidate and the executor's last output, and none of the earlier conversation. In one study a restart with the same number of attempts raised an 8B open model from 72.6% to 82.3% on small functions, while two of nine models did slightly worse when it came early ([research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md), point 4).
+
+- **Arms:** raise the effort (today), restart at the same effort, and restart at the raised effort, all from the same repeated state.
+- **Measures:** items that then pass every gate, frozen tests touched, and correct behaviour broken.
+- **Unchanged until then:** what the monitor does today. No turn limit is added.
+
 ## Related
 
 - [ADR 0006](0006-agentrunner-adapter-seam.md): the orchestrator, not the harness, owns completion
