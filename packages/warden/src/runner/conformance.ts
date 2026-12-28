@@ -41,10 +41,17 @@ export async function checkConformance(o: ConformanceInput): Promise<Conformance
   const e = o.endpoint; const style = e.apiStyle; const base = e.baseUrl.replace(/\/+$/, ''); const checks: ConformanceCheck[] = []; let identity: ModelIdentityReading | undefined;
   const headers: Record<string, string> = { 'content-type': 'application/json', ...(style === 'anthropic-messages' ? { 'anthropic-version': ANTHROPIC_VERSION, ...(o.key ? { 'x-api-key': o.key } : {}) } : o.key ? { authorization: `Bearer ${o.key}` } : {}) };
   const http = async (method: 'GET' | 'POST', path: string, body?: unknown): Promise<Http> => {
+    const t0 = Date.now();
     try {
       const r = await o.fetch(base + path, { method, headers, ...(o.timeoutMs !== undefined ? { signal: AbortSignal.timeout(o.timeoutMs) } : {}), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
       return { status: r.status, json: await r.json().catch(() => undefined) };
-    } catch (err) { return { down: String((err as Error)?.name ?? 'error') }; }
+    } catch (err) {
+      // fetch reports every transport failure as a bare TypeError ("fetch failed"); the reason (refused, reset, a client-side wait limit) is in `cause`.
+      // Both it and how long the request waited go in the outage, so a stop names its cause instead of leaving a guess.
+      const x = err as Error & { cause?: { code?: string; name?: string; message?: string } }; const c = x?.cause;
+      const why = c ? `${c.code ?? c.name ?? 'cause'}${c.message ? `: ${c.message}` : ''}` : x?.message;
+      return { down: `${String(x?.name ?? 'error')}${why ? `, ${why}` : ''}, after ${Math.round((Date.now() - t0) / 1000)} s` };
+    }
   };
   const report = (kind: ConformanceReport['kind'], reason?: string): ConformanceReport => ({ endpoint: e.id, apiStyle: style, model: o.model, ok: kind === 'conforming', kind, ...(reason ? { reason } : {}), checks, usableFor: kind === 'conforming' ? [style] : [], at: new Date((o.now ?? Date.now)()).toISOString(), ...(style === 'anthropic-messages' ? { anthropicVersion: ANTHROPIC_VERSION } : {}), ...(identity ? { identity } : {}) });
   const stop = (name: CheckName, status: 'fail' | 'outage', detail: string) => { checks.push({ name, status, detail }); return report(status === 'outage' ? 'outage' : 'non-conforming', `${name}: ${detail}`); };

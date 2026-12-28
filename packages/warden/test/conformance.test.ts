@@ -50,7 +50,10 @@ test('a model the server does not list is an OUTAGE (unloaded), not a non-confor
 test('an unreachable endpoint and a 5xx are outages, named by the check that met them', async () => {
   const down = (async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { name: 'TypeError' }); }) as unknown as typeof fetch;
   const a = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: down });
-  assert.equal(a.kind, 'outage'); assert.match(a.reason!, /models: .*unreachable/);
+  assert.equal(a.kind, 'outage'); assert.match(a.reason!, /models: .*unreachable/); assert.match(a.reason!, /ECONNREFUSED/, 'the outage names its cause');
+  const timedOut = (async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) }); }) as unknown as typeof fetch;
+  const h = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: timedOut });
+  assert.match(h.reason!, /TypeError, UND_ERR_HEADERS_TIMEOUT: Headers Timeout Error, after \d+ s/, 'a bare "fetch failed" carries the cause fetch hid and how long it waited');
   const b = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: chat({ models: () => json({}, 503) }).f });
   assert.equal(b.kind, 'outage'); assert.match(b.reason!, /models: status 503/);
   const c = await checkConformance({ ...base, endpoint: ep('openai-chat-completions'), fetch: chat({ plain: () => json({}, 502) }).f });
