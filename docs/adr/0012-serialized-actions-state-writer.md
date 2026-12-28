@@ -46,6 +46,15 @@ This preserves housekeeping availability without adding a separate always-on dat
 
 See the [concurrency research](../research/PRD-BEST-PRACTICES.md#shared-actionslocal-writer-follow-up).
 
+## Amendment (2026-12-28, proposed): count the results refused because their input moved
+
+A triage is refused when its issue changed while it ran, a review when the head moved, and a queued operation when the item, policy or evidence is no longer what it was bound to. Each refusal is recorded with its reason, in the receipt or in the local review and triage record. No report adds them up, so nobody can say how much finished work is thrown away or why ([research note](../research/VIDEO-AM5A4yig7UY-MEDALLION-REAL-TIME-DATA-2026-12-28.md)).
+
+- **Counted:** refused results by task, by what moved (head, issue text or comments, base, policy, evidence, state), and the tokens the refused session had used, where its session record has them.
+- **Counted apart from failures.** A result refused because its input moved says nothing against the model, so it stays out of that model's rates. Attempts used up this way are shown separately too.
+- **What it is for:** deciding from numbers whether anything should change, such as looking at the head once more just before a session starts, or taking items that are still being edited later.
+- **Unchanged:** the refusals themselves. A result is still never applied to something it did not see.
+
 ## P1 implementation record (2026-11-18, `CORE-state`, `CORE-writer`, `CORE-storage`)
 
 Code: [`packages/warden/src/writer`](../../packages/warden/src/writer/writer.ts), [`state`](../../packages/warden/src/state/model.ts); tests `test/writer.test.ts`, `test/approvals.test.ts`, `test/e2e.test.ts` (offline fake GitHub); subsequent production live acceptance is recorded below.
