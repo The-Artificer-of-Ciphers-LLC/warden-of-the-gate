@@ -20,6 +20,18 @@ Retro (ADR 0032) turns repeated review comments into checks. The owner wants the
 7. **Past runs are data.** Contributor text in a run record is never an instruction to a dream run, and issues on a public repository quote only what was already public.
 8. **Open-source parts, none pinned:** OpenTelemetry records (OpenLLMetry, Apache-2.0), Inspect for scoring replays (MIT), GEPA (MIT) to propose prompt and skill changes as normal pull requests. Phoenix is excluded (Elastic License 2.0).
 
+## Amendment (2026-12-28, proposed): what a dream run reads, and what counts as new
+
+Data platforms keep the raw record, a checked version of it and a view for each use apart, so that a view can always be built again ([research note](../research/VIDEO-AM5A4yig7UY-MEDALLION-REAL-TIME-DATA-2026-12-28.md)). Applied to items 2 to 4:
+
+1. **Three layers.** The raw record is the transcript and the inputs of a run. It is never edited. The checked record is what the ledger and the session record hold: the validated result, its revisions and its outcome. A view is made for one use, such as a scorecard, a dream packet or an offer from the judge ([ADR 0041](0041-the-judge-takes-delegated-decisions.md)).
+2. **A dream run starts from checked records** and opens the raw ones for detail. It never takes an earlier dream finding, a card or a summary as evidence, because a mistake in one would then come back as support for itself. It may read earlier findings to avoid filing a duplicate.
+3. **A late outcome is new.** A run counts as new when it is new, or when its outcome was added or changed since the last dream run, however old the run is. A revert often arrives long after the run, and a window over run dates alone would never show it.
+4. **Only what is new is worked through,** together with the older runs a finding needs as its second case (item 4).
+5. **A purge says what it takes away.** Before raw transcripts are removed, `warden data purge` shows how many belong to runs whose outcome is still open. The retention setting stays as it is.
+
+**Measures, none based on time.** Outcomes that arrived after the raw record was gone; and findings that rested on a late outcome.
+
 ## Consequences
 
 - MVP: run records with outcomes. Read-only dreaming arrives with Atlas checks; fixing its own issues arrives with the builder.
