@@ -25,6 +25,7 @@
 - **Operator-attention talk (2026-12-12):** [Meijer, "Forget AGI. You're Surrounded by Low-Hanging Fruit"](../research/TALK-MEIJER-LOW-HANGING-FRUIT.md) (transcript not obtained; only the description and chapter titles were read, and the speaker gives no measurement). Evidence only: it changes no requirement and adds three candidate measurements to §11 ([ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md), [ADR 0020](../adr/0020-review-attention-and-maintainer-understanding.md), [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md)).
 - **Research audit (2026-12-12):** every note under `docs/research/` was read against this PRD and the ADRs. Evidence only, with three kinds of change: text that a later measurement had made stale is corrected (§5 Triage, §9, §11 item 19); two 2026-11-29 rulings that no section stated are stated in §2; and ideas the notes hold that no requirement takes are listed in §12 with where each stands. No gate, limit or default changes. Measured results and candidate measurements went to ADRs 0007, 0013, 0018, 0026, 0027, 0028, 0030, 0032, 0033, 0034, 0035 and 0036.
 - **Agent design patterns (2026-12-27):** text marked **[A]** comes from [Google's guide to agent design patterns, set against Warden](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md), with the measured evidence behind each pattern. It is a **proposed working draft**; see proposed [ADR 0048](../adr/0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md) and the amendments of the same date to ADRs 0016, 0021, 0036, 0041 and 0044. It confirms the pipeline's shape. No gate, cap or limit is added.
+- **Real-time data for agents, a video (2026-12-28):** text marked **[B]** comes from [Fink (IBM), "How Does Medallion Architecture Deliver Real-Time Data to AI Agents?"](../research/VIDEO-AM5A4yig7UY-MEDALLION-REAL-TIME-DATA-2026-12-28.md), a vendor explainer without measurements, set against Warden together with measured evidence. It is a **proposed working draft**; see the amendments of the same date to ADRs 0008, 0012 and 0039. It confirms that decisions are bound to a revision and not to an age. No gate, limit or schedule is added.
 - **Harness and debugging reconciliation:** [research and trace findings](../research/AGENT-HARNESS-EVALUATION.md) distinguish implemented input/feedback changes from proposed executor-grounded handoffs and dependency-aware agent decomposition. They do not establish blind recall improvement or model qualification.
 
 ## TL;DR
@@ -107,6 +108,8 @@ Live auto-merge is the default for eligible contributor and factory PRs, includi
 4. Required GitHub checks/reviews and repository rules satisfied; PR ready, not draft.
 5. Current head and applicable policy match the accepted evidence; current base context has been checked for material invalidation; no applicable hold or stop.
 6. Merge request bound to the reviewed head, followed by reconciliation of the actual outcome.
+
+**[B] Proposed.** The base check of item 5 is done by code. It compares the base the review saw with the branch as it is now and gives one of four answers: not moved, moved with no shared file, moved with these shared files, or unknown. The answer is recorded and shown on the card. It blocks nothing until the maintainer rules on it from the counts in §11 ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)).
 
 Risk is separate from finding severity. Evaluate affected interfaces, sensitive paths, migrations, dependency effects and blast radius. Do not turn a clean diff, low severity, code-size percentage or model confidence score into authorization.
 
@@ -617,6 +620,12 @@ Track state counts and age; assignment-to-ready, active execution, review wait, 
 - What gets a repeating fix loop moving again: more effort, a fresh session, or both ([ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md)).
 - Replay verdicts that rest on a planted lookup result that is well formed and wrong ([ADR 0036](../adr/0036-sessions-see-their-limits-and-can-report-a-broken-environment.md)).
 
+**[B] Proposed.** Three more, also neither gates nor limits:
+
+- Merges by whether the base moved and shared files with the pull request, and how many of each were followed by a failed check on the merge commit or a revert ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)).
+- Results refused because their input moved while they ran, by task and by what moved, with the tokens spent. They are kept apart from failures ([ADR 0012](../adr/0012-serialized-actions-state-writer.md)).
+- Outcomes that arrived after the raw record of their run was purged ([ADR 0039](../adr/0039-dreaming-an-optional-self-improvement-loop.md)).
+
 **Candidate measurements (2026-12-12). Proposed, not applied; none is a gate, a target or a limit.** Each comes from a talk whose transcript was not obtained, so each is a question for Warden's own data and no outside number is a baseline.
 
 - Rework rounds and blocking Review findings per factory PR, compared run over run. Factory reports 21 fix features of 61 in one self-reported run ([Alvoeiro note](../research/TALK-ALVOEIRO-EARNING-AUTONOMY-MISSIONS-TO-WORKSTREAMS.md)).
@@ -808,8 +817,9 @@ From the [safe-software-factory talk](../research/TALK-FINCH-SAFE-SOFTWARE-FACTO
 | **[V]** Should Sweep list open Dependabot alerts that have no open fix PR, as items for Triage? The PR advisory gate on the pilot blocks only advisories a PR introduces (gsd-core #4196), so an advisory published after merge waits on Dependabot alone | Open. It needs the App to read Dependabot alerts, a permission change under §3 | Not applied |
 | **[V]** Should Retro propose issues that shrink a ratchet baseline, a few paths per rule, since no task owns that work today (§7 [R])? | Open | Not applied; ADR 0032 |
 | **[V]** For a repository with no dependency or secret check of its own, read GitHub's dependency review API for the reviewed head as evidence? | Open; it matters only for repositories other than the pilot, whose CI already runs a secret scan, an npm integrity gate and an advisory diff. App token access to that API is untested | Not applied |
+| **[B]** When the base moved and shares files with the pull request, should an automatic merge wait for the checks to run again on the updated branch? | Open; to be ruled on from the §11 counts. A repository rule that requires an up-to-date branch already does this | Not applied; recorded only (ADR 0008) |
 
-The [O] proposal is a proposed working draft, implemented and under test (ADR 0028). The [A], [C], [M], [F], [J], [D], [U] and [V] proposals above stay proposed working drafts; none waits for a formal owner accept (alpha rule, owner 2026-12-05), and each is amended or dropped by the measurement that tests it. The earlier recorded owner rulings are unchanged.
+The [O] proposal is a proposed working draft, implemented and under test (ADR 0028). The [A], [B], [C], [M], [F], [J], [D], [U] and [V] proposals above stay proposed working drafts; none waits for a formal owner accept (alpha rule, owner 2026-12-05), and each is amended or dropped by the measurement that tests it. The earlier recorded owner rulings are unchanged.
 
 Decided by @trek-e on 2026-12-09, from section 6 of the [MVP plan](../backlog/MVP-PLAN-2026-12-09.md) (PR 315). The five decisions were put to him with a recommended option for each; his answer was "Approve the five rulings with recommended and go".
 
