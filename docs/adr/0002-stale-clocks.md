@@ -12,10 +12,10 @@ Today's tooling on the pilot repo closes stale PRs after 5 days while the repo's
 
 **PRs**
 
-- Nudge at 48 and 72 hours of author silence; close at 5 days.
+- Nudge at 48 hours of author silence and again at 72 hours, at least 24 hours after the first. Close five days after the first nudge. A PR that never got a nudge gets it now and is not closed (amended 2026-12-29, see below).
 - Only where the maintainer has responded or a review (the maintainer's or the factory's) has been posted and the author has gone quiet since.
 - A PR nobody has answered or reviewed is never closed; it goes to the review queue.
-- Reviewed PRs: when an explicit response or requested change is owed by the author, the five-day clock applies. If it expires, the PR is closed and the linked issue remains open for takeover. Contributor delivery commitments have their own deadline; neither maintainer review delays nor delayed CI alone count as missed delivery.
+- Reviewed PRs: when an explicit response or requested change is owed by the author, the response clock applies. If it expires, the PR is closed and the linked issue remains open for takeover. Contributor delivery commitments have their own deadline; neither maintainer review delays nor delayed CI alone count as missed delivery.
 - On takeover, Warden starts from trusted base on a factory-owned branch, evaluates the prior approach, ports sound contributions with appropriate attribution, and completes the agreed solution. It does not blindly execute the abandoned contributor branch or its hooks.
 
 **Issues waiting on the reporter**
@@ -43,3 +43,11 @@ Deadlines make an action eligible; enforcement occurs on the next successful swe
 - Published operational defaults replace conflicting stale policies. Response silence and delivery commitments remain distinct obligations; five-day silence cannot override an earlier delivery deadline.
 - The sweep runs in Actions with no AI, so stale handling continues even when the maintainer's machine is off.
 - All values are configuration, so other repos can choose their own.
+
+## Amendment (2026-12-29): the close counts from the first nudge
+
+The first version closed a PR after five days of silence. On 2026-12-22 the owner ruled, for the review command that carries this same clock, that a PR is never closed without a warning, after three PRs had been closed that way and were opened again ([comparison](../research/COMMANDS-REVALIDATION-2026-12-29.md), K1). With nudges on time, the close now comes seven days after the author went quiet, not five.
+
+The code does not follow yet: `sweep/clocks.ts` closes after `responseCloseDays` counted from the start of the silence, and does not ask whether a nudge was sent. A sweep that runs late can therefore close a PR that got no nudge.
+
+The same command closes an issue after 10 days without an answer from its reporter. That number is older (2026-10-23) than the 14 and 28 days above (2026-11-11), so they stand.

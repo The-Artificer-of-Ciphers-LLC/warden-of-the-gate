@@ -1,5 +1,7 @@
 # AI software factories: claims versus evidence, held against Warden
 
+> **Note added 2026-12-29.** The mitigation in §2 and §3.3, that review sees patches and not the pull request's files, ended with [ADR 0034](../adr/0034-every-ai-function-gets-the-tools-it-needs.md) (2026-12-07): Review now reads the pull request head. Whether a planted instruction file changes a review is not tested (PRD §12).
+
 - **Date:** 2026-11-24
 - **Asked by:** @trek-e ("software factory designs that use AI models... there seems to be a lot of smoke and mirrors about this, compare to what we have so far with the warden and identify any pitfalls or missed items")
 - **Method:** a multi-agent web research run (6 search angles, 29 sources fetched, 144 claims extracted, 25 checked by three independent verifiers each, 24 confirmed, 1 refuted), then a comparison by hand against the PRD on `main` (d93fb62), the ADRs and the `packages/warden` source.

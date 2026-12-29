@@ -1,5 +1,7 @@
 # Talk research: "Stop Building Software Factories" (Brownfield Factories), Justin McCarthy, Diffusion
 
+> **Note added 2026-12-29.** Proposal 1, that a counted regression blocks a merge, was reversed on 2026-12-23: it is recorded and shown ([ADR 0023](../adr/0023-promise-checks.md)).
+
 **Source:** AI Engineer CODE Summit 2026, main-stage keynote, 2026-11-12, about 18 minutes.
 - Video: https://www.youtube.com/watch?v=1S4hx3wgvBE (AI Engineer channel)
 - Event page with a timestamped transcript and summary: https://ai.engineer/code/2026/talks/justin-mccarthy (the talk runs 6:34:30 to 6:52:04 of the Day 2 livestream; timestamps below use that clock)

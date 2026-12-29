@@ -1,5 +1,7 @@
 # LiteLLM OpenAI-compatible inference gateway alongside mlx-serve
 
+> **Note added 2026-12-29.** Runtime status below is that of 2026-11-30. Since 2026-12-09 a registered endpoint that is remote or needs a key runs through the loopback forwarder (W-67, [MODEL-CONNECTIONS](MODEL-CONNECTIONS.md)). A live remote run, cap enforcement and the classification check are still open.
+
 **Researched:** 2026-11-30.
 **Status:** Connection research and historical synthetic API smoke check. Warden now has an experimental replay-only broker selector; full gateway integration and qualification remain unimplemented. Credential values, deployment-specific identifiers and deployment-specific replay results are omitted.
 

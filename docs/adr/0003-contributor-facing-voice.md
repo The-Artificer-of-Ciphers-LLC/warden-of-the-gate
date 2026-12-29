@@ -19,3 +19,7 @@ Reviews, nudges and triage comments are drafted by an AI agent under rules the m
 - Contributors know who stands behind each action and which ones the maintainer typed personally.
 - The maintainer is accountable for what is posted, which is why shadow mode comes before any live posting.
 - Local results and Actions housekeeping use the same validated serialized posting path and App identity; workers do not hold write credentials.
+
+## Open (2026-12-29): the required approval
+
+The App's reviews are `COMMENT` reviews and count toward nothing (decided 2026-11-26). Where branch rules require an approving review, a person has to give it. The owner's review command gives it as the maintainer. Whose approval it is on the pilot is listed for the owner in PRD §12. On 2026-12-18 he said it "could be a combo of gh app and ai agent"; the App posting what an AI session wrote is already that combination, so nothing here changes until he rules.

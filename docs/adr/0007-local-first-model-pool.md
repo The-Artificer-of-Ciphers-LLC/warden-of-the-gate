@@ -19,6 +19,8 @@ The original constraint was "no API-key calls" (a subscription agent). The open-
 
 ## Implementation status and LiteLLM gateway option (2026-11-30)
 
+*Update 2026-12-29:* the text below is the state of 2026-11-30. Since 2026-12-09 a registered endpoint that is remote or needs a key runs through the loopback forwarder (W-67). [ADR 0040](0040-solo-on-local-hardware-and-enterprise-on-azure.md) adds more runtimes; each joins as a registered endpoint, never through OpenCode's own discovering providers.
+
 The current runner registers the provider `mlx-serve` and denies OpenCode's built-in `lmstudio` and `ollama` providers. It still rejects non-loopback routes, does not authenticate its model-list preflight, and isolates its OpenCode configuration/environment from VS Code. Selecting a gateway model in Copilot Chat therefore does not connect Warden to it. Do not remove those checks or relabel a forwarding proxy as local to claim support.
 
 The [LiteLLM gateway connection research](../research/LITELLM-INFERENCE-PROVIDER.md) specifies the planned alternative: an operator-configured API root such as `https://inference.example.com/v1`, bearer-key reference, exact gateway model and confirmed limits. Runtime support requires the approved endpoint registry, authenticated transport, secret isolation and proven constrained egress. This document records the plan, not completed implementation or a live gateway proof. The LM Studio notes below remain historical feasibility evidence, not the current provider choice.

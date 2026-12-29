@@ -1,5 +1,7 @@
 # Pitfalls Research
 
+> **Historical (note added 2026-12-29).** Planning snapshot of 2026-11-10 for an earlier Claude Code design. Where it differs, the [PRD](../prd/0001-warden-of-the-gate.md) and the ADRs replace it.
+
 **Domain:** AI-assisted GitHub repo maintenance (local headless Claude Code under launchd + non-AI GitHub Actions bookkeeping + GitHub App identity)
 **Researched:** 2026-11-10
 **Confidence:** MEDIUM overall. Claude Code and GitHub behaviour comes from official docs (code.claude.com, docs.github.com, github.blog changelog), fetched directly and cross-checked by search, so it gets the seam's MEDIUM tier. Community and incident material comes from search only and is LOW unless noted. Items marked *(inference)* are the agent's reasoning from the PRD/ADRs plus the documented behaviour, not a cited source.

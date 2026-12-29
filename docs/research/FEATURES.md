@@ -1,5 +1,7 @@
 # Feature Research
 
+> **Historical (note added 2026-12-29).** Planning snapshot of 2026-11-10 for an earlier Claude Code design. Where it differs, the [PRD](../prd/0001-warden-of-the-gate.md) and the ADRs replace it.
+
 **Domain:** AI-assisted GitHub repository maintenance (issue triage, PR review, auto-fix PRs, stale management). Delivered as a local, batch-run Claude Code plugin for one maintainer. The maintainer stays in the loop and the plugin never merges.
 **Researched:** 2026-11-10
 **Confidence:** MEDIUM overall. The categorisation is a judgment grounded in PROJECT.md, the PRD and the ADRs. Facts about other products come from official vendor docs and changelogs, but the confidence seam rates all web-sourced claims LOW. The claims that would change a design decision are marked "verify" and should be re-checked in the phase that relies on them.

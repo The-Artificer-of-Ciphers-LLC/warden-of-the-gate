@@ -12,7 +12,7 @@ Approved acceptance criteria are pinned as one text with one digest. Nothing say
 
 ## Decision
 
-1. **Each criterion has an ID.** On approval, every criterion and every must-not gets an ID that never changes and is never reused. Where the request came from an OKF bundle that already has IDs, Warden keeps those and mints none.
+1. **Each criterion has an ID.** On approval, every criterion and every must-not gets an ID that never changes and is never reused. A confirmed bug needs no approval (ADR 0014), so its IDs come from the done condition Triage states ([ADR 0042](0042-tasks-are-framed-to-be-checkably-done.md)). Where the request came from an OKF bundle that already has IDs, Warden keeps those and mints none.
 2. **Tests name what they prove.** The test session returns, for each frozen test, the IDs it covers. That mapping is frozen with the tests.
 3. **One evidence row per ID.** The executor's record shows, for each ID, the frozen tests that cover it and their result: passed, failed or not verified. The decision card and the PR body show the rows. The mapping is the session's claim; the results are the executor's.
 4. **Gaps are found by a script, in both directions:** a criterion with no test, and a test that names an unknown ID. A criterion with no test is `not verified` and goes to the maintainer. It is never counted as passed.

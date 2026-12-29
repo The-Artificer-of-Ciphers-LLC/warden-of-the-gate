@@ -1,5 +1,7 @@
 # Code-Intelligence Options
 
+> **Note added 2026-12-29.** Atlas is developed in parallel and never pinned (owner, 2026-12-18), so "pinned" below means "with the version recorded". SCIP and CodeGraphContext were not taken forward ([ADR 0029](../adr/0029-graph-lookup-for-triage-review-implement.md)). Atlas now has Node and TypeScript facts and hooks.
+
 **Researched:** 2026-11-17
 
 **Scope:** Local code lookup, graph-based impact analysis, and SDK enforcement for the [Warden PRD](../prd/0001-warden-of-the-gate.md).

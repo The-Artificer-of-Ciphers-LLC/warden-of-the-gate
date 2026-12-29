@@ -1,5 +1,7 @@
 # Open-Harness Pivot: Running Warden on Local Models in an Open Harness (Bionic / opencode / pi)
 
+> **Note added 2026-12-29.** The pivot was ratified on 2026-11-15 ([ADR 0004](../adr/0004-local-first-open-harness-runtime.md)); the status line below is older.
+
 **Domain:** The Warden of the Gate — currently designed as a **Claude Code plugin**. This research evaluates pivoting the *AI runtime* to an **open, harness-agnostic** design that runs on **local models**, with the maintainer's stated target being **LM Studio Bionic** and explicit openness to **opencode** and **pi**.
 **Researched:** 2026-11-14.
 **Confidence:** HIGH for each harness's capabilities (checked against official docs and, for Bionic, the installed app on this machine). MEDIUM/LOW where a claim rests on inference or self-reported numbers (flagged per row). The single most important finding — **Bionic has no headless session-control mode** — is HIGH (verified by running the binary, reading its `Info.plist`, and reading the in-app skill files on disk).

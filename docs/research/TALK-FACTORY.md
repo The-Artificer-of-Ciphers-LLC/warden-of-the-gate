@@ -1,5 +1,7 @@
 # Talk Research: "How to Build a Software Factory That Improves Itself" — Zach Lloyd, Warp
 
+> **Note added 2026-12-29.** This note describes Warden as it was planned in mid-November. Since then eligible work merges ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)) and the runtime is an open harness on approved endpoints ([ADR 0004](../adr/0004-local-first-open-harness-runtime.md)).
+
 **Source:** AI Engineer YouTube channel, uploaded 2026-11-09 (~22 min).
 - Video: https://www.youtube.com/watch?v=nKjPBAw_N_0
 - Reading edition: https://ai.engineer/talks/nKjPBAw_N_0-build-software-factory-that-improves-itself

@@ -1,5 +1,7 @@
 # Review the tests, not the diff: Spector's method checked and held against Warden
 
+> **Note added 2026-12-29.** Two open points below were settled: the reviewer is a fresh context of the same model (2026-11-28), and agent instruction files are human-gate paths (2026-11-27).
+
 - **Date:** 2026-11-25
 - **Asked by:** @trek-e ("/deep-research the following document and create necessary PRD updates and ADRs that help the product follow this methodology")
 - **Document:** Itai Spector, "Stop Reviewing AI's Code. Review Its Tests (Here's How to Write Ones It Can't Cheat)", Medium, November 2026 (17-page PDF supplied by the owner).
