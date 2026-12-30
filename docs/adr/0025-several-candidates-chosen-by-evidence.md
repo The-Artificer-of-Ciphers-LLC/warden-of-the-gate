@@ -19,7 +19,7 @@ The evidence for repeated attempts depends on that kind of automatic check. Brow
 - **Independent fix sessions.** Implement runs up to N fix sessions against the same frozen tests and the same approved spec. Each is a fresh session, sees no other candidate's code or reasoning, and runs in its own factory workspace under the same OS boundary. The test session still runs once; the tests are frozen before any fix session starts.
 - **The same gates for every candidate.** Each candidate goes through every executor gate a single candidate would: frozen-test and frozen-path checks, weakening detection, fail-on-base and pass-after, mutation on changed lines, older tests (ADR 0017), and special-casing review (PRD §5 Review). A candidate that fails any gate is out.
 - **Chosen by deterministic evidence only.** Among the candidates that pass every gate, Warden picks in this order:
-  1. better results on the repository's promise checks, if [ADR 0023](0023-promise-checks.md) is accepted and the repository declares any;
+  1. measurably better results on the repository's promise checks (by more than the base differs from itself, ADR 0023, and not measurably worse on another), if [ADR 0023](0023-promise-checks.md) is accepted and the repository declares any;
   2. the smaller diff (lines added plus lines removed, excluding the frozen tests);
   3. fewer files touched;
   4. the earliest candidate, as a final tie-break.

@@ -1,5 +1,7 @@
 # Architecture Research
 
+> **Historical (note added 2026-12-29).** Planning snapshot of 2026-11-10 for an earlier Claude Code design. Where it differs, the [PRD](../prd/0001-warden-of-the-gate.md) and the ADRs replace it.
+
 **Domain:** Claude Code plugin acting as an AI-assisted GitHub repo maintainer. Local AI batches (interactive `/warden`, or headless `claude -p` started by launchd) are split from non-AI GitHub Actions bookkeeping. All durable state lives on GitHub.
 **Researched:** 2026-11-10
 **Confidence:** MEDIUM overall. Platform facts were read directly from vendor docs (code.claude.com, docs.github.com, Apple launchd man page) and are quoted below. The research seam rates direct `webfetch` as LOW and cross-checked search as MEDIUM. The overall design (state machine, ledger protocol, outbox, effective-delta review) is reasoned from those facts and the PRD/ADRs. It has not been tested against a live repo yet.

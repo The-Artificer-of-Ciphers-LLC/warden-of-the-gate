@@ -1,5 +1,7 @@
 # Poehnelt, "One Rule, One Throwaway Skill: Agent Migrations with ast-grep" (AI Engineer Code Summit 2026)
 
+> **Note added 2026-12-29.** Warden has a skill mechanism since 2026-12-09 ([ADR 0035](../adr/0035-skills-are-trusted-base-guidance-loaded-by-task.md)).
+
 **Domain:** Finishing a codebase migration done by coding agents: mechanical rules with a shrinking ignore list, throwaway versus permanent skills, and a 212-run benchmark of what each does to completion and shortcuts.
 **Researched:** 2026-12-07, against `main` at `1bd2302`. Sources: the YouTube page for `BLXKd0IUqM8` (title, channel line, description, chapter list), the speaker's post fetched whole with `curl` ([Finishing Agent Migrations with ast-grep](https://justin.poehnelt.com/posts/finishing-agent-migrations-ast-grep/), published 2026-11-18, updated 2026-11-26), the `eng-migration` skill he published, the ast-grep reference pages, and the Effect documentation.
 **Confidence:** HIGH that the post says what is recorded here and that the tool behaviors named below match their documentation. LOW for the benchmark numbers as evidence for Warden: they are the speaker's own, on frontier Claude models, and the data could not be found (see "What could not be checked").

@@ -1,5 +1,7 @@
 # Talk Research: "What it takes to set intelligence free" — Fabian Hedin, Lovable
 
+> **Note added 2026-12-29.** This note describes Warden as it was planned in mid-November. Since then eligible work merges ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)) and the runtime is an open harness on approved endpoints ([ADR 0004](../adr/0004-local-first-open-harness-runtime.md)).
+
 **Source:** AI Engineer YouTube channel, 22:25; yt-dlp reports an upload date of 2026-11-19. The conference name and talk date were not stated in the transcript and not confirmed (the ai.engineer talk page guess returned 404); it is most likely from the AI Engineer CODE 2026 series, but treat the event as unverified.
 - Video: https://www.youtube.com/watch?v=pZWPq_ZAmM4
 - Full machine-generated transcript: [sources/hedin-lovable-transcript.md](sources/hedin-lovable-transcript.md) (fetched 2026-11-19; recognition errors remain, timestamps are the video clock)

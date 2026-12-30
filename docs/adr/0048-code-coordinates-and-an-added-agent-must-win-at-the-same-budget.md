@@ -12,16 +12,19 @@ Warden already has a shape: fixed steps moved on by code, one fresh session per 
 
 ## Decision
 
-1. **Code coordinates.** The order of tasks, who is started, and what happens to a result are decided by Warden's code and the ledger. No model routes work, starts another session or decides that a task is finished. A router (ADR 0019) may propose; code still acts.
+1. **Code coordinates.** The order of tasks, who is started, and what happens to a result are decided by Warden's code and the ledger. No model routes work, starts another session or decides that a task is finished. A router (ADRs 0019 and 0040) may propose a model from the approved pool; code still acts.
 2. **One session writes each change.** Extra sessions may read, plan or review. Two sessions never write to the same workspace at the same time: the test session writes and ends before the fix session starts (ADR 0014), and Rework follows Review. Fix candidates (ADR 0025) each have their own workspace, and code picks one.
-3. **An added agent must win at the same budget.** A proposal to split a task or add a role is a replay comparison of the new shape against one session that may use as many tokens as the whole group did, on the same cases. The report shows tokens for both sides. More agents that only match one agent are not added. This applies to a planner, a second coder, a coordinating model, a hierarchy and a swarm alike.
-4. **When results conflict, nothing is averaged.** Where several sessions answer the same question, both answers are kept with who gave them. Deterministic evidence settles it, or the maintainer does. A model does not merge them into one.
+3. **An added agent must win at the same budget.** A proposal to split a task or add a role is a replay comparison of the new shape against one session that may use as many tokens as the whole group did, on the same cases. The report shows tokens for both sides. More agents that only match one agent are not added. This applies to a planner, a second coder, a coordinating model, a hierarchy and a swarm alike. For extra reviewers the control is the same number of fresh reviews by the same model (ADR 0021).
+4. **When results conflict, nothing is averaged.** Where several sessions answer the same question, both answers are kept with who gave them. Deterministic evidence settles it, or the maintainer does, or the judge inside a delegation ([ADR 0041](0041-the-judge-takes-delegated-decisions.md)). A model does not merge them into one.
 5. **Every loop has a named end and a named next step.** A new loop is not built until it has a row in this table.
 
 | Loop | What ends it | Then |
 |---|---|---|
 | Repair of a rejected reply (PRD §9) | A reply is accepted, a reply repeats the one before it, or a budget that is set runs out | The attempt fails with that reason |
-| Verification loop (ADR 0016) | The checks pass, a frozen test is changed, the session disputes a test, the same state comes back, or a budget that is set runs out | Review; or `needs-decision`; or `insufficient-evidence` |
+| Verification loop (ADR 0016) | The checks pass, a frozen test is changed, the session disputes a test, the same state comes back after the effort was raised, or a budget that is set runs out | Review; or, for a disputed test, the test session once and then `needs-decision`; or `insufficient-evidence` |
+| Failed review or triage attempts on one item (PRD §9) | A result is accepted. There is no cap (owner, 2026-12-05) | The count is shown. Who is told, and when, is open |
+| Merge queue (PRD §3, proposed) | GitHub shows the merge, or the queue drops the PR | One more enqueue when another PR caused it; otherwise a finding, or the maintainer |
+| Dream runs (ADR 0039, optional) | The configured cycle ends | Issues through the normal path |
 | Rework (PRD §5) | No open finding, or three completed cycles | Merge gates; or the maintainer |
 | Contributor fix rounds (PRD §5) | No open finding, or three substantive rounds | Merge gates; or the maintainer |
 | Review (ADR 0021) | One review for each head and configuration | Never repeated to get a clean result |
@@ -43,5 +46,5 @@ None is based on time.
 - Nothing in the pipeline changes shape. Item 6 is a field in the session record.
 - The table adds no number. The two counts of three are the ones the PRD already has.
 - Item 3 makes a team of agents harder to justify than "it scored higher", since a group nearly always uses more tokens.
-- The evidence against extra agents comes from other people's models and tasks. Item 3 is there so that Warden's own replay can overturn it.
+- The evidence against extra agents comes from other people's models and tasks. The largest of those studies also finds gains on weaker models in open-ended search (its Qwen3-235B, at four times the tokens), so a small local model may differ. Item 3 is there so that Warden's own replay can overturn it.
 - ADR number 0047 is left unused for now, because a draft with that number exists outside this repository.

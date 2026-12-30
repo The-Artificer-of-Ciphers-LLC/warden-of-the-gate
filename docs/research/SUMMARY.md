@@ -1,5 +1,7 @@
 # Project Research Summary
 
+> **Historical (note added 2026-12-29).** The core of this file is a planning snapshot of 2026-11-10 for an earlier Claude Code design; talk entries were added until December. Where it differs, the [PRD](../prd/0001-warden-of-the-gate.md) and the ADRs replace it. Notes written since then are listed in the [README](../../README.md#research).
+
 ## TypeScript 7 migration of the lookup code (2026-12-05)
 
 [Moving the lookup code to TypeScript 7](TYPESCRIPT-7-MIGRATION-2026-12-05.md)
@@ -405,7 +407,7 @@ Survey talk on eight agent "shapes" and the failures that remain (cheating, givi
 
 ### External check: Dodds, "Closing the Agentic Loop" (AI Engineer, Dec 2026)
 
-Talk on autonomy as an earned ladder (good PR, independent verification, blast-radius limits) with a deterministic ship loop, read 2026-12-04 from the caption panel; no transcript copy is saved. Full note: [TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md](TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md). Operational numbers are self-reported. Matches ADR 0008, 0012 and 0015 as written; the only unwritten candidate (tested restore or rollback for one-way data operations) rests on one unverified anecdote. No ADR or PRD change.
+Talk on autonomy as an earned ladder (good PR, independent verification, blast-radius limits) with a deterministic ship loop, read 2026-12-04 from the caption panel; no transcript copy is saved. Full note: [TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md](TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md). Operational numbers are self-reported. Matches ADR 0008, 0012 and 0015 as written; the only unwritten candidate (tested restore or rollback for one-way data operations) rests on one unverified anecdote. No decision changes; three proposed follow-ups were added to ADRs 0008, 0016 and 0019.
 
 ### External check: Dey, "Judgement Is the Last Job" (Google DeepMind, AI Engineer Code Summit, Nov 2026)
 

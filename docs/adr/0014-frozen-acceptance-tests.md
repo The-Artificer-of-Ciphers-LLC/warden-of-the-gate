@@ -49,6 +49,10 @@ Agents also cheat when they can. ImpossibleBench found Claude models cheated mos
 - What this does not stop: special-casing that passes frozen tests. That is what properties, mutation testing and holdouts are for (ADR 0016).
 - Capability proof before live use: a sandbox run where the fix session tries to edit a frozen test through its file tool and through a script, and both are blocked by the OS profile and caught by the digest check.
 
+## Open (2026-12-29): is the second approval still wanted?
+
+Features "include the acceptance tests in the approval" (above). Since 2026-12-24 the owner's own feature-builder command asks once, for the plan, and then runs to the merge. Whether that ruling should reach Warden is his to say; it is listed in PRD §12. Until then this ADR stands as accepted.
+
 ## Related
 
 - [ADR 0006](0006-agentrunner-adapter-seam.md): harness permissions are not trusted; the deterministic core validates

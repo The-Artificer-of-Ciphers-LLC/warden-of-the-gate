@@ -1,6 +1,6 @@
 # The Warden of the Gate
 
-An AI software factory that keeps a GitHub repo moving. One instance per repo, configured by that repo; GSD Core is the first one it runs on.
+The maintainer in a three-role AI software factory: it keeps a GitHub repo moving. One instance per repo, configured by that repo; GSD Core is the first one it runs on.
 
 ## Language
 
@@ -13,6 +13,10 @@ _Avoid_: "Claude Code plugin", "AI reviewer", "bot"
 **Warden**:
 The maintainer role in the software factory: triage, review, stale clocks, rework, merge within its gates, sweep and retro, running the builder and consulting Atlas.
 
+**OKF (Open Knowledge Format)**:
+The format of the knowledge the factory shares: rules, decisions, requirements, compliance packs. It is the documentation engine ([ADR 0038](docs/adr/0038-warden-is-the-maintainer-in-a-three-role-factory.md)), not Warden's database.
+_Avoid_: "export format", "ledger"
+
 **Dream run**:
 An optional scheduled, read-only replay of Warden's past runs that finds where it could improve and files issues ([ADR 0039](docs/adr/0039-dreaming-an-optional-self-improvement-loop.md)).
 
@@ -24,7 +28,7 @@ The first repo a factory instance is deployed to and validated on — GSD Core f
 _Avoid_: "test case" (that is a validation run), "reference implementation"
 
 **Product**:
-A repo or program the factory maintains or builds — e.g., the pilot repo. A product's internal workflows (the pilot repo's phase loop) are maintained like any other code, never executed as factory machinery.
+A repo or program the factory maintains or builds — e.g., the pilot repo. A product's internal workflows (the pilot repo's phase loop) are maintained like any other code, never executed as factory machinery. The builder's own process, run from the builder's repository, is factory machinery even when the builder is GSD Core ([ADR 0009](docs/adr/0009-factory-product-boundary.md)).
 _Avoid_: "feature of the factory", "part of Warden"
 
 **Test run**:
@@ -119,7 +123,7 @@ _Avoid_: "onboarding" without referencing `warden setup`
 
 **Kill switch**:
 A stop control that prevents new factory effects and requests cancellation of active work while preserving recovery and status access. It cannot recall an effect already accepted by an external system.
-_Avoid_: "emergency stop" without referencing the kill-switch variable
+_Avoid_: "emergency stop" without referencing the stop label (`warden:stop`)
 
 ### Rule Model
 

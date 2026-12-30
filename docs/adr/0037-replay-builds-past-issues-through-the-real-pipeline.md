@@ -4,7 +4,7 @@
 - **Date:** 2026-12-15
 - **Asked for by:** @trek-e, 2026-12-14, in the thread "Find why two models score the same on replay": "read issue, diagnose to find if feature or fix, branch to feature build or fix build, then code review/secuirty review/adverserial review, then test the patch to confirm it fixes"; and "move away from 'one project specifc set of three commands' to a 'attach it to a repo and let it run and learn and adapt and improve'".
 - **Builds on:** PRD §11 (replay), [ADR 0005](0005-releasable-and-configurable-per-repo.md) (per-repo config), [ADR 0014](0014-frozen-acceptance-tests.md) (frozen tests), [ADR 0016](0016-verification-loop-and-test-quality-evidence.md) (executor loop, mutation, hidden checks), [ADR 0017](0017-preexisting-tests-and-differential-checks.md), [ADR 0018](0018-measured-not-estimated.md), [ADR 0027](0027-replay-cases-are-validated.md) (cases are checked before they count), [ADR 0034](0034-every-ai-function-gets-the-tools-it-needs.md) (no unmeasured cap)
-- **Evidence:** the Dec 14 Qwen4 maintainer-set run scored 30 of 51 by matching review findings to curated lines. Of the 16 findings it counted as false, 15 were checked and found to be real defects, and one partly real. A line-match oracle cannot tell a wrong answer from a defect the curator did not list.
+- **Evidence:** the Dec 14 Qwen4 maintainer-set run scored 30 of 51 by matching review findings to curated lines. Of the 16 findings it counted as false, 15 were checked and found to be real defects, and one partly real. No report or results file for this run is in the repository; it should be added or the run repeated (2026-12-29). A line-match oracle cannot tell a wrong answer from a defect the curator did not list.
 
 ## Context
 
@@ -60,6 +60,6 @@ Inside an attempt, the verify loop takes `verification.loopTurns` from the repos
 ## Consequences
 
 - The replay number now says whether Warden fixed the issue, judged by the fix's own tests and not by a curator's line list.
-- A finding the curator did not list can no longer count against review, because review no longer decides the score.
+- A finding the curator did not list can no longer count against review, because review no longer decides the score. This holds for a build case. The review bar of PRD §11 is unchanged until the owner rules which of the two decides the pilot (PRD §12, 2026-12-29).
 - The proof runs where the executor's sandbox runs, which today is macOS.
 - The maintainer review set stays for measuring review on its own until the review stages above are built.

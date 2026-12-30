@@ -21,7 +21,7 @@ What exists today:
 
 - The ADR 0013 pack: compiler-backed (TypeScript LanguageService), prefetched and inlined, 16,000 characters, TS/JS only. It covers the defect region in 4 of the 14 known replay defects. Measured with a model on 2026-11-28, it made the reviewer worse: 2 of 14 known defects found with it, 6 of 14 without (same model and settings).
 - The owner uses codegraph (assumed to be `colbymchenry/codegraph`, MIT; not yet confirmed) in his own coding setup.
-- gsd-atlas (`open-gsd/gsd-atlas`, alpha) is the owner's own project: "a codegraph + sdk reference library for the coding agents to check against." Its code graph is built; its SDK reference half is designed but not built; its registered evaluation reads "MVP not met".
+- gsd-atlas (`open-gsd/gsd-atlas`, alpha) is the owner's own project: "a codegraph + sdk reference library for the coding agents to check against." Its code graph is built; its SDK reference half is designed but not built; its registered evaluation reads "MVP not met". *Update 2026-12-29:* it now has MCP tools and commands for lookups and impact, facts about Node APIs and deprecations for Node and TypeScript, checks of a change against a repository's own OKF rules, and hooks for Claude Code and Codex. Apple facts are not built. That evaluation has been retired and gates nothing.
 
 The research points one way on delivery:
 
@@ -36,11 +36,11 @@ The research points one way on delivery:
 3. **Prefetched first.** The lookup builds a small pack chosen by the diff or the issue, inside the existing ADR 0013 budget, and Warden inlines it. A model-driven lookup tool is a later, separate option, measured on its own against the pack.
 4. **Covers non-code files.** It follows references from Markdown, YAML and JSON into code and back: a command named in a workflow `.md`, a script named in `package.json`, a path named in a YAML step. 6 of the 14 replay defects are in such files, and no surveyed tool covers this, so it is built whichever option is chosen.
 5. **The bar.** An option is adopted only when, on the same model, harness and settings (ADR 0022):
-   - it beats both the patch alone and the ADR 0013 pack on the dev split, measured per known defect (recall and precision separately); on 2026-11-28 the patch alone was the better of the two;
-   - it then matches or beats the pack on one untouched holdout run;
-   - it misses no critical case that the pack catches;
+   - it beats the current configuration on the dev split, measured per known defect (recall and precision separately). That is whole changed files and the head checkout with `read`, `glob` and `grep` (ADR 0034, ADR 0028 arm A). Until 2026-12-29 this line named the patch alone and the ADR 0013 pack; the owner set patch-only aside as a baseline on 2026-12-07, and the pack measured worse than the patch;
+   - it then holds that result on one untouched holdout run;
+   - it misses no critical case that the current configuration catches;
    - it reports its added index and replay wall time, which the owner weighs against the gain (no published standard sets a limit, so none is proposed here).
-   If no option clears this, the ADR 0013 pack stays.
+   If no option clears this, nothing is added.
 
    Whoever runs the comparison first needs a fresh holdout. Both 2026-11-28 runs used the full set, so the current split has been seen. Building one is part of the work.
 
@@ -55,10 +55,10 @@ The decision above holds for all three. They differ in who builds the index.
 | **Languages** | 20 code languages; no MD/YAML/JSON | Same, plus what we add | TS/JS only today (`.ts/.cts/.mts/.js/.cjs/.mjs/.jsx`); gsd-core is mostly `.cjs`, so it is covered |
 | **Speed** | Vendor-reported: 27k-file repo indexes in about 100 s; one-file re-sync about 0.3 to 0.4 s | Same core; the compiler tier adds index time | Not published; the precise tier writes to SQLite at index time, so queries should be fast. To measure |
 | **Revision binding** | No: a file watcher keeps it current. Warden would index a fresh `git archive` per commit and cache by commit | Added | Yes (`history --at`) |
-| **Setup** | One binary, SQLite; telemetry on by default and must be turned off | Our fork to keep, or upstream review time | Node 24.16+, SQLite; no network, no telemetry; alpha, format may change between builds |
+| **Setup** | One binary, SQLite; telemetry on by default and must be turned off | Our fork to keep, or upstream review time | Node 24.16+, SQLite; no telemetry; downloads Node data once a profile is confirmed (2026-12-29); alpha, format may change between builds |
 | **Triage** | Find symbols named in the issue; no "already fixed" without history | Same, plus history if added | Find, refs and `history` give "already fixed" and "where is this" |
 | **Review** | Callers and callees of changed symbols | Plus tests and docs that reach the hunk | Same as B for TS/JS, plus impact (`code_impact`) |
-| **Implement / fixes** | Impact of a change, by name | Impact, compiler-exact | Impact, compiler-exact; SDK facts once the SDK pack is built (not built today) |
+| **Implement / fixes** | Impact of a change, by name | Impact, compiler-exact | Impact, compiler-exact; SDK facts for Node and TypeScript (2026-12-29), none for Apple platforms |
 | **Licence** | MIT | MIT (our additions under the same) | MIT (Open GSD) |
 | **Main risk** | Name-only edges send wrong context; the watcher model does not fit replay | Carrying a fork of a fast-moving project | Alpha with its own gate not met; we carry the whole build |
 | **Replay must show** | Beats the pack per defect on dev, with telemetry off and a per-commit index | Same as A, and beats A on the same run (otherwise A is enough) | Same as A, and beats the ADR 0013 pack on the TS/JS cases where both are compiler-exact (otherwise the gain is the non-code references, which can be added to the pack directly) |

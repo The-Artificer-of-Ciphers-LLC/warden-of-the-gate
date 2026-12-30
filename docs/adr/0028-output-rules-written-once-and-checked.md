@@ -12,7 +12,7 @@ use `read`, `glob` and `grep`; `read` handles directories, not a separate `list`
 tool. Triage receives a snapshot when context is supplied, and required-context
 replay refuses missing snapshots. Citation-to-snapshot validation is built
 (rule `citation-in-snapshot`, PR 224). The orientation block is built behind the
-replay flag `--orientation` (ladder arm B), off by default and unmeasured; it is
+replay flag `--orientation` (ladder arm B), off by default; measured on 2026-12-12 with no effect shown; it is
 not automatic. The original context and proposed decisions
 below are historical, not a claim that all proposals shipped. The
 [harness investigation](../research/AGENT-HARNESS-EVALUATION.md) records why
