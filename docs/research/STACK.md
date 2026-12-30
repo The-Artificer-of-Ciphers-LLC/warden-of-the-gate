@@ -1,5 +1,7 @@
 # Stack Research
 
+> **Historical (note added 2026-12-29).** Planning snapshot of 2026-11-10 for an earlier Claude Code design. Where it differs, the [PRD](../prd/0001-warden-of-the-gate.md) and the ADRs replace it.
+
 **Domain:** Claude Code plugin acting as an AI-assisted GitHub repo maintainer. AI runs only in the maintainer's local Claude Code (interactive `/warden` or headless `claude -p` under macOS launchd); GitHub Actions does non-AI bookkeeping only.
 **Researched:** 2026-11-10
 **Confidence:** HIGH for language/runtime, plugin packaging, headless flags, auth precedence, launchd semantics and actions/stale limits. Each was checked against an installed or primary artifact: `claude --help` 2.1.322, `man launchd.plist`, npm registry metadata, `action.yml` read through the GitHub API, and the official code.claude.com docs. MEDIUM where noted per row.

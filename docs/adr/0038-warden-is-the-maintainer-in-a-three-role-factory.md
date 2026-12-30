@@ -12,11 +12,11 @@ Warden was described as the whole software factory. The owner's concept is now a
 
 ## Decision
 
-1. **Warden is the maintainer.** It owns intake, triage, the stale clocks, review, rework, merge within its gates, sweep and retro. It runs the builder for fixes and features and asks Atlas for lookups and governed-rule results.
+1. **Warden is the maintainer.** It owns intake, triage, the stale clocks, review, rework, merge within its gates, sweep and retro. It runs the builder for fixes and features and asks Atlas for lookups (where Atlas wins the comparison of ADR 0029) and governed-rule results. Warden reads Atlas's verdict and never only its exit code: `gsd-atlas check` exits 0 for a change with rules it did not check, and its hooks let work through when Atlas cannot be reached. A result that is missing, unchecked or not enforced is shown as not checked and never counts as a pass (added 2026-12-29).
 2. **Tandem, not ownership.** Warden does not develop Core or Atlas. On a repository it maintains, it triages and reviews what people send and may propose fixes, but it does not set that project's direction. Findings about Core or Atlas themselves go to their repositories as issues for their maintainers.
 3. **Never pinned to each other.** Warden runs the current Core and Atlas processes, and each run records the versions it used. A record is not a pin.
 4. **OKF is the documentation engine.** Rules, decisions, requirements, compliance packs and model cards that the factory shares are Open Knowledge Format concepts. Warden's ledger, intents and receipts stay in their current stores; [OKF backend evaluation](../research/OKF-BACKEND-EVALUATION.md) still holds for those. OKF is the shared knowledge layer, not Warden's database.
-5. **Candidate rules go to Atlas.** A repeated review finding that is about the code (ADR 0032) becomes a proposed Atlas governed rule, written as an OKF concept with status `draft`, promoted only by a person.
+5. **Candidate rules go to Atlas.** A repeated review finding that is about the code (ADR 0032) becomes a proposed Atlas governed rule, written as an OKF concept with status `draft`, promoted only by a person. Atlas has no command that proposes a rule, so Warden proposes it as a pull request that adds the draft (added 2026-12-29).
 6. **The builder never grades itself.** Warden's separate test session and frozen tests (ADR 0014) stay the judge of a build, whichever builder runs it.
 
 ## Consequences

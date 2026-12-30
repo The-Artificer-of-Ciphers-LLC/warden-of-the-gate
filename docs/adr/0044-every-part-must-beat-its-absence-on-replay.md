@@ -8,7 +8,7 @@
 
 ## Decision
 
-1. **Beat the baseline.** A skill, prompt, agent role or pipeline stage joins Warden only when the replay cases come out better with it than without it, and it is checked against its absence again when the models change. One that no longer helps is proposed for removal, which an optional dream run can do.
+1. **Beat the baseline.** A skill, prompt, agent role or pipeline stage joins Warden only when the replay cases come out better with it than without it, and it is checked against its absence again when the models change. One that no longer helps is proposed for removal, which an optional dream run can do. "Better" is the test for adding a part. A part already in place is removed when its trimmed arm is not worse (ADR 0028). A part the owner ruled in (frozen tests, the mutation check, tools by default) is measured the same way, and only the owner removes it. For Atlas this decides whether Warden uses a lookup or a rule kind, not whether Atlas keeps it (added 2026-12-29).
 2. **Cases grow from real failures.** A new case starts from one real failure; old cases keep running, so a change that fixes one case and breaks another is seen.
 3. **Skills carry process, not documentation.** A skill holds the phases of a job and why they are there. Knowledge belongs in OKF concepts, types and API docs.
 
@@ -18,4 +18,4 @@ Where item 1 tests an added agent, role or pass, the run without it may use as m
 
 ## Consequences
 
-The cross-family review panel (ADR 0021) and every skill already in use are held to item 1.
+The cross-family review panel (ADR 0021) and every skill, once one is assigned (none is today), are held to item 1.

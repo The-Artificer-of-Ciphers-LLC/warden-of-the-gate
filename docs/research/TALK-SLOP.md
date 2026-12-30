@@ -1,5 +1,7 @@
 # Talk Research: "All Code Is Slop (Except Mine)" — Lauren Tan, SpaceXSI
 
+> **Note added 2026-12-29.** "Warden v1 never merges" is overtaken: eligible work merges by itself once live ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)).
+
 **Source:** AI Engineer CODE 2026, main stage, Nov 11, 2026 (talk at 1:01:02–1:18:36 of the livestream); re-uploaded to the AI Engineer YouTube channel Nov 14, 2026 (17:31).
 - Conference recording: https://www.youtube.com/watch?v=ZZ19zhYnDKY
 - Channel upload: https://www.youtube.com/watch?v=O_zcc6Xl12g

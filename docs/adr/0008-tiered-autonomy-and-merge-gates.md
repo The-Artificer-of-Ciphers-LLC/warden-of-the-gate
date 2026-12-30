@@ -20,7 +20,7 @@ The first design never merged: every PR ended at a human gate. The owner redefin
 - Enhancement and feature scope and acceptance criteria, `wontfix`, high-risk work, and changes to workflows, standing orders, access policy, `MAINTAINERS`, or Warden's own authority need the maintainer.
 - The decision corpus informs proposals for expanding narrowly scoped standing authority. A maintainer approves each expansion before it takes effect; historical agreement alone never grants new permissions.
 - Discord can carry revision-bound approval decisions from explicitly authorized maintainer identities. Record them on GitHub before acting. A Warden approval does not bypass repository-required reviews or checks.
-- One-time action approvals expire after 24 hours by default, configurable, or earlier on invalidated inputs. Approved design/scope persists until materially changed; silence and expiry never grant consent.
+- One-time action approvals expire after a configured time, or earlier on invalidated inputs (24 hours was the default until 2026-12-06; the code sets none since, and the owner's ruling is asked for in PRD §12). Approved design/scope persists until materially changed; silence and expiry never grant consent.
 - Routine verified automation-origin dependency/CVE fixes auto-approve/merge within authority. Breaking, migration and high-impact changes escalate unless specifically preauthorized.
 
 ## P0 `PROOF-inbox` note: stop and decision authority
@@ -29,12 +29,12 @@ Evidence in [`proof/inbox/RESULTS.md`](../../proof/inbox/RESULTS.md). Stop (glob
 
 ## Consequences
 
-- The human gate shrinks to escalations; success metrics track auto-merge rate and revert/escape rate on auto-merges to keep the thresholds honest.
+- The human gate shrinks to escalations; the revert and escape rate on auto-merges keeps the thresholds honest. The auto-merge rate is tracked and is not a target (owner, 2026-11-27).
 - Contributor PRs: review findings, including failing checks, go back to the author. Warden makes no writes to a contributor's branch, so the fork-push capability tests and the rework accounting for such pushes are no longer needed. Approving a waiting workflow run needs its own capability proof: GitHub documents the approve endpoint for first-time contributors from public forks, and its use with the App's installation token is unproven.
 
 ## Proposed follow-up (2026-12-04): deployment and recovery
 
-The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests considering post-deployment reconciliation, recovery evidence for irreversible changes, and collecting workflow friction for Retro. These are proposals, not owner rulings or implemented merge gates. Warden does not currently establish that it deploys every merged change; any future deployment tracking would need an explicit repository integration and must not report a missing or ambiguous observation as success.
+The [Dodds talk](../research/TALK-DODDS-CLOSING-THE-AGENTIC-LOOP.md) suggests considering post-deployment reconciliation, recovery evidence for irreversible changes, and collecting workflow friction for Retro. These are proposals, not owner rulings or implemented merge gates. Warden does not currently establish that it deploys every merged change; any future deployment tracking would need an explicit repository integration and must not report a missing or ambiguous observation as success. *Narrowed 2026-12-10* to the checks on the merge commit ([ADR 0018](0018-measured-not-estimated.md)); the part on recovery evidence rests on one unverified anecdote and is not proposed further.
 
 ## Evidence (2026-12-11): severity classes and post-merge checks
 
@@ -56,9 +56,19 @@ PRD §3 says an automatic merge needs its "current base context" checked. Today 
 
 **Measures, none based on time.** Merges by answer; and, for each answer, how many were followed by a failed check on the merge commit ([ADR 0018](0018-measured-not-estimated.md), 2026-12-10) or a revert. If shared files don't go with more failures, the check stays a line on the card.
 
+## Amendment (2026-12-29, proposed): merge queue and red base
+
+From the owner's own commands ([comparison](../research/COMMANDS-REVALIDATION-2026-12-29.md), K15 and K16). The pilot repository merges through a queue, and this ADR assumed an ordinary merge.
+
+1. **Enqueue, then record what happened.** Where the base uses a merge queue, an eligible PR is enqueued at its reviewed head. The ledger says `enqueued` until GitHub shows the merge. Nothing waits for it.
+2. **A dropped PR is read before it is enqueued again.** A failure the PR caused is a finding. A failure another PR caused allows one more enqueue of the same head. A red base, a timeout, a job that never reported or a person's removal goes to the maintainer.
+3. **A red base holds merges, never reviews.** Merging onto a red base hides its cause and fails every group in the queue.
+
+Not built: `mergePull` asks for an ordinary merge, and the reader of branch rules ignores `merge_queue`. How GitHub answers an ordinary merge request on such a branch has not been tried from Warden.
+
 ## P1 implementation record (2026-11-18, `CORE-approvals`, `CORE-stop`)
 
-Code: [`packages/warden/src/approvals`](../../packages/warden/src/approvals/approvals.ts); tests `test/approvals.test.ts`. GitHub-native path: the writer posts `/warden approve|deny <id> bind=<digest>` instructions on the item; the Actions handler (`warden event handle`) turns the maintainer's comment into an intent using the GitHub-attributed author; the writer re-fetches the source comment, checks author and unedited state, checks the maintainer list from the default-branch policy, the binding digest, the current revision/policy/evidence and the expiry, then records the decision before anything can use it. Unauthorized, forged, replayed, conflicting, stale and expired decisions fail visibly. Action approvals expire after `approvals.actionExpiryHours` (default 24, schema maximum 168) and expiry is re-checked at use time; feature-design approvals persist until the criteria digest changes. The author of a change cannot approve it (`requireIndependentApprover`). Standing-order `deny` prevents even requesting an approval. Merge itself (P4) is not implemented.
+Code: [`packages/warden/src/approvals`](../../packages/warden/src/approvals/approvals.ts); tests `test/approvals.test.ts`. GitHub-native path: the writer posts `/warden approve|deny <id> bind=<digest>` instructions on the item; the Actions handler (`warden event handle`) turns the maintainer's comment into an intent using the GitHub-attributed author; the writer re-fetches the source comment, checks author and unedited state, checks the maintainer list from the default-branch policy, the binding digest, the current revision/policy/evidence and the expiry, then records the decision before anything can use it. Unauthorized, forged, replayed, conflicting, stale and expired decisions fail visibly. Action approvals expire after `approvals.actionExpiryHours` (default 24 at the time, unset since 2026-12-06; schema maximum 168) and expiry is re-checked at use time; feature-design approvals persist until the criteria digest changes. The author of a change cannot approve it (`requireIndependentApprover`). Standing-order `deny` prevents even requesting an approval. Merge itself (P4) is not implemented.
 
 Offline review hardening: source verification looks up the comment on the target item and independently parses it with the event handler's shared parser. The command kind, approval ID, binding and reason must match the submitted approval/denial or override exactly. Both global and instance stops persist independent local latches before propagation; confirmed resume clears only its own scope and reports any other local stop still in force. Corrupt or unreadable local stop state fails explicitly rather than reporting running. These controls are covered by offline regression tests.
 

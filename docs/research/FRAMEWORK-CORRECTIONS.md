@@ -1,5 +1,7 @@
 # Framework: The Correction Ladder
 
+> **Note added 2026-12-29.** Written on 2026-11-14. Since then: red CI does not skip review (owner, 2026-11-24), Warden merges eligible work ([ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md)), and the rules Retro proposes go through [ADR 0032](../adr/0032-repeated-review-comments-become-owned-checks.md). The ladder itself stands (PRD §7).
+
 **Purpose:** A decision procedure for where a correction should land, so that recurring agent mistakes stop being re-caught by review. Built from Tan's "All Code Is Slop (Except Mine)" talk ([TALK-SLOP.md](TALK-SLOP.md)) plus tooling research (Biome v2.6, ESLint, dependency-cruiser). Applies to Warden's Retro task (Phase 7), Implement/Rework prompts (Phase 6), deterministic gates (Phase 3), and to any repo that adopts the plugin.
 
 **The one rule** (Tan, [01:10:36]): *every time you correct an agent, turn the correction into a deterministic check — or eliminate the problem categorically through better design.* Stated as decision order: **before adding another instruction, ask whether the requirement can become a check; before adding a check, ask whether better design can remove the invalid choice altogether.**

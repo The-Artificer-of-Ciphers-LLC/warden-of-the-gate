@@ -1,5 +1,7 @@
 # Book Research: *Software Engineering Best Practices* — Bob Hughes (McGraw-Hill, 2010)
 
+> **Note added 2026-12-29.** Two lines below are overtaken: red CI does not skip review (owner, 2026-11-24), and median age or minutes per PR do not measure success, which is never time-based (owner, 2026-12-19).
+
 **Source:** Bob Hughes, *Software Engineering Best Practices*, McGraw-Hill (2010), 689 pp.
 - User-provided copy: https://repo.darmajaya.ac.id/4704/1/Software%20Engineering%20Best%20Practices%20%28%20PDFDrive%20%29.pdf (downloaded 2026-11-14)
 - Sections read in full: ch. 1 (methodology + the 200-item ranking, pp. 7–36), BP 30–38 (pp. 110–133), ch. 8 defect prevention/removal + LOC economics (pp. 518–538), ch. 9 quality (pp. 600–620), ch. 3 "A Preview of Software Development and Maintenance in 2049" (pp. 177–187). Page numbers are the book's printed pages.

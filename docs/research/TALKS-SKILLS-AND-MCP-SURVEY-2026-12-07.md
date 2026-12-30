@@ -1,5 +1,7 @@
 # Skills and MCP across the talk notes, and a capability spike on OpenCode 2.x
 
+> **Note added 2026-12-29.** The skill mechanism was built on 2026-12-09 ([ADR 0035](../adr/0035-skills-are-trusted-base-guidance-loaded-by-task.md)); the replay that section 4 calls section 5 is [SKILL-TRIAGE-CITATION-FORM-REPLAY-2026-12-09](SKILL-TRIAGE-CITATION-FORM-REPLAY-2026-12-09.md).
+
 **Domain:** What the 28 `TALK-*.md` research notes say about skills and MCP servers, whether Warden does, drops or has never tried each, and whether the pinned OpenCode 2.x runs a locally configured stdio MCP server and loads skills inside Warden's Seatbelt boundary with the local model calling them.
 **Researched:** 2026-12-07, against `main` at `bb7b293`. OpenCode `2.4.1` (the binary installed here; the docs name 2.4.3 as the verified catalog), CodeGraph `1.6.2`, model `ddalcu/Qwen4-35B-A3B-MLX-Serve-8bit` as listed `ready` by `GET /v1/models` at `http://127.0.0.1:11234/v1`. No model was pulled or swapped.
 **Confidence:** HIGH for the survey rows (each cites the note's own line). HIGH for every spike finding marked **verified** (each was observed in a run recorded in section 3). Anything marked **unverified** was not observed. Part of #293.

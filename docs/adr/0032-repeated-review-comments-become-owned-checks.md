@@ -25,7 +25,7 @@ Retro may read the repository's recurring maintainer review comments over a wind
 - **provenance**: links to the comments or ledger entries it came from;
 - an **owner**: a named maintainer. A candidate with no owner cannot be activated.
 
-Retro only proposes (PRD §5 Retro). A maintainer activates a candidate by changing `.github/warden.yml` or `.github/ORDERS.yaml`, which is a configuration change that gets the ordinary review and maintainer decision (as for a promise, ADR 0023). The home (warden.yml or ORDERS) is for the owner to choose, as in ADR 0023.
+Retro only proposes (PRD §5 Retro). A maintainer activates a candidate by changing `.github/warden.yml` or `.github/ORDERS.yaml`, which is a configuration change that gets the ordinary review and maintainer decision (as for a promise, ADR 0023). The home (warden.yml or ORDERS) is for the owner to choose, as in ADR 0023. *2026-12-29:* a candidate about the code that Atlas can check goes to Atlas instead (ADR 0038 item 5). One whose verifier is a repository command, or a `judgment` check, stays here.
 
 ### 2. A check with a verifier runs as evidence; a `judgment` check is a Review prompt, not a gate
 
@@ -70,7 +70,7 @@ The talk's "knowledge loop" feeds what review has learned back to the coding age
 
 - **Arm:** the Implement and Rework packets with, and without, each activated check that applies to the scope's paths (its one-sentence rule and, where it has one, its verifier command the session may run). The check is still enforced the same way in both arms; only what the writer is told changes.
 - **Measured on the cases both arms pass** (PRD §11 **[H]**): rework cycles per factory PR, findings per review raised by an activated check, verify-and-continue turns, and tokens. The overlap check of ADR 0030 applies: every case the baseline got right that the arm changed is listed.
-- **Adopted** only if the arm is not worse on any of them beyond the interval; otherwise the checks stay where they are.
+- **Adopted** only if the arm is better on at least one of them and not worse on any beyond the interval ([ADR 0044](0044-every-part-must-beat-its-absence-on-replay.md), 2026-12-21); otherwise the checks stay where they are.
 
 Until a repository has activated checks, the arm cannot run; on the pilot it waits on step 1 of this ADR.
 
@@ -78,7 +78,7 @@ A related question from the same talk is recorded for the owner in PRD §12 and 
 
 ## Evidence (2026-12-11): same root cause across rounds
 
-A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment kept finding new ones each round. Its public review prompts say that after repeated blocked pushes the reviewer must list every other site of the same root cause in one pass, and that a ruling covers the same instance and its variants but not a different defect elsewhere ([note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md); the prompts were read in part, no effect size is given). Proposal, not applied: a replay arm for Review and Rework that asks for all sites of a root cause after a second blocked round, compared on rework cycles per factory PR and findings per review, and adopted only if not worse, as for the arm above.
+A vendor team (Kiro Crew) reports that a reviewer asked to clear every comment kept finding new ones each round. Its public review prompts say that after repeated blocked pushes the reviewer must list every other site of the same root cause in one pass, and that a ruling covers the same instance and its variants but not a different defect elsewhere ([note](../research/VIDEO-dhlpFrzDyoU-kiro-crew-software-factory-2026-12-11.md); the prompts were read in part, no effect size is given). Proposal, not applied: a replay arm for Review and Rework that asks for all sites of a root cause after a second blocked round, compared on rework cycles per factory PR and findings per review, and adopted on the same terms as the arm above.
 
 ## Evidence (2026-12-12): improve the system after a bad result
 

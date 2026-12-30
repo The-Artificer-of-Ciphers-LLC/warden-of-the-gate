@@ -1,5 +1,7 @@
 # Talk Research: "Watch me ship a 21,000-line feature with mattpocock/skills" — Matt Pocock
 
+> **Note added 2026-12-29.** "Human merge gate for all PRs in v1" is overtaken by [ADR 0008](../adr/0008-tiered-autonomy-and-merge-gates.md).
+
 **Source:** YouTube, about 70 minutes (4,170 s per the player metadata); the page showed "4h ago" when read on 2026-11-18.
 - Video: https://www.youtube.com/watch?v=jVBlkOF8sHk
 - Channel: Matt Pocock (~445K subscribers). Skills repo: https://github.com/mattpocock/skills (MIT; ~327K stars and pushed 2026-11-18 per the GitHub API when checked).

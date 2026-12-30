@@ -317,8 +317,8 @@ does not adjudicate model findings. A blocked or rejected arm is recorded and
 the final status is `completed-with-failures`, not a successful completion.
 
 Checks run inside the verified execution boundary with no network or credentials.
-The existing executor defaults to a 120-second timeout per check unless the
-operator sets `timeoutMs`; a timeout or missing exit is **inconclusive**.
+The executor sets no timeout on a check unless the operator sets `timeoutMs`; a
+timeout or missing exit is **inconclusive**.
 The stop is checked before each revision, not during an executing check. Checks
 for one revision share a writable snapshot, so prior checks can affect later
 ones. The executor saves command and arguments, captured-output hashes, and

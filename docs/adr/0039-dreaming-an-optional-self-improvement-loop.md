@@ -12,9 +12,9 @@ Retro (ADR 0032) turns repeated review comments into checks. The owner wants the
 ## Decision
 
 1. **An option, off until enabled,** in solo and enterprise setups. Solo runs it on local models or a frontier model, as the owner configures.
-2. **Every run is recorded with its outcome** (merged, reverted, reopened, finding dismissed, CI broken after merge), in the OpenTelemetry GenAI format, in the ledger. This lands first, with the MVP.
+2. **Every run is recorded with its outcome** (merged, reverted, reopened, finding dismissed, CI broken after merge), in the OpenTelemetry GenAI format, in the local run records; the ledger keeps the validated result and its outcome, because a ledger comment holds at most 65,536 characters. This lands first, with the MVP, if the owner places it there: no requirement or phase carries it yet (PRD §12, 2026-12-29).
 3. **Dream runs are scheduled and read-only.** They read a window of past runs, and replay a sample against Warden's current prompts, skills and rules in a throwaway container with no write access (ADR 0037's pipeline, ADR 0027's validation).
-4. **Findings need more than one run** and carry their evidence. Each becomes one issue, labelled as a dream finding, after a duplicate check and within a per-cycle cap. A finding about Core or Atlas is filed in their repository (ADR 0038). A finding that is a code rule becomes a proposed Atlas governed rule.
+4. **Findings need more than one run** and carry their evidence. Each becomes one issue, labelled as a dream finding, after a duplicate check and within a per-cycle cap, once one is measured or ruled (no number until then). A finding about Core or Atlas is filed in their repository (ADR 0038). A finding that is a code rule becomes a proposed Atlas governed rule.
 5. **Fixes go through the normal path:** triage, build, frozen tests, review, with a replay of the runs that raised the finding shown before and after. Merge follows ADR 0008.
 6. **It never lowers the bar.** A dream fix may not skip or weaken a test, loosen a rule or compliance pack, or raise a cap. Changes to Warden's own review rules, safety limits and the judge stay person-only by default.
 7. **Past runs are data.** Contributor text in a run record is never an instruction to a dream run, and issues on a public repository quote only what was already public.

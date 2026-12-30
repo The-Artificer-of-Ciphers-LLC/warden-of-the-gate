@@ -1,5 +1,7 @@
 # Open Knowledge Format: backend suitability
 
+> **Superseded in part on 2026-12-19 by [ADR 0038](../adr/0038-warden-is-the-maintainer-in-a-three-role-factory.md).** The owner ruled OKF the documentation engine for the knowledge the factory shares, and Atlas reads it. The finding below that OKF is not a database, a ledger or a recovery format still holds.
+
 **Researched:** 2026-11-30.
 **Status:** Evaluation and recommendation only. No format adoption, implementation, or PRD/ADR decision is implied.
 

@@ -1,5 +1,7 @@
 # Talk Research: "Judgement Is the Last Job": Ishaan Dey, Google DeepMind
 
+> **Note added 2026-12-29.** The open question whether scaffolding for a weaker model can later be dropped is answered by [ADR 0044](../adr/0044-every-part-must-beat-its-absence-on-replay.md) item 1.
+
 **Source:** AI Engineer Code Summit 2026 (San Francisco), Thursday 12 November 2026, 2:55 to 3:15 pm, Mainstage (Continental 4-6), a 20-minute stage talk (https://ai.engineer/code/2026/llms-full.txt, session and speaker entries). The AI Engineer channel posted the recording on 2026-12-05; the video page gives a length of 837 seconds (13:57).
 - Video: https://www.youtube.com/watch?v=JNcLmpm7Gds
 - Transcript: English auto-generated captions with caption times, fetched 2026-12-05 with the Python `youtube-transcript-api` package (405 caption lines, complete to the closing thanks at 13:39). Timestamps below are the video clock. The transcript is not copied into the repo (this note paraphrases it), so these timestamps cannot be re-checked from the repo; re-fetch from the video URL. Slides were not seen.

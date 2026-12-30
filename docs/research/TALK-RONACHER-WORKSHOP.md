@@ -1,5 +1,7 @@
 # Talk Research: "Build the Workshop Before the Software Factory" — Armin Ronacher, Earendil
 
+> **Note added 2026-12-29.** The 1800-second wall limit named below was removed on 2026-11-29 (no unmeasured limit).
+
 **Source:** AI Engineer YouTube channel, 19:32 long. Upload date not checked; the speaker says "this November is not even over" [06:11], so the talk is from November 2026.
 - Video: https://www.youtube.com/watch?v=JNexz3Tbiu8
 - Full machine-generated transcript: [sources/ronacher-workshop-before-factory-transcript.md](sources/ronacher-workshop-before-factory-transcript.md) (copied 2026-11-22 from the video page's transcript panel; recognition errors remain, timestamps are the video's clock). Captions render the speaker as "Amin Ronaha"; the name comes from the video title and Earendil's own site (below).
