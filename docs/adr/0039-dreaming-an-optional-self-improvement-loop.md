@@ -32,6 +32,15 @@ Data platforms keep the raw record, a checked version of it and a view for each 
 
 **Measures, none based on time.** Outcomes that arrived after the raw record was gone; and findings that rested on a late outcome.
 
+## Amendment (2026-12-30, proposed): repeated lookups, and cases instead of runs
+
+From the podcast "AI That Works" ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)). HumanLayer and Boundary mine past sessions this way, and Rippling builds prepared tables from the queries its agent repeats. None of them reported whether later work got better.
+
+1. **What sessions keep looking up is a signal.** A run can end well and still spend most of its calls finding the same thing, and outcomes never show it. From the recorded tool calls, code counts for each path and search how many different items needed it. The session record keeps only the number of calls today, so the names and arguments would have to be kept with the checked record. The output is a proposed pointer, an OKF concept or a question for Atlas, chosen by a person.
+2. **Item 4 counts items, not runs.** A retry of one issue is a second run and not a second case. A finding needs two different items.
+3. **What was turned down stays visible, with the reason,** so that the next dream run does not propose it again without a new case.
+4. **Test:** replay with and without the proposed pointer ([ADR 0044](0044-every-part-must-beat-its-absence-on-replay.md)). The general orientation block already showed no difference on Triage, so a pointer has to earn its place on the one gap it names.
+
 ## Consequences
 
 - MVP: run records with outcomes. Read-only dreaming arrives with Atlas checks; fixing its own issues arrives with the builder.

@@ -69,6 +69,20 @@ Warden judges each PR against its base and head. The only conflict it sees with 
 
 Acceptance evidence: a test that two open PRs touching the same file each list the other with the shared path; a test that a failed read prints "unavailable"; a test that the list changes no gate result.
 
+## Proposed amendment (2026-12-30): check the planned file list, and show changed data shapes
+
+From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)). The decisions above are unchanged, and nothing here sets a gate.
+
+**1. The plan names its files as data.** A design card today guesses the boundary classes from the issue text only (`factory/design-card.ts`). A proposal should also list, as fields and not as prose, the files it expects to add or change, the public signatures it changes, and any new dependency between packages. The boundary detectors run on that list before the maintainer approves, and the finished change is compared with it. A departure is shown and is not a finding by itself, because plans change for good reasons. Evidence: in one live session, one line of an outline put a file in the wrong package and was caught by reading; the project's own dependency check would have found it only after the build. One case.
+
+- **First test, no model:** on past fixes, count the classes the real change crossed that the guess from the issue text missed. That is the most this could add. If it is near nothing, stop. If not, a replay arm asks for the list and counts how many of those a planned list would have caught.
+
+**2. Changed data shapes are shown.** Everything outside the boundary classes rests on the loop, and tests and mutants can both pass on state that contradicts itself. In one measured case 12.5% of 200 runs did that with every test green (one toy project, one model). The card lists the types and stored shapes a change adds or alters, read by the compiler's parser, and Review is asked one question about them: can two of these fields disagree, or is one fact stored twice? A list that cannot be made is shown as unavailable, never as none.
+
+- **Test:** pairs of the same change, one with a single source of truth and one with two, all tests passing. Count detections and false findings with and without the list and the question.
+
+**3. Two gaps in the focused scan.** Coverage exclusions in code (`c8 ignore`, `istanbul ignore`) count as weakening like the suppressions already listed. `biome.json`, `.oxlintrc*`, `tsconfig*.json` and import-boundary configuration join the files a fix session may not write and the default `verification-ci` class, as ESLint's configuration does today. A change to one of them can still be right, so it goes to the maintainer.
+
 ## Related
 
 - [ADR 0008](0008-tiered-autonomy-and-merge-gates.md): merge gates, risk separate from severity
