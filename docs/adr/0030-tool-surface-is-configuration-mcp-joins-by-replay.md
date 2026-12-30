@@ -71,6 +71,10 @@ Proposals 1 and 3 change recorded fields and a document, not behavior; they are 
 
 [Pinner (Exa), "What Your AI Doesn't Know"](../research/VIDEO-4P4T9fvAsmA-AGENT-SEARCH-KNOWLEDGE-LAYER-2026-12-11.md) argues that a model's knowledge is out of date and that a search tool helps. It is a vendor talk on the vendor's own benchmark, so it shows no effect for Warden's tasks. If a search or documentation tool is ever proposed, it joins by this route (recorded surface, replay with and without). Its egress would be a separate boundary decision for the owner (ADR 0004; the shortlist rejected hosted Context7 for that reason). Proposal only; nothing here is decided.
 
+## Evidence added 2026-12-30
+
+OpenCode's current documentation says that a server's tools go through code mode by default, and that `codemode: false` on a server lists them directly ([OpenCode, MCP servers](https://opencode.ai/v2/docs/mcp-servers/)). The spike above saw only the default, on 2.4.1. So an MCP arm has two shapes, direct and code mode, and they are replayed apart; which OpenCode version first accepts the setting was not checked. Guests on the podcast "AI That Works" who build code-mode products advise it for many tools and chained calls, and say the gain is small for about five ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)). Triage and Review have three tools, so nothing changes for them.
+
 ## Owner decision
 
 Pending. The three proposals remain open for owner review.

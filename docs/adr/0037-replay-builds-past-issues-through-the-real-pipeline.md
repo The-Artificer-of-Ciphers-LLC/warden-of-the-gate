@@ -57,6 +57,24 @@ Inside an attempt, the verify loop takes `verification.loopTurns` from the repos
 - Mutation in the loop unless the set's repository block configures it.
 - Ecosystems other than npm for dependency preparation.
 
+## Proposed amendment (2026-12-30): a clean workspace, chains of issues, and regressions
+
+From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)).
+
+**1. The fix is not in the workspace.** The decision above says that nothing else about the fix is given to any session. The Implement workspace is a full clone of the lookup clone (`git/workspace.ts`), and the oracle check needs the fix commit in that clone, so the fix is in the workspace's Git history. The same steps in a scratch repository could print the fixed file. Today's sessions have file tools only, and no session was seen to do this. For replay, the workspace is built from the base commit alone, with no remote and no shared object store, and a test shows that the fix commit cannot be resolved there. This comes before any arm with a shell or a container.
+
+**2. A chain case.** Every case above starts from the human code just before the real fix, so replay cannot show whether Warden's own work makes its next work harder. A chain is an ordered list of past issues that touched the same part of the code.
+
+- **Validity, no model:** applying only the listed real fixes in order, each issue's hidden tests fail before its fix and pass after it, and every earlier hidden test still passes. A chain that needs an unlisted commit is rejected ([ADR 0027](0027-replay-cases-are-validated.md) over a sequence).
+- **Two arms for each issue after the first:** Warden starts from the human code at that point, or from its own earlier candidates. The issue, the hidden tests, the model and the budget are the same. The difference between the arms is the decay. SlopCodeBench, the public benchmark of this shape, has no such control, so its results mix later steps being harder with the code being worse.
+- **What is carried forward** is what live Warden would have merged: a candidate that passed Warden's own gates, even where a hidden test then fails. Otherwise the issue is skipped, and later ones that depend on it are marked not comparable.
+- **Reported per issue:** solved, solved with every earlier hidden test still passing, did not complete, findings, tokens, and erosion of the touched files. The chain is the unit for statistics, because issues inside one are not independent.
+- **First step, no model:** count the valid chains in the pilot repository's history. Fixes whose tests name internal functions will rule many out. If too few remain, this stops here.
+
+**3. Regressions without the full suite.** "Not built yet" says that the rest of the suite is not measured. A code graph can name the existing tests that reach the changed symbols, and the executor can run those on each turn. The choice is first checked on past changes that broke a test: does the picked set hold the test that failed? Until it misses none it adds evidence and never replaces the full suite. Dynamic imports and fixtures read from disk are known blind spots, and an unknown runs everything.
+
+**4. Wrong fixes are kept.** A candidate that fails the hidden tests, or that the maintainer later rejects, is stored with its case, and the case's hidden tests must keep rejecting it. A stored wrong fix that passes shows that the tests are too weak, which is the gap ADR 0027 names ("not a subtly wrong expectation").
+
 ## Consequences
 
 - The replay number now says whether Warden fixed the issue, judged by the fix's own tests and not by a curator's line list.

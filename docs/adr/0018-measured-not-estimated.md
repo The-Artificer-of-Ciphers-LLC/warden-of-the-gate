@@ -155,6 +155,14 @@ Proposals, not applied; none is a gate, a target or a limit.
 - **A three-way replay verdict.** Passed, scored (every gate passed, a tracked threshold missed) or failed, so breaking a rule and slipping on a metric read differently ([Mastra note](../research/MASTRA-COMPARISON.md); the shape only).
 - **One run is not a cost result.** A paired interval that excludes zero occurred between runs that differed in nothing, so a claimed cost effect needs repeated runs of both arms ([variation report](../research/QWEN4-TRIAGE-RUN-TO-RUN-VARIATION-2026-12-10.md)).
 
+## Proposed (2026-12-30): the prompt belongs to a baseline, and tuned cases are scored apart
+
+From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)).
+
+- **A prompt digest in every report.** The model scorecard above runs "on every model, harness, prompt or configuration change". The configuration key that groups reports (`config/profile.ts`, read by `comparableRuns`) holds the model, harness, settings, tool surface and skills, and nothing of the prompt. Two prompts therefore share one baseline. Each report should save one digest over the rule table, the fixed prompt text and the result schema, whose field names the model also reads, and baselines are split by it. Older reports have none and are shown as "prompt not recorded". This changes how reports are compared. It does not change what requalifies a model, which the owner ruled is "Major or settings only" ([ADR 0022](0022-new-model-starts-paused.md)).
+- **Cases added since the last prompt change are scored on their own line.** A case that was looked at while the prompt was changed says little afterwards. In one public project all 21 cases worked on passed, and 306 of the other 329 did. Each case needs the date it joined. A case that joined because today's setup failed it is unfair to today's setup, so some are added at random from closed issues.
+- **"Did not run" stays apart from "wrong".** An upload limit, a server error or a broken tool is not a wrong answer. In the same project four of nine misses held against one model were a file-size limit.
+
 ## Open questions for the owner
 
 1. ~~Adopt the run-over-run scorecard for Retro and scan reports?~~ Replaced 2026-11-26 at the owner's direction by the weighted, robust scorecard. ~~Adopt that design?~~ Decided 2026-11-27: yes.
