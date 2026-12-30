@@ -140,6 +140,17 @@ Each line is from a Triage or Review replay on the pool model; none changes a de
 - **Open, not applied** (rerun note, section 6): whether triage rule 1's "already implemented" means stated by the reporter or verified, and where a test-maintenance task falls under rule 4, each tested alone over repeated runs; treating a null `severity`, `risk` or `quickWin` as absent.
 - **Nits against the replay scorer.** By owner ruling a style or naming problem is a finding at severity `nit`. The scorer counts any finding on a clean case as a false positive. In the two arms, 7 and 8 of the 12 and 13 findings on clean PRs were nits, and 3 of 16 clean PRs per arm carried only nits. Whether a nit on a clean case is scored is an owner ruling and a scorer decision, not a measurement (A/B note, section 6). **Ruled 2026-12-12** ("Nits just become a mess if not addressed"; D10): reported apart. A nit stays a finding; the replay report counts nits on clean cases on their own and gives blocking agreement with and without them, and the gate figure still counts them. First figure, 2026-12-12, one run on Qwen4, 30 review cases: 20 of 50 with nits counted (the gate figure) and 20 of 39 with the 11 nits on clean cases left out; 6 of 16 clean PRs carried nits only; all 11 were checked against the code at each PR head and each describes something that is there; so do the three `minor` findings on clean cases, as far as reading the code shows ([report](../research/QWEN4-REVIEW-REPLAY-NITS-APART-2026-12-12.md)).
 
+## Proposed amendment (2026-12-30): untrusted text enters in the block that rulings already use
+
+From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)).
+
+The Triage prompt puts the issue body and each comment between plain lines (`BODY:`, `--- comment by NAME at TIME ---`), and more of Warden's own text follows them. A reporter can type the same lines, and so imitate a maintainer's comment or the next instruction. Text recorded from the maintainer is safer today than text from a stranger: `asData` (`retro/prior.ts`) wraps it in a marked block whose end cannot be written from inside, and a test holds that.
+
+- **Issue titles, bodies, comments and names enter through the same block,** in every task that shows them. Author and time become fields of the block, not a line the text can copy.
+- **What it does not do.** A block marks where data ends. It does not stop a model from obeying what the data says. The sandbox, the checks on the result and the serialized writer stay the defence, so the worst case today is a wrong verdict.
+- **Test:** a unit test with a body that contains each marker; the PRD §11 injection cases with and without the block; and the ordinary cases, because escaped text may read worse. A changed prompt is a new baseline ([ADR 0018](0018-measured-not-estimated.md), 2026-12-30).
+- **A second arm:** the rules in the system message and the untrusted text in the user message. In one live demonstration the same attack worked with both in user messages and failed with the rule in the system message, on a handful of tries. Whether OpenCode lets Warden set this for each session is not checked.
+
 ## Owner decision
 
 No owner accept is pending. Proposals 1, 2 and 3 are implemented and under test as a proposed working draft; merging PRs is review, not ratification (alpha rule, owner 2026-12-05). Each is amended or dropped by the replay result that tests it.

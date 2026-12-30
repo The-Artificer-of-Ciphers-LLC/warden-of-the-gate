@@ -85,6 +85,20 @@ When the [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) see
 - **Measures:** items that then pass every gate, frozen tests touched, and correct behaviour broken.
 - **Unchanged until then:** what the monitor does today. No turn limit is added.
 
+## Amendment (2026-12-30, proposed): how many tests ran, and complexity as feedback
+
+From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)).
+
+**1. A test result carries its counts.** `CheckResult` holds the exit code and the output. It should also hold how many tests the runner found, ran and skipped, read from the runner's own report, and which of the change's test files ran no test. A runner whose report cannot be read gives "unknown", never zero and never a pass. The counts are shown beside the result. They are not evidence of correctness (PRD §7); they show when a green result rests on nothing. For Warden's own fixes the fail-on-base rule ([ADR 0014](0014-frozen-acceptance-tests.md)) already catches a new test that never runs. The gap is existing suites, contributor pull requests and tests added later in the attempt. Evidence: one agent loop logged "All tests pass ... 2/2" while its project held 364 tests (read, not run).
+
+- **Test:** plant a test file that the runner never picks up. The result must name it.
+
+**2. Complexity of the changed functions, as information inside the loop.** When the checks run, the executor may also return the functions whose complexity the change raised, with the base value beside the new one. A November 2026 study found less tangled code and no loss of correctness from such a list, on Python and stronger models; by our reading its effect on existing projects was small.
+
+- **Arms:** no message, a plain reminder to keep functions simple, and the list. The reminder arm matters, because words alone may do part of the work.
+- **Measures:** items that pass every gate, frozen tests touched, findings the maintainer dismisses, and erosion before and after small single-use functions are folded back in.
+- **Never a gate, and no threshold.** SlopCodeBench found almost no link between erosion and failing the next step (correlation −0.018). The ruling of 2026-11-24, to measure erosion before widening Implement authority, stands; the chain result proposed in [ADR 0037](0037-replay-builds-past-issues-through-the-real-pipeline.md) would say more about it than the erosion figure does.
+
 ## Related
 
 - [ADR 0006](0006-agentrunner-adapter-seam.md): the orchestrator, not the harness, owns completion
