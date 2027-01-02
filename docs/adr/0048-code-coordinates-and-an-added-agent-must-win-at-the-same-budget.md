@@ -34,6 +34,17 @@ Warden already has a shape: fixed steps moved on by code, one fresh session per 
 6. **Repeated tool calls are counted.** The [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) compares fix turns. Inside a session nothing notices the same call with the same arguments and the same result. The session record gains that count, for each task and model. It ends nothing and adds no limit. What to do about it is decided from the counts, because in the one study found, blocking or reminding the model did not help.
 7. **A reviewer's "nothing found" ends nothing by itself.** The gates of ADR 0008 decide. This is already so and is stated here because many published loops stop when the critic is satisfied.
 
+## Amendment (2027-01-01, proposed): what "the same budget" means, and agents against skills
+
+**1. The same budget is the same cost.** Item 3 says "as many tokens". Tokens differ too much in price for that: starting a loop fresh each time used 58% fewer tokens in one measured case and cost 33% more ([research note](../research/TALK-SEWELL-HIDDEN-COST-OF-AGENT-LOOPS.md)). A group of agents starts more sessions, so it writes more prompts from scratch. The comparison is therefore made on:
+
+- **a per-token endpoint:** the money charged;
+- **an endpoint with no per-token charge:** the input the server had to compute (everything not read from its cache) and the output with its reasoning, shown as two figures.
+
+The report still shows tokens of every kind for both sides. Neither figure exists yet: sessions record no totals ([ADR 0018](0018-measured-not-estimated.md), 2027-01-01). **So item 3 can't be applied before that is built.**
+
+**2. Evidence for item 3.** When small multi-agent systems were rebuilt as one agent with skills, accuracy stayed about the same and tokens fell by 54% on average, on three small benchmarks. Choosing between skills got worse once the list was long and its entries alike ([arXiv 2601.04748](https://arxiv.org/abs/2601.04748); [research note](../research/TALK-SCHROEDER-DOMAIN-SPECIFIC-AGENTS.md)). The talk behind that note argues the opposite, for many tiny agents, and gives no measurement.
+
 ## Measures
 
 None is based on time.
