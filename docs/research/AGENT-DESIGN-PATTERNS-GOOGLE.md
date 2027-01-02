@@ -39,7 +39,7 @@ Microsoft's guide agrees on the simplest design that works, asks for an iteratio
 | 1 | Write down which pattern each task uses and what ends each loop | New [ADR 0048](../adr/0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md); PRD §5 |
 | 2 | An added agent is compared with one agent **given the same tokens**, not with one agent given fewer | ADR 0048; amendment to [ADR 0044](../adr/0044-every-part-must-beat-its-absence-on-replay.md) |
 | 3 | The review panel's control is the same number of fresh same-model reviews | Amendment to [ADR 0021](../adr/0021-cross-family-review-panel.md) |
-| 4 | When a fix loop repeats itself, a fresh session is tried as a replay arm beside raising the effort | Amendment to [ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md) |
+| 4 | When a fix loop repeats itself, a fresh session is tried as a replay arm beside raising the effort (*corrected 2027-01-01:* every fix turn already is a fresh session, so only a restart from the base is left to test) | Amendment to [ADR 0016](../adr/0016-verification-loop-and-test-quality-evidence.md) |
 | 5 | Count repeated tool calls inside a session, which nothing records today | ADR 0048 |
 | 6 | Plant plausible wrong lookup results in replay | Amendment to [ADR 0036](../adr/0036-sessions-see-their-limits-and-can-report-a-broken-environment.md) |
 | 7 | Always saying yes is not, by itself, a reason to hand a decision to the judge | Amendment to [ADR 0041](../adr/0041-the-judge-takes-delegated-decisions.md) |

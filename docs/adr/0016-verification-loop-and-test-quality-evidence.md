@@ -85,6 +85,8 @@ When the [loop monitor](../../packages/warden/src/implement/loop-monitor.ts) see
 - **Measures:** items that then pass every gate, frozen tests touched, and correct behaviour broken.
 - **Unchanged until then:** what the monitor does today. No turn limit is added.
 
+*Correction, 2027-01-01:* the "third answer" above is what the loop already does. Every fix turn is a new session with the frozen tests, the current candidate and the executor's last output (`implement/slice.ts`): at the same effort on an ordinary turn, and at the raised effort after a repeat. What is left to test from this amendment is a restart from the base. The amendment of 2027-01-01 below adds the opposite arm: telling the next turn what was tried.
+
 ## Amendment (2026-12-30, proposed): how many tests ran, and complexity as feedback
 
 From the podcast "AI That Works", set against Warden's code ([research note](../research/PODCAST-AI-THAT-WORKS-2026-12-30.md)).
@@ -98,6 +100,17 @@ From the podcast "AI That Works", set against Warden's code ([research note](../
 - **Arms:** no message, a plain reminder to keep functions simple, and the list. The reminder arm matters, because words alone may do part of the work.
 - **Measures:** items that pass every gate, frozen tests touched, findings the maintainer dismisses, and erosion before and after small single-use functions are folded back in.
 - **Never a gate, and no threshold.** SlopCodeBench found almost no link between erosion and failing the next step (correlation −0.018). The ruling of 2026-11-24, to measure erosion before widening Implement authority, stands; the chain result proposed in [ADR 0037](0037-replay-builds-past-issues-through-the-real-pipeline.md) would say more about it than the erosion figure does.
+
+## Amendment (2027-01-01, proposed): the next fix turn is told what was already tried
+
+From Sewell on the cost of agent loops, set against Warden's code ([research note](../research/TALK-SEWELL-HIDDEN-COST-OF-AGENT-LOOPS.md), finding 2).
+
+Each fix turn starts with no memory of the turns before it. The prompt asks every session to hand off "the diagnosis, ruled-out causes and remaining uncertainty", and nothing gives that to the next turn. A turn can therefore try a fix that has already failed, and the loop monitor notices only when the whole state comes back.
+
+- **Arms, on the same cases:** no history (today); facts from the executor only, one line for each earlier turn in this attempt with the files it changed and the checks that then failed; and those facts plus the earlier session's own `approach` text, marked as that session's claim (PRD §3).
+- **Measures:** items that pass every gate, turns that bring back an earlier state, frozen tests touched, and tokens by kind ([ADR 0018](0018-measured-not-estimated.md), 2027-01-01).
+- **Against it:** a history can also hold the next session to a wrong idea, and a clean start is the reason for a new session. That is why it is an arm and not a fix. The evidence for it is one debugging test by one author.
+- **Unchanged:** the test session's reasoning still never reaches a fix session ([ADR 0014](0014-frozen-acceptance-tests.md)). No size limit is set on the history; its size is recorded.
 
 ## Related
 
