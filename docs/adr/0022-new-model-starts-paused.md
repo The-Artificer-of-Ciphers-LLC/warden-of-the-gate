@@ -86,6 +86,25 @@ The owner accepted the rest of this amendment the same day.
 
 *Evidence (2026-12-09, [unhobbling note](../research/CLAUDE-DEV-UNHOBBLING-AGENT-HARNESSES.md)).* Anthropic's harness guidance (Dec 2026) says the right amount of harness structure "changes from model to model" and should be retested on each model, and its own prompting docs treat advice that names one model as measured on that model only. That is this ADR's rule, from the model vendor.
 
+## Amendment (2027-01-01, proposed): a verdict for each task, and a fair comparison
+
+From Schroeder on small, single-purpose agents, with measured studies beside it ([research note](../research/TALK-SCHROEDER-DOMAIN-SPECIFIC-AGENTS.md)). The decisions above stand.
+
+**1. Replay gives a verdict for each task, beside the overall one.** A model passes or fails as a whole today: 90% on review findings and 90% on triage. ADRs [0019](0019-decision-model-router.md) and [0040](0040-solo-on-local-hardware-and-enterprise-on-azure.md) let a router pick only "models qualified for that task", and nothing defines that. In one study the model that came first at writing Python came last at repairing it.
+
+- Review is judged on the review cases and the critical ones, Triage on the triage cases, Implement and Rework on the build replay once it has a pass mark ([ADR 0037](0037-replay-builds-past-issues-through-the-real-pipeline.md)). The bars and the cases don't change.
+- It is shown only. What makes a verdict count for auto-merge stays the overall bar until the owner rules (PRD §12).
+- This needs no new run. The reports already hold each case's result.
+
+**2. A task may name its own model.** Every task runs on the first entry of `runtime.modelPool`, whatever else the pool lists. An optional setting for each task would name another entry; left out, nothing changes. It is worth building when a second model is to be tried, and not before.
+
+- **Test:** the same cases with one model for all tasks and with the mix, at the same cost ([ADR 0048](0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md)). The models for the mix are chosen on the development cases and judged on the others, because picking the best of several on one set flatters the result.
+- **Against it:** two models on one machine share its memory, or take turns loading. Solo use must not need it.
+
+**3. A comparison says which model the prompts were tuned on.** Warden's prompts were changed again and again against Qwen4's replies. A new model is then tested on the old one's wording. In one study a prompt tuned on another model scored 68.7% where the model's own best prompt scored 79.5%. So a model that fails or comes out worse gets its own interaction profile ([ADR 0033](0033-per-model-interaction-profile.md)) and one round of prompt changes on the development cases, and is then judged on cases that round never saw. Until it passes there, it stays out of auto-merge as above. The report shows both results.
+
+**4. A withdrawn model is named as withdrawn.** When an endpoint no longer lists the model, every run reports an outage. For a hosted model whose provider has announced its end, the registry entry can carry that, and `warden status` says it while there is still a model to compare the next one with. Warden picks no replacement by itself.
+
 ## Related
 
 - ADR 0018: the pause, the lift and the replay sets

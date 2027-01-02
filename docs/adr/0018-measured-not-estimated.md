@@ -163,6 +163,16 @@ From the podcast "AI That Works", set against Warden's code ([research note](../
 - **Cases added since the last prompt change are scored on their own line.** A case that was looked at while the prompt was changed says little afterwards. In one public project all 21 cases worked on passed, and 306 of the other 329 did. Each case needs the date it joined. A case that joined because today's setup failed it is unfair to today's setup, so some are added at random from closed issues.
 - **"Did not run" stays apart from "wrong".** An upload limit, a server error or a broken tool is not a wrong answer. In the same project four of nine misses held against one model were a file-size limit.
 
+## Proposed (2027-01-01): a session's tokens are counted whole, and by kind
+
+From Sewell on the cost of agent loops, set against Warden's code ([research note](../research/TALK-SEWELL-HIDDEN-COST-OF-AGENT-LOOPS.md), finding 1).
+
+- **A total for each session, in five kinds:** new input, input read from the cache, input written to the cache, output, and reasoning. Today the record holds the largest request and the last turn, so no cost in tokens can be compared, although this ADR, [ADR 0044](0044-every-part-must-beat-its-absence-on-replay.md) and [ADR 0048](0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md) all ask for one.
+- **The kinds are never added into one number.** In one measured loop, 58% fewer tokens cost 33% more, because the tokens saved were the cheap ones.
+- **The largest request counts the whole prompt:** new, read and written. By OpenCode's source, the `tokens.input` that Warden reads leaves out the cached part. "Largest input tokens in one request" in the December replay reports is then too low wherever a prompt was partly cached, and a limit set from it (PRD §9) would be too tight. The window guard, off by default, has the same fault.
+- **A kind the endpoint doesn't report is unknown, never zero.** One gateway in front of Anthropic models had its cache writes recorded as ordinary input.
+- **First step, no model:** look for the `cache` fields in the message lists that the replay traces already keep. If they are there, recount the December runs and say by how much the largest request was understated. If they aren't, one session against a stand-in server that reports cached tokens settles it.
+
 ## Open questions for the owner
 
 1. ~~Adopt the run-over-run scorecard for Retro and scan reports?~~ Replaced 2026-11-26 at the owner's direction by the weighted, robust scorecard. ~~Adopt that design?~~ Decided 2026-11-27: yes.

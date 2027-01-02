@@ -14,7 +14,7 @@
 
 ## Amendment (2026-12-27, proposed): the same budget on both sides
 
-Where item 1 tests an added agent, role or pass, the run without it may use as many tokens as the run with it. Otherwise the comparison shows what more tokens buy, not what the part buys. The rule and its measures are in [ADR 0048](0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md); the evidence is in the [research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md).
+Where item 1 tests an added agent, role or pass, the run without it may use as many tokens as the run with it. Otherwise the comparison shows what more tokens buy, not what the part buys. "As many tokens" means the same cost (ADR 0048, amendment 2027-01-01). The rule and its measures are in [ADR 0048](0048-code-coordinates-and-an-added-agent-must-win-at-the-same-budget.md); the evidence is in the [research note](../research/AGENT-DESIGN-PATTERNS-GOOGLE.md).
 
 ## Consequences
 

@@ -33,6 +33,17 @@ The [LiteLLM gateway connection research](../research/LITELLM-INFERENCE-PROVIDER
 - Observed on a live gateway in one synthetic call ([LiteLLM note](../research/LITELLM-INFERENCE-PROVIDER.md)): reported completion usage was 180 tokens against a requested `max_completion_tokens` of 64. Output-cap enforcement is therefore not proven, and no spending limit rests on it until that is investigated. The note's acceptance checks also say MLX-only sampling fields (`top_k`, `min_p`, `repetition_penalty`) are not forwarded to a gateway and an unsupported request field fails visibly.
 - Candidates from the direct-API comparison, not applied ([note](../research/RUST-DIRECT-API-HARNESS-COMPARISON.md)): record the response's `model` and `x-litellm-model-id`, since the id Warden sends is a gateway alias; turn gateway fallbacks off (`disable_fallbacks`); report 422 `budget_exceeded` and 429 as distinct quota outcomes.
 
+## Amendment (2027-01-01, proposed): a cap counts everything the provider charges for
+
+The standing grant names a monthly cap and a per-task cap. Nothing counts against them yet, and their unit was left open on 2026-12-09 (issue #69, "Skip W-8 caps for now"). When it is taken up:
+
+- **The unit is money,** from the endpoint's own price for each kind of token. A cap in tokens can't work, because one kind can cost 40 times another: on Claude Opus 5.6 a one-hour cache write is $8 per million tokens and a cache read $0.20 ([Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), read 2027-01-01). One loop's cost was 90% cache writes ([research note](../research/TALK-SEWELL-HIDDEN-COST-OF-AGENT-LOOPS.md)).
+- **The registry entry carries those prices,** with the date they were read, and for how long a cache write is kept. What an endpoint itself reports as the charge comes before Warden's own sum.
+- **A kind with no price or no count makes the cost unknown.** Unknown is never read as zero, as this ADR already says of pricing.
+- An endpoint with no per-token charge needs none of this. The same counts there show how much of the prompt the server had to compute again.
+
+Which unit is the owner's question (PRD §12).
+
 ## P0 proof record (2026-11-18, `PROOF-runtime`)
 
 > Historical record. The proofs below ran against LM Studio, which Warden no longer uses (owner, 2026-11-28). Where this record names LM Studio, it describes the proof environment, not the current provider or a current runner check. The current runtime is mlx-serve; see the Decision above.
